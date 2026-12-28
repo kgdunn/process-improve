@@ -209,7 +209,7 @@ import {
 } from "../../../web/logic.js";
 import { num, withUnit } from "../../../web/best.js";
 import { GLOSSARY } from "../../../web/glossary.js";
-import { percentWords, setDecimalMark } from "../../../web/numbers.js";
+import { DEFAULT_SIGNIFICANCE, percentWords, setDecimalMark, setSignificance } from "../../../web/numbers.js";
 
 describe("the version of the app", () => {
   const commit = "88ccccbbe212e09c53d9f69b3ee7193262cc165a";
@@ -677,7 +677,14 @@ describe("words and numbers", () => {
     assert.equal(say({ kind: "worth", than: "less", worth: 0.25 }, { label: "y", units: "g/L" }), "That is less than the 0.25 g/L you said is worth finding.");
     assert.equal(say({ kind: "worth", than: "same", worth: 2 }), "That is the same as the 2 you said is worth finding.");
     assert.equal(say({ kind: "none" }), "No factor's effect on y stands out from the noise.");
-    assert.equal(say({ kind: "no_sign", terms: ["D", "T:E", "I(E ** 2)"], names: ["D", "T·E", "E²"] }), "No sign of an effect in these runs: D, T·E, E².");
+    const quiet = { kind: "no_sign", terms: ["D", "T:E", "I(E ** 2)"], names: ["D", "T·E", "E²"] };
+    assert.equal(say(quiet), "At the 5% level, these runs do not tell from the noise: D, T·E, E². That does not show that they do nothing.");
+    try {
+      setSignificance(0.01);
+      assert.equal(say({ ...quiet, names: ["F"] }), "At the 1% level, these runs do not tell from the noise: F. That does not show that it does nothing.");
+    } finally {
+      setSignificance(DEFAULT_SIGNIFICANCE);
+    }
     const verdict = (kind, names, worth = 2) => say({ kind: "verdict", verdict: kind, worth, names }, { label: "Yield", units: "%" });
     assert.equal(verdict("matters", ["T", "P"]), "Matters, against the 2 % change worth finding: T, P.");
     assert.equal(verdict("too_small", ["T²"], 0.25), "Too small to matter, against the 0.25 % change worth finding: T².");

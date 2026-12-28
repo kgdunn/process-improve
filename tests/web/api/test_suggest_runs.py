@@ -395,12 +395,12 @@ PLAN = "Center runs in every block of the next study would settle it."
         (("full_factorial", 3, 4), "A and B, A and D or B and D", AGAIN.format(8)),
         (("full_factorial", 4, 4), "B and D", PLAN),
         (("full_factorial", 5, 8), "B and G or D and E", PLAN),
-        (("full_factorial", 2, 4, {"n_replicates": 2}), "A and B", PLAN),
+        (("full_factorial", 2, 4, {"n_replicates": 2}), "A and B", AGAIN.format(8)),
         (("fractional_factorial", 5, 2, {"resolution": 5}), "E and G", AGAIN.format(16)),
         (
             ("fractional_factorial", 4, 2, {"resolution": 4}),
             "A and B or D and E",
-            "Center runs in every block of the next study would part them from the shift.",
+            AGAIN.format(8).replace("settles it", "parts them from the shift"),
         ),
     ],
     ids=["2^3 in 4", "2^4 in 4", "2^5 in 8", "2^2 twice in 4", "2^(5-1) in 2", "2^(4-1) in 2"],
@@ -414,6 +414,8 @@ def test_the_interactions_the_blocks_are_one_with_are_named_and_the_rest_answers
         f"Whether {pairs} act together cannot be told from the shift between the blocks in these runs: the suggestion "
         f"takes it that they do not. {settles}"
     )
+    offered = [offer["label"] for offer in api.ok("api_next_runs", study)["offers"]]
+    assert any(label in settles for label in offered) == ("Make the" in settles), "what it points to is above"
     listed = {tuple(pair["a"].split(":")) for pair in api.ok("api_correlations", study)["pairs"] if pair["blocks"]}
     named = {tuple(pair.split(" and ")) for pair in pairs.replace(" or ", ", ").split(", ")}
     assert listed <= named, "each term of the model that the map lists with the blocks"
@@ -727,7 +729,7 @@ def test_pairs_given_up_for_a_curve_are_said_to_be_that(api, bootstrap):
     assert api.ok("api_suggest_runs", {**study, "responses": y.tolist()})["unsure"] == (
         "Beside a curve over A, B and D, these runs cannot tell which factors act together from the shift between the "
         "blocks, so the shift may hold some of that: the suggestion fits the curve, and takes it that no two factors "
-        "act together. More runs in the blocks of the next study would settle it."
+        "act together. " + AGAIN.format(12)
     )
     own, page = beside_the_terms(bootstrap, study, y)
     assert page == pytest.approx(own, abs=1e-9)

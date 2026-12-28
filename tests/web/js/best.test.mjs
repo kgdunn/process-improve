@@ -36,6 +36,7 @@ import {
   bestContourCaption,
   blendExtrapolation,
   blendLead,
+  blocksLeftOut,
   blendSentences,
   blendWhere,
   confirmationRows,
@@ -50,7 +51,9 @@ import {
   withoutPathRuns,
   extrapolationSentence,
   flatSentence,
+  groupsLeftOut,
   intervalRows,
+  intervalsOf,
   leadSentence,
   answerWords,
   learnChecks as checksOf,
@@ -386,6 +389,19 @@ describe("what the panel says first", () => {
       { label: "Leverage", term: "Leverage", key: "leverage", value: "0.93, above the runs': 0.75 at most" },
     ]);
     for (const row of intervalRows(WORKED, WORDS)) assert.ok(row.label.includes(row.term), row.label);
+    const blocked = intervalsOf({ summary: { mse_residual: 1.2 }, coefficients: [{ term: "Block1", block: true }] });
+    assert.equal(intervalRows(WORKED, WORDS, blocked)[1].label, "95% prediction interval for one new run in the average block");
+    assert.match(blocksLeftOut(blocked), /^Each prediction interval is for a run in the average block\. /);
+    // Under the windows the page gives a chance and no interval, and the note is of the chance.
+    assert.equal(
+      blocksLeftOut(blocked, true),
+      "The chance is for a run in the average block. A run made on another day, or with another batch, also differs by its own block, which the chance leaves out.",
+    );
+    for (const of of [{ summary: { mse_residual: null }, coefficients: [{ block: true }] }, { summary: { mse_residual: 1 }, coefficients: [{ block: false }] }, null]) {
+      assert.equal(blocksLeftOut(intervalsOf(of)), "", "no interval, no block, or no analysis: nothing to say of them");
+    }
+    const [logged] = intervalRows(WORKED, WORDS, intervalsOf({ transform: "log" }));
+    assert.equal(logged.label, "95% confidence interval for the median", "put back from the log scale, it holds the median");
     assert.equal(noIntervalSentence(WORKED), "");
   });
 
@@ -436,6 +452,15 @@ describe("where the best settings lie", () => {
   test("a minimum's way is the steepest descent", () => {
     const low = { ...WORKED, goal: "minimize", ascent: { T: -1, P: 0.5 } };
     assert.equal(ascentSentence(low, FACTORS), "A next study could move the ranges along the steepest descent: T down 25 degC, P up 0.5 bar.");
+  });
+
+  test("a factor the runs do not tell from the noise is said to move by what may be noise", () => {
+    const quiet = " At the 5% level, these runs do not tell what P does from the noise, so its range may as well stay where it is.";
+    assert.ok(ascentSentence({ ...WORKED, ascent_unclear: ["P"] }, FACTORS).endsWith(`P down 0.67 bar.${quiet}`));
+    assert.equal(ascentSentence({ ...WORKED, ascent: { P: -1 }, ascent_unclear: ["P"] }, FACTORS), `A next study could move the range of P down.${quiet}`);
+    assert.match(ascentSentence({ ...WORKED, ascent_unclear: ["T", "P"] }, FACTORS), /what T and P do from the noise, so their ranges may as well stay where they are\.$/);
+    assert.doesNotMatch(ascentSentence({ ...WORKED, unclear: true, ascent_unclear: ["P"] }, FACTORS), /noise/, "the panel says it of every term");
+    assert.doesNotMatch(ascentSentence({ ...WORKED, ascent_unclear: ["P"] }, FACTORS, { P: [1, null] }), /noise/, "a range that cannot move is not told to stay");
   });
 
   test("the sentence says the move the ranges make, where a possible setting holds it", () => {
@@ -745,6 +770,47 @@ describe("what the confirmation runs show", () => {
       "The average of their 3 runs, 67.9%, is inside the 95% prediction interval for the average of 3 runs, 65.98 to 70.52%: " +
         "the runs agree with the model at these settings.",
     );
+  });
+
+  test("an average taken on a transform's scale is said so, before the results and with them", () => {
+    const words = (of, more = {}) => confirmationSentences({ ...group, ...more }, FACTORS, WORDS, "these settings", of).at(-1);
+    const of = { transform: "sqrt" };
+    assert.match(words(of), /When their average, taken on the square-root scale and put back, is between 65\.98 and 70\.52%, the runs agree/);
+    assert.match(words({ transform: "inverse" }, { done: 3, mean: 67.9, inside: true }), /^The average of their 3 runs, taken on the inverse scale and put back, 67\.9%, is inside /);
+    assert.match(words(of, { done: 1, mean: 67.9, inside: true }), /^The average of the one result, 67\.9%, is inside the 95% prediction interval for the average of 1 run,/);
+    const responses = [{ name: "y", label: "Yield", units: "%" }];
+    const judged = { ...group, responses: [{ name: "y", transform: "log", done: 3, mean: 67.9, interval: [65.98, 70.52], inside: true }] };
+    assert.match(balanceConfirmation(judged, FACTORS, responses).said[1], /^Yield: the average of 3 results, taken on the log scale and put back, 67\.9%, is inside /);
+  });
+
+  test("in a study run in blocks, the average may owe where it lies to the block of its runs", () => {
+    const of = { blocked: true };
+    const own = /The interval is for runs in the average block: runs made on another day also differ by their own block, /;
+    assert.match(confirmationSentences(group, FACTORS, WORDS, "these settings", of)[0], own);
+    for (const inside of [true, false]) assert.match(confirmationSentences({ ...group, done: 3, mean: 67.9, inside }, FACTORS, WORDS, "these settings", of)[1], own);
+    const responses = [{ name: "y", label: "Yield", units: "%" }];
+    const judged = { ...group, responses: [{ name: "y", done: 3, mean: 67.9, interval: [65.98, 70.52], inside: true }] };
+    assert.match(balanceConfirmation(judged, FACTORS, responses, of).said[2], own);
+    assert.equal(balanceConfirmation(judged, FACTORS, responses).said.length, 2, "nothing of blocks in a study with none");
+  });
+
+  test("runs made after one setting of a factor differ together, which the interval leaves out", () => {
+    const spec = { options: { very_hard_to_change: ["Oven"], hard_to_change: ["T"] } };
+    const of = intervalsOf({ split_plot: {} }, spec);
+    assert.deepEqual(of.hard, ["Oven", "T"]);
+    assert.match(confirmationSentences(group, FACTORS, WORDS, "these settings", of)[0], /takes each run as set up afresh: runs made after one setting of Oven and T differ together /);
+    assert.match(groupsLeftOut(of), /^Oven and T are set once for a group of runs\. The equation allows for that\. The predictions do not: /);
+    const once = "Oven and T are set once for a group of runs. The predictions take each run as set up afresh";
+    const out = "out how far one group's results differ from another's.";
+    const noisy = { summary: { mse_residual: 1.2 }, coefficients: [] };
+    assert.equal(groupsLeftOut(intervalsOf(noisy, spec)), `${once}, so their intervals leave ${out}`);
+    assert.equal(groupsLeftOut(intervalsOf(noisy, spec), true), `${once}, so the chance leaves ${out}`, "under the windows");
+    // No run left for the noise: the fit gives no interval and no chance, and the note speaks of neither.
+    assert.equal(groupsLeftOut(intervalsOf({}, spec)), `${once}.`);
+    assert.match(groupsLeftOut(of), /so they can differ from what the equation gives\.$/);
+    assert.match(groupsLeftOut(intervalsOf({ ...noisy, split_plot: {} }, spec)), /what the equation gives, and their intervals leave out /);
+    assert.equal(groupsLeftOut(intervalsOf({}, { options: {} })), "");
+    assert.match(answerWords(WORKED, WORDS, { of }).expect, /95% confidence interval for the mean, as if each run were set up afresh: 66\.17 to 70\.33%/);
   });
 
   test("outside it: the model misses something, or the miss is chance", () => {

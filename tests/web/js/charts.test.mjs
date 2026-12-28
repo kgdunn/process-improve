@@ -297,10 +297,10 @@ describe("a finding's word-sized pictures, drawn from its terms' coefficients", 
     assert.equal(pictureWords(finding, crossed), "Two lines: at the low end of P the response falls, at its high end it rises.");
   });
 
-  test("a level line for terms that show no sign of an effect, and no picture for a finding about the whole fit", () => {
+  test("a level line for terms not told from the noise, and no picture for a finding about the whole fit", () => {
     const [[flat]] = pictureLines({ picture: "flat", terms: ["T:F", "P:F"] }, coefficients);
     assert.deepEqual(flat, [[-1, 0], [1, 0]]); // prettier-ignore
-    assert.equal(pictureWords({ picture: "flat", terms: ["T:F"] }, [flat]), "A line that is level.");
+    assert.equal(pictureWords({ picture: "flat", terms: ["T:F"] }, [flat]), "A level line: no change is told from the noise.");
     assert.deepEqual(pictureLines({ picture: null, terms: [] }, coefficients), []);
     assert.deepEqual(pictureLines({ kind: "of-an-earlier-page" }, coefficients), []);
   });

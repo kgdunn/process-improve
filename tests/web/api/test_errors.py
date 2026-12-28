@@ -1628,8 +1628,8 @@ REFUSALS: dict[str, tuple[str, Callable[[Example], dict], str]] = {
         "api_make_design",
         _limited("box_behnken", "T + 25*P <= 250"),
         (
-            "The Box-Behnken design cannot keep its runs inside limits on the settings: choose the D-optimal or "
-            "I-optimal design, or remove the limits."
+            "The Box-Behnken design cannot keep its runs inside limits on the settings: choose the D-, I- or "
+            "A-optimal design, or remove the limits."
         ),
     ),
     # What only a script, or a doctored workbook, could send.

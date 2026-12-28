@@ -84,6 +84,9 @@ def test_learn_says_what_each_term_is_judged_against(blank_page):
     said = page.locator("#analysis").text_content()
     assert "T was set once for each of the" in said
     assert " judged against the first, and every other term against the second." in said
+    page.wait_for_selector("#what-if-said li", state="attached")
+    beside = page.text_content("#what-if-said")
+    assert "T is set once for a group of runs. The equation allows for that. The predictions do not: " in beside
 
 
 def test_a_study_opened_again_keeps_its_ticks_and_a_renamed_factor_keeps_its_own(blank_page):

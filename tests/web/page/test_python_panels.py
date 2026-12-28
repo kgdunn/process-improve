@@ -18,6 +18,7 @@ import re
 
 import numpy as np
 import pytest
+from scipy import stats
 
 from process_improve.visualization.colors import colorscale
 from tests.web._support import (
@@ -1399,27 +1400,31 @@ LOT = {"name": "Lot", "type": "categorical", "levels": ["1", "2", "3", "4"], "un
 
 
 @pytest.mark.parametrize("blank", [False, True], ids=["every run", "a run still to do"])
-def test_the_code_for_one_factor_of_four_levels_tests_them_as_the_page_does(api, node, blank):
+@pytest.mark.parametrize("level", [0.05, 0.01], ids=["at 5%", "at 1%"])
+def test_the_code_for_one_factor_of_four_levels_tests_them_as_the_page_does(api, node, blank, level):
     """Four lots, four runs each, their labels numbers: the code's tests give the page's, against the control picked."""
     spec = {"design_type": "full_factorial", "factors": [LOT], "n_replicates": 4, "n_center_points": 0}
     held = held_of(api.ok("api_make_design", spec))
     simulated = api.ok("api_simulate", {**held, "scenario": "main_effects", "sigma": 1, "seed": 2})
     responses = [None, *simulated["responses"][1:]] if blank else simulated["responses"]
-    analysis = api.ok("api_analyze_runs", {**held, "responses": responses, "control": "3"})
+    request = {**held, "responses": responses, "control": "3", "significance_level": level}
+    analysis = api.ok("api_analyze_runs", request)
     several = analysis["comparison"]["several"]
     assert several["control"] == "3"
-    code = panel(
-        node,
+    at_level = source("python.js") + f'\nimport {{ setSignificance }} from "./numbers.js";\nsetSignificance({level});\n'
+    steps = [
         ("designCode", [held["spec"]]),
         ("resultsCode", [held, responses]),
         ("analyseCode", [analysis["formula"], not blank, held["spec"], None, {"compared": True, "control": "3"}]),
-    )
+    ]
+    code = javascript(node, source("python.js"), [("cumulative", javascript(node, at_level, steps))])[0]
     assert '"Lot_L1": runs["Lot"].map({"1": 1.0, "2": 0.0, "3": 0.0, "4": -1.0}),' in code
     shown = run(code)
     assert_same_fit(shown, analysis)
     assert shown["anova"].statistic == pytest.approx(several["test"]["f_value"])
     assert shown["anova"].pvalue == pytest.approx(several["test"]["p_value"])
-    tukey, low_high = shown["tukey"], shown["tukey"].confidence_interval(0.95)
+    assert f"({100 * (1 - level):.1f}% Confidence Interval)" in str(shown["tukey"]), "as the code prints it"
+    tukey, low_high = shown["tukey"], shown["tukey"].confidence_interval(1 - level)
     order = LOT["levels"]
     for pair in several["pairs"]:
         i, j = order.index(pair["from"]), order.index(pair["to"])  # the page's pair is the later level less the earlier
@@ -1430,10 +1435,14 @@ def test_the_code_for_one_factor_of_four_levels_tests_them_as_the_page_does(api,
     for name, check in (("spread", checks["bartlett"]), ("ranks", checks["kruskal_wallis"])):
         found = [shown[name]["statistic"], shown[name]["p_value"]]
         assert found == pytest.approx([check["statistic"], check["p_value"]]), name
-    if not blank:  # with the same runs at each level, Dunnett's intervals are the page's, to scipy's integration
-        intervals = shown["dunnett"].confidence_interval(0.95)
-        for x, low, high in zip(several["versus"], intervals.low, intervals.high, strict=True):
-            assert [low, high] == pytest.approx([x["ci_low"], x["ci_high"]], abs=2e-3), x["level"]
+    assert list(shown["dunnett"]) == [x["level"] for x in several["versus"]]
+    for x in several["versus"]:
+        assert shown["dunnett"][x["level"]] == pytest.approx([x["ci_low"], x["ci_high"]], rel=1e-6), x["level"]
+    if level == 0.05:  # and scipy's, to its integration; its search for the intervals at 99% can stop far off
+        control, others = shown["base"], shown["others"].values()
+        found = stats.dunnett(*others, control=control, random_state=1).confidence_interval(0.95)
+        expected = np.column_stack([found.low, found.high])
+        np.testing.assert_allclose(list(shown["dunnett"].values()), expected, atol=5e-3)
 
 
 def test_the_best_settings_code_holds_a_factor_of_three_levels_as_the_page_does(api, node):
@@ -2671,6 +2680,60 @@ def test_the_target_settings_code_holds_a_categorical_factor_and_keeps_to_the_li
     namespace = run(code)
     assert_same_target_settings(namespace, found, held["spec"])
     assert namespace["settings"]["T"] + 25 * namespace["settings"]["P"] <= 215 + 1e-6
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("limit", [None, "T + 25*P + 5*F <= 320"], ids=["ranges alone", "inside a limit"])
+def test_the_target_settings_code_puts_a_factor_in_no_model_where_the_page_does(api, node, limit):
+    """F is in no model, so any setting of it gives the target: the page puts it at its center, 15 L/min."""
+    spec = {"design_type": "d_optimal" if limit else "full_factorial", "factors": FACTORS, "response": "Yield"}
+    if limit:
+        spec["constraints"] = [{"expression": limit}]
+    held = held_of(api.ok("api_make_design", spec))
+    x = coded(run_sheet(held), FACTORS)
+    y = (60 + 4 * x["T"] - 3 * x["P"]).tolist()
+    models = {"Yield": {"terms": [["T"], ["P"]]}}
+    found = api.ok("api_target_settings", {**held, "responses": y, "models": models, "targets": {"Yield": 63.0}})
+    settings = {s["name"]: s for s in found["settings"]}
+    assert (settings["F"]["value"], settings["F"]["in_model"]) == (15.0, False)
+    code = panel(
+        node,
+        ("designCode", [held["spec"]]),
+        ("resultsCode", [held, {"Yield": y}]),
+        ("targetCode", [found, held["spec"]]),
+    )
+    assert_same_target_settings(run(code), found, held["spec"])
+
+
+@pytest.mark.slow
+def test_the_target_settings_code_keeps_the_step_only_where_the_page_does(api, node):
+    """Three targets two factors give only nearly: the step nearer to two loses the third, and is not taken."""
+    names = ["Y1", "Y2", "Y3"]
+    responses = [{"name": n, "goal": "target", "target": 50} for n in names]
+    held = held_of(api.ok("api_make_design", {"design_type": "ccd", "factors": FACTORS[:2], "responses": responses}))
+    x = coded(run_sheet(held), FACTORS[:2]).to_numpy()
+    rng = np.random.default_rng(54)
+    models = rng.normal(0, 5, (3, 3))
+    models[:, 0] = 50
+    y = (np.column_stack([np.ones(len(x)), x]) @ models.T).round(3)
+    at = np.r_[1, rng.uniform(-0.6, 0.6, 2)]
+    targets = models @ at + rng.uniform(-0.03, 0.03, 3) * np.ptp(y, axis=0)
+    results = {n: y[:, j].tolist() for j, n in enumerate(names)}
+    first, *others = names
+    request = {**held, "responses": results[first], "more_responses": {n: results[n] for n in others}}
+    asked = {"models": dict.fromkeys(names, "main_effects"), "targets": dict(zip(names, targets.tolist(), strict=True))}
+    found = api.ok("api_target_settings", {**request, **asked})
+    assert found["reached"] is True
+    code = panel(
+        node,
+        ("designCode", [held["spec"]]),
+        ("resultsCode", [held, results]),
+        ("targetCode", [found, held["spec"]]),
+    )
+    namespace = run(code)
+    assert not namespace["kept"]
+    assert np.abs(namespace["step"].x - namespace["found"].to_numpy()[0]).max() > 0.01, "the step went elsewhere"
+    assert_same_target_settings(namespace, found, held["spec"])
 
 
 @pytest.mark.slow

@@ -277,6 +277,7 @@ READS: dict[str, list[str]] = {
         "stationary.inside: bool",
         "stationary.kind: str",
         "ascent{}: number",
+        "ascent_unclear: list",
         "unclear: bool",
         "sensitivity[].name: str",
         "sensitivity[].step: number",

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, test } from "node:test";
 
-import { analyseCode, balanceCode, bestCode, compareCode, cumulative, designCode, figureCode, notebook, ownFigureCode, resultsCode } from "../../../web/python.js";
+import { analyseCode, balanceCode, bestCode, compareCode, cumulative, designCode, figureCode, notebook, ownFigureCode, resultsCode, whatIfCode } from "../../../web/python.js";
 import { setColourMap } from "../../../web/charts.js";
 import { DEFAULT_SIGNIFICANCE, setSignificance } from "../../../web/numbers.js";
 
@@ -463,5 +463,13 @@ describe("a study's color map", () => {
     assert.match(code, /^ {4}if "colorscale" in trace and list\(trace\.colorscale or \[\]\) == batlow:\n {8}trace\.colorscale = colorscale\("devon"\)\nfigure\.show\(\)$/m);
     assert.match(figureCode("A surface", { plot_type: "surface_3d" }, "T + P", true, { response: "y" }), recoloured);
     assert.doesNotMatch(figureCode("Residuals", { plot_type: "residuals_vs_fitted" }, "T + P"), /colorscale/, "no surface");
+  });
+});
+
+describe("the settings of What if, in the comment above their columns", () => {
+  test("to four figures, or to a hundredth of a narrow range far from zero", () => {
+    const factors = [{ name: "Q", low: 1000, high: 1005, units: "kPa" }, { name: "P", low: 1, high: 3, units: "" }, { name: "Z", low: -1, high: 1, units: "" }];
+    const code = whatIfCode({ factors, response: "y" }, { y: "Q + P" }, { Q: 0, P: 0.1, Z: 0 }, { Q: 1002.5, P: 2.12345, Z: 0 });
+    assert.match(code, /^# The settings, Q = 1002\.5 kPa, P = 2\.123, Z = 0, in coded units as the columns of X\.$/m);
   });
 });

@@ -4,7 +4,7 @@
 // touches the document, so tests/web/js runs it under Node.
 
 /** The run sheet's column marking a confirmation run, and what it holds for one; mirrors bootstrap.CONFIRMATION and CONFIRMS. */
-import { confidencePercent, heldWords, hundredths, marked, percentWords, significance } from "./numbers.js";
+import { confidencePercent, heldWords, hundredths, levelPercent, marked, percentWords, significance } from "./numbers.js";
 
 export const CONFIRMATION = "Confirmation run";
 export const CONFIRMS = "yes";
@@ -103,13 +103,67 @@ export function leadSentence(best, { label, units }) {
 const withinBounds = (limits) => (limits ? "within your bounds and limits" : "within your bounds");
 
 /**
+ * What the intervals of the analysis on the page (bootstrap.analyze_runs) are of, for the sentences that give them.
+ * ``transform`` is the scale its model is fitted on, or null. A prediction put back from that scale is the response's
+ * median there, and so are its interval's ends, as the library says it (``prediction_scale`` and
+ * ``predicted_in_response_units`` of optimize_responses). ``blocked`` says that the model holds the blocks: every
+ * prediction is then for the average block, and its interval, where the fit gives one, leaves out how far blocks differ.
+ * ``hard`` names the factors of the design (its ``spec``) that are set once for a group of runs, null with none: every
+ * prediction and its intervals are of the ordinary fit, which takes each run as set up afresh, and the coefficients of
+ * the split-plot fit, ``split``, once the results are enough for one (bootstrap._split_plot). ``intervals`` says that
+ * the fit has runs left for the noise: without them it gives no interval and no chance, and nothing is said of either.
+ */
+export const intervalsOf = (analysis, spec = null) => ({
+  transform: analysis?.transform ?? null,
+  blocked: Boolean(typeof analysis?.summary?.mse_residual === "number" && analysis.coefficients.some((c) => c.block)),
+  hard: spec?.options?.hard_to_change?.length ? [...(spec.options.very_hard_to_change ?? []), ...spec.options.hard_to_change] : null,
+  split: Boolean(analysis?.split_plot),
+  intervals: typeof analysis?.summary?.mse_residual === "number",
+});
+
+/** What an interval of the ordinary fit takes for granted where some factors are set once for a group of runs. */
+const setUpAfresh = ({ hard = null } = {}) => (hard ? ", as if each run were set up afresh" : "");
+
+/**
+ * Where a study's predictions come from when some factors are set once for a group of runs, in a sentence; "" with none.
+ * It names what leaves the groups out only where the fit gives one: the intervals, or under the windows the ``chance``.
+ */
+export function groupsLeftOut({ hard = null, split = false, intervals = false } = {}, chance = false) {
+  if (!hard) return "";
+  const once = `${listed(hard)} ${hard.length === 1 ? "is" : "are"} set once for a group of runs`;
+  const out = "out how far one group's results differ from another's";
+  const leaves = intervals ? `${chance ? "the chance leaves" : "their intervals leave"} ${out}` : "";
+  return split
+    ? `${once}. The equation allows for that. The predictions do not: they come from a second fit, which takes each run as set up ` +
+        `afresh, so they can differ from what the equation gives${leaves ? `, and ${leaves}` : ""}.`
+    : `${once}. The predictions take each run as set up afresh${leaves ? `, so ${leaves}` : ""}.`;
+}
+
+/**
+ * What the prediction intervals of a study in blocks leave out, in a sentence; "" for a study with none. Under the
+ * windows, which give a ``chance`` and no interval, the sentence is of the chance.
+ */
+export const blocksLeftOut = ({ blocked = false } = {}, chance = false) =>
+  blocked
+    ? `${chance ? "The chance is" : "Each prediction interval is"} for a run in the average block. A run made on another day, or ` +
+      `with another batch, also differs by its own block, which the ${chance ? "chance" : "interval"} leaves out.`
+    : "";
+
+/** What a confidence interval is for: the mean response, or its median when it is put back from a transform's scale. */
+const middleOf = ({ transform = null } = {}) => (transform ? "median" : "mean");
+
+/** How an average of results is taken for a response fitted on a transform's scale, as a sentence adds it to "average". */
+const averagedOn = (transform) =>
+  transform ? `, taken on the ${{ log: "log", sqrt: "square-root", inverse: "inverse" }[transform]} scale and put back,` : "";
+
+/**
  * The answer Learn opens with, from the best settings: what to do (``heading``), each setting on a line of its own
  * (``settings``, each a factor's {name, value}, the value with its units), and what the model expects there with
  * its interval for the mean (``expect``). Each number is written as the panel of the best settings writes it. Null
  * with no settings to state: a goal of learning, a target not yet typed, or a model no term of which changes the
- * response. ``words`` is the response's {label, units}; ``blend`` words a mixture's best blend.
+ * response. ``words`` is the response's {label, units}; ``blend`` words a mixture's best blend; ``of`` is intervalsOf.
  */
-export function answerWords(best, { label, units }, { blend = false, limits = false } = {}) {
+export function answerWords(best, { label, units }, { blend = false, limits = false, of = {} } = {}) {
   if (!best?.settings) return null;
   const these = (settings, one, several) => (settings.length === 1 ? one : several);
   // A blend with process variables is blended of its components, then run at the settings of the process: its
@@ -126,7 +180,7 @@ export function answerWords(best, { label, units }, { blend = false, limits = fa
     value: setting.kind === "categorical" ? String(setting.value) : withUnit(setting.value, setting.units),
   }));
   const level = `${Math.round(100 * (best.level ?? 0.95))}%`;
-  const mean = best.confidence ? ` (${level} confidence interval for the mean: ${rangeWords(best.confidence, units)})` : "";
+  const mean = best.confidence ? ` (${level} confidence interval for the ${middleOf(of)}${setUpAfresh(of)}: ${rangeWords(best.confidence, units)})` : "";
   const predicted = `${withUnit(best.predicted, units)}${mean}`;
   const expect =
     best.goal !== "target"
@@ -229,18 +283,18 @@ export function learnChecks(analysis, best, tell, { blend = false } = {}) {
 /**
  * How well the model knows the response at the best settings, a row each for a small table: its two intervals, and
  * its leverage beside the runs'. Each row is its ``label``, the ``term`` in the label the glossary entry ``key``
- * defines, and its ``value``.
+ * defines, and its ``value``. ``of`` is intervalsOf.
  */
-export function intervalRows(best, { units }) {
+export function intervalRows(best, { units }, of = {}) {
   const level = `${Math.round(100 * (best.level ?? 0.95))}%`;
   const range = (pair) => rangeWords(pair, units);
   const rows = [];
   if (best.confidence) {
-    const label = `${level} confidence interval for the mean`;
+    const label = `${level} confidence interval for the ${middleOf(of)}${setUpAfresh(of)}`;
     rows.push({ label, term: "confidence interval", key: "confidence-interval", value: range(best.confidence) });
   }
   if (best.prediction) {
-    const label = `${level} prediction interval for one new run`;
+    const label = `${level} prediction interval for one new run${of.blocked ? " in the average block" : ""}${setUpAfresh(of)}`;
     rows.push({ label, term: "prediction interval", key: "prediction-interval", value: range(best.prediction) });
   }
   const value = `${lev(best.leverage)}, ${best.extrapolating ? "above" : "within"} the runs': ${lev(best.max_leverage)} at most`;
@@ -259,7 +313,8 @@ export const extrapolationSentence = (best) =>
 /**
  * The way a next study could move its ranges, along the steepest ascent (or descent): each factor that moves, up or
  * down, by its fraction of half its range, to two significant figures, as a direction is, not a setting. ``factors``
- * are the spec's, for their ranges and units.
+ * are the spec's, for their ranges and units. A factor whose effect the runs do not tell from the noise
+ * (``best.ascent_unclear``) is said to move by what may be noise, unless no term is clear, which the panel says already.
  */
 export function ascentSentence(best, factors, possible = {}) {
   const slopes = Object.entries(best.ascent ?? {});
@@ -274,12 +329,18 @@ export function ascentSentence(best, factors, possible = {}) {
     return { name, slope, way, short, moves: held !== 0, size: withUnit(rounded(Math.abs(held)), f.units ?? "") };
   };
   const steps = slopes.map(step).sort((a, b) => Math.abs(b.slope) - Math.abs(a.slope));
+  const quiet = best.unclear ? [] : steps.filter((s) => s.moves && (best.ascent_unclear ?? []).includes(s.name)).map((s) => s.name);
+  const one = quiet.length === 1;
+  const noise = quiet.length
+    ? ` At the ${levelPercent()} level, these runs do not tell what ${listed(quiet)} ${one ? "does" : "do"} from the noise, so ` +
+      `${one ? "its range" : "their ranges"} may as well stay where ${one ? "it is" : "they are"}.`
+    : "";
   if (steps.length === 1) {
     const [only] = steps;
-    return `A next study ${only.moves ? "could" : "cannot"} move the range of ${only.name} ${only.way}${only.short}.`;
+    return `A next study ${only.moves ? "could" : "cannot"} move the range of ${only.name} ${only.way}${only.short}.${noise}`;
   }
   const said = (s) => (s.moves ? `${s.name} ${s.way} ${s.size}${s.short}` : `${s.name} not at all${s.short}`);
-  return `A next study could move the ranges along the ${climb(best)}: ${steps.map(said).join(", ")}.`;
+  return `A next study could move the ranges along the ${climb(best)}: ${steps.map(said).join(", ")}.${noise}`;
 }
 
 /**
@@ -420,12 +481,23 @@ const averageSays = (inside, there) =>
     ? `the runs agree with the model ${there}.`
     : `the model misses something ${there}, or the miss is chance: about 1 average in ${Math.round(1 / significance())} falls outside when the model is right.`;
 
+/** What a group's average may owe to the block its runs were made in, or to being made after one setting of a factor. */
+const besideBlocks = ({ blocked = false, hard = null } = {}) =>
+  (blocked
+    ? " The interval is for runs in the average block: runs made on another day also differ by their own block, which " +
+      "alone can put their average outside it, or bring it inside."
+    : "") +
+  (hard
+    ? ` The interval takes each run as set up afresh: runs made after one setting of ${listed(hard)} differ together from ` +
+      "those of another group, which alone can put their average outside it."
+    : "");
+
 /**
  * What the page says of one group of confirmation runs: where they are, and once their results are in, whether
  * their average falls inside the prediction interval for an average of that many runs, and what that means.
- * ``where`` names the place the runs test: "these settings", or "this blend" for a mixture's.
+ * ``where`` names the place the runs test: "these settings", or "this blend" for a mixture's; ``of`` is intervalsOf.
  */
-export function confirmationSentences(group, factors, { label, units }, where = "these settings") {
+export function confirmationSentences(group, factors, { label, units }, where = "these settings", of = {}) {
   const unitsOf = Object.fromEntries(factors.map((f) => [f.name, f.units ?? ""]));
   const at = listed(
     factors.map((f) => (typeof group.at[f.name] === "string" ? `${f.name} at ${group.at[f.name]}` : `${f.name} = ${withUnit(group.at[f.name], unitsOf[f.name])}`)),
@@ -436,20 +508,21 @@ export function confirmationSentences(group, factors, { label, units }, where = 
   if (!group.done) {
     const bounded = group.interval && group.interval.every((end) => end !== null);
     const between = group.interval ? (bounded ? `between ${rangeWords(group.interval, units, "and")}` : rangeWords(group.interval, units)) : null;
-    const expect = between ? ` When their average is ${between}, the runs agree with the model there.` : "";
-    return [`${head} Enter their results in [Run].${expect}`];
+    const expect = between ? ` When their average${averagedOn(of.transform)} is ${between}, the runs agree with the model there.` : "";
+    return [`${head} Enter their results in [Run].${expect}${between ? besideBlocks(of) : ""}`];
   }
   const some = group.done < group.runs ? ` ${group.done} of ${group.runs} results are in.` : "";
   if (!range) {
     return [`${head}${some} These runs leave no noise to judge by, so the page cannot judge their average.`];
   }
-  const average = `The average of ${group.done === 1 ? "the one result" : `their ${runs(group.done)}`}, ${withUnit(group.mean, units)},`;
-  const interval = `the ${confidencePercent()} prediction interval for the average of ${runs(group.done)}, ${range}`;
+  const how = group.done > 1 ? averagedOn(of.transform) : ""; // one result is its own average on any scale
+  const average = `The average of ${group.done === 1 ? "the one result" : `their ${runs(group.done)}`}${how || ","} ${withUnit(group.mean, units)},`;
+  const interval = `the ${confidencePercent()} prediction interval for ${how ? "such an average" : "the average"} of ${runs(group.done)}, ${range}`;
   return group.inside
-    ? [`${head}${some}`, `${average} is inside ${interval}: ${averageSays(true, `at ${where}`)}`]
+    ? [`${head}${some}`, `${average} is inside ${interval}: ${averageSays(true, `at ${where}`)}${besideBlocks(of)}`]
     : [
         `${head}${some}`,
-        `${average} is outside ${interval}: ${averageSays(false, `at ${where}`)} Look for a term it lacks, or a change in the process.`,
+        `${average} is outside ${interval}: ${averageSays(false, `at ${where}`)} Look for a term it lacks, or a change in the process.${besideBlocks(of)}`,
       ];
 }
 
@@ -719,8 +792,8 @@ export function limitingSentence(b, { blend = false } = {}) {
 }
 
 /**
- * Each response at the balanced settings, a row each for a table: its name, its prediction, its 95% prediction
- * interval for one new run, and its desirability.
+ * Each response at the balanced settings, a row each for a table: its name, its prediction, its prediction
+ * interval for one new run at the study's level, and its desirability.
  */
 export function balanceRows(b) {
   return b.responses.map((r) => [
@@ -833,9 +906,9 @@ export function missedBoundaries(overlay, responses = []) {
  * What the page says of one group of confirmation runs, response by response: where they are, and for each response
  * with a goal, once its results are in, whether their average falls inside the prediction interval for an average of
  * that many runs. ``responses`` are the balance's, for each one's words. Returns the sentences and the group's state:
- * ``inside`` when every response's average is, ``outside`` when one is not, else ``waiting``.
+ * ``inside`` when every response's average is, ``outside`` when one is not, else ``waiting``. ``of`` is intervalsOf.
  */
-export function balanceConfirmation(group, factors, responses) {
+export function balanceConfirmation(group, factors, responses, of = {}) {
   const unitsOf = Object.fromEntries(factors.map((f) => [f.name, f.units ?? ""]));
   const words = Object.fromEntries(responses.map((r) => [r.name, r]));
   const at = listed(
@@ -852,7 +925,8 @@ export function balanceConfirmation(group, factors, responses) {
       said.push(`${label}: these runs leave no noise to judge by, so the page cannot judge its average.`);
       continue;
     }
-    const average = `the average of ${v.done === 1 ? "the one result" : `${v.done} results`}, ${withUnit(v.mean, units)}`;
+    const how = v.done > 1 ? averagedOn(v.transform) : "";
+    const average = `the average of ${v.done === 1 ? "the one result" : `${v.done} results`}${how || ","} ${withUnit(v.mean, units)}`;
     const range = `${num(v.interval[0])} to ${withUnit(v.interval[1], units)}`;
     said.push(
       `${label}: ${average}, is ${v.inside ? "inside" : "outside"} the ${confidencePercent()} prediction interval, ${range}: ` +
@@ -860,10 +934,16 @@ export function balanceConfirmation(group, factors, responses) {
     );
   }
   const judged = group.responses.filter((v) => v.inside !== null);
+  if (judged.length && besideBlocks(of)) said.push(besideBlocks(of).trim());
   if (judged.length > 1) said.push("Each response is judged alone, so the more there are, the likelier one is outside by chance.");
   const state = judged.some((v) => !v.inside) ? "outside" : judged.length === group.responses.length ? "inside" : "waiting";
   return { said, state };
 }
+
+/** What stands where other blends nearly as good would, when the bounds leave none far enough from the balanced one for the search to list. */
+export const BLENDS_TOO_CLOSE =
+  "The search lists another blend nearly as good only when it lies far from the balanced one, and your bounds leave no blend that far. " +
+  "Press a point on the chart to see what another blend gives.";
 
 // ---------------------------------------------------------------- what if: each model at the reader's settings
 /**
@@ -988,7 +1068,7 @@ export function chanceInside(fit, columns, [least, most]) {
 }
 
 /**
- * How a prediction stands against its goal band, by ``interval`` (the 95% prediction interval for one new run) and
+ * How a prediction stands against its goal band, by ``interval`` (the prediction interval for one new run) and
  * ``chance`` (chanceInside, that one new run is inside the band); both null for a model with no runs left to estimate
  * the noise, which is judged by the prediction alone. ``level`` is 0 when the whole interval is inside, 3 when it is
  * all outside, and between them 1 when a new run is at least as likely inside as not, else 2: a prediction inside a
@@ -1062,7 +1142,7 @@ function putBackAt(at, transform) {
 
 /**
  * A curve predicted at the columns of some settings (see columnsAt), from its fit as bootstrap.functional sends it,
- * with the 95% bands the library's FunctionalFit.predict gives there. The curve is ``mean`` plus the model row times
+ * with the bands, at the study's level, that the library's FunctionalFit.predict gives there. The curve is ``mean`` plus the model row times
  * ``map``, at each of ``points``; each bootstrap replicate's is the same from its own. The band at each point is the
  * curve plus or minus ``t`` times the replicates' standard deviation there. The band over the whole curve takes the
  * ``level`` quantile of each replicate's largest departure, in those standard deviations, times ``widening``.
@@ -1371,8 +1451,8 @@ export function sliderStep(f) {
 }
 
 /**
- * Each response at the what-if settings, a row each for a table: its name, its prediction, its 95% confidence interval
- * for the mean, its 95% prediction interval for one new run, and its leverage beside the runs' largest. ``responses`` is
+ * Each response at the what-if settings, a row each for a table: its name, its prediction, its confidence interval
+ * for the mean and its prediction interval for one new run, both at the study's level, and its leverage beside the runs' largest. ``responses`` is
  * bootstrap.predictors' list, each with ``at``, what predictAt gave at the settings; one without results, or whose
  * model cannot be fitted, says so in its row.
  */

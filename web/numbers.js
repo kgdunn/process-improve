@@ -65,6 +65,9 @@ export const significance = () => level;
 /** The confidence of every interval, one minus the significance level, as the page writes it: "95%". */
 export const confidencePercent = () => `${Math.round((1 - level) * 100)}%`;
 
+/** The study's significance level as the page writes it in a sentence: "5%". */
+export const levelPercent = () => `${Math.round(level * 100)}%`;
+
 /** A fraction as a whole percentage: one that is not none or all of it is never "0%" or "100%", but "less than 1%" or "more than 99%". */
 export function percentWords(fraction) {
   const whole = Math.round(100 * fraction);
