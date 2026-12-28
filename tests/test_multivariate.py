@@ -3809,6 +3809,33 @@ def _check_t2_values_of_the_ldpe_reference(
         np.testing.assert_allclose(model.hotellings_t2_.iloc[:, a - 1], np.ravel(data[name]), rtol=0, atol=atol)
 
 
+def _check_ldpe_columns(model: PLS, expected: dict[str, np.ndarray], atol: dict[str, float | list[float]]) -> None:
+    """Compare T, P, W, C and U element by element, each column turned to the sign of the expected one."""
+    fitted = {
+        "T": model.scores_,
+        "P": model.x_loadings_,
+        "W": model.x_weights_,
+        "C": model.y_loadings_,
+        "U": model.y_scores_,
+    }
+    turn = np.sign(np.sum(fitted["T"].to_numpy() * expected["T"], axis=0))  # one sign for a whole component
+    for name, frame in fitted.items():
+        distance = np.abs(frame.to_numpy() * turn - expected[name])
+        assert np.all(distance <= atol[name]), f"{name}: {distance.max(axis=0)} is over {atol[name]}"
+
+
+def _check_columns_of_the_ldpe_reference(
+    model: PLS, data: dict[str, pd.DataFrame | np.ndarray | float | int], atol: dict[str, float | list[float]]
+) -> None:
+    """Compare the scores, loadings, weights and score standard deviations with the reference's, elementwise.
+
+    With the complete data the distances are T 9.1e-5, P 2.8e-5, W 2.9e-5, C 4.9e-6, U 5.9e-5 and 6.2e-6 for
+    the standard deviations; they grow from one component to the next, and the exact solution is as far away.
+    """
+    _check_ldpe_columns(model, {name: data[f"expected_{name}"].to_numpy() for name in "TPWCU"}, atol)
+    np.testing.assert_allclose(model.scaling_factor_for_scores_, data["expected_sd_t"], rtol=0, atol=atol["sd_t"])
+
+
 def test_pls_simca_ldpe(fixture_pls_ldpe_example: dict[str, pd.DataFrame | np.ndarray | float | int]) -> None:
     """Unit test for LDPE case study.
 
@@ -3828,32 +3855,17 @@ def test_pls_simca_ldpe(fixture_pls_ldpe_example: dict[str, pd.DataFrame | np.nd
 
     _check_t2_limits_of_the_ldpe_reference(plsmodel, data)
 
-    assert np.mean(np.abs(np.array(data["expected_T"])) - np.abs(plsmodel.scores_.values)) == pytest.approx(0, abs=1e-4)
-    assert np.mean(np.abs(np.array(data["expected_P"])) - np.abs(plsmodel.x_loadings_.values)) == pytest.approx(
-        0, abs=1e-5
-    )
-    assert np.mean(np.abs(np.array(data["expected_W"])) - np.abs(plsmodel.x_weights_.values)) == pytest.approx(
-        0, abs=1e-6
-    )
-    assert np.mean(np.abs(np.array(data["expected_C"])) - np.abs(plsmodel.y_loadings_.values)) == pytest.approx(
-        0, abs=1e-6
-    )
-    assert np.mean(np.abs(np.array(data["expected_U"])) - np.abs(plsmodel.y_scores_.values)) == pytest.approx(
-        0, abs=1e-5
+    _check_columns_of_the_ldpe_reference(
+        plsmodel, data, {"T": 3e-4, "P": 1e-4, "W": 1e-4, "C": 2e-5, "U": 2e-4, "sd_t": 2e-5}
     )
     _check_t2_values_of_the_ldpe_reference(plsmodel, data, atol_a3=1e-4, atol_a6=1e-3)
-    assert np.mean(
-        np.array(data["expected_sd_t"]).ravel() - plsmodel.scaling_factor_for_scores_.values.ravel()
-    ) == pytest.approx(0, abs=1e-5)
+    # Yhat_A6.csv prints the first response to five decimals, 0.0025 of its standard deviation.
+    y_hat = Y_mcuv.inverse_transform(plsmodel.predictions_)
+    assert (np.abs(y_hat - np.array(data["expected_yhat_a6"])) / Y_mcuv.scale_).to_numpy().max() < 5e-3
 
-    # Absolute sum of the deviations, accounting for the fact that each column in Y has quite
-    # different range/scaling.
-    assert np.sum(
-        np.abs(
-            np.sum(np.abs(Y_mcuv.inverse_transform(plsmodel.predictions_) - np.array(data["expected_yhat_a6"])), axis=0)
-            / Y_mcuv.center_
-        )
-    ) == pytest.approx(0, abs=1e-2)
+    # The reference stops short of the solution (see the T2 check); the written-out fit does not.
+    exact = _pls_by_hand(_autoscaled(data["X"]), _autoscaled(data["Y"]), 6)
+    _check_ldpe_columns(plsmodel, exact, dict.fromkeys(exact, 1e-6))
 
 
 def test_pls_simca_ldpe_missing_data(
@@ -3862,9 +3874,7 @@ def test_pls_simca_ldpe_missing_data(
     """Unit test for LDPE case study.
     From visual inspection, observation 12 has low influence in the model.
     Set 1 value in this observation to missing and check that the results are similar to the
-    full-data case: "test_PLS_SIMCA_LDPE",
-    the only differences are that the tolerances are slightly relaxed.
-
+    full-data case, ``test_pls_simca_ldpe``. The model itself is held to NIPALS written out.
     """
     data = fixture_pls_ldpe_example
     assert isinstance(data["X"], np.ndarray)
@@ -3877,32 +3887,31 @@ def test_pls_simca_ldpe_missing_data(
     plsmodel = plsmodel.fit(X_mcuv.transform(data["X"]), Y_mcuv.transform(pd.DataFrame(data["Y"])))
     _check_t2_limits_of_the_ldpe_reference(plsmodel, data)
 
-    assert np.mean(np.abs(np.array(data["expected_T"])) - np.abs(plsmodel.scores_.values)) == pytest.approx(0, abs=1e-2)
-    assert np.mean(np.abs(np.array(data["expected_P"])) - np.abs(plsmodel.x_loadings_.values)) == pytest.approx(
-        0, abs=1e-3
-    )
-    assert np.mean(np.abs(np.array(data["expected_W"])) - np.abs(plsmodel.x_weights_.values)) == pytest.approx(
-        0, abs=1e-3
-    )
-    assert np.mean(np.abs(np.array(data["expected_C"])) - np.abs(plsmodel.y_loadings_.values)) == pytest.approx(
-        0, abs=1e-3
-    )
-    assert np.mean(np.abs(np.array(data["expected_U"])) - np.abs(plsmodel.y_scores_.values)) == pytest.approx(
-        0, abs=5e-1
+    # What the model with the missing cell is, held to the solution: NIPALS over the observed cells, written out.
+    x_scaled = (data["X"] - np.nanmean(data["X"], axis=0)) / np.nanstd(data["X"], axis=0, ddof=1)
+    written_out = _pls_nipals_as_fitted(x_scaled, _autoscaled(data["Y"]), 6, tol=1e-12, max_iter=10_000)
+    _check_ldpe_columns(plsmodel, written_out, dict.fromkeys("TPWCU", 1e-6))
+
+    # How near it is to the reference, which was fitted to the COMPLETE data. The package meets that to 1e-4
+    # without the gap (the test above), so all of the distance here is what one missing cell does to this
+    # model, and each tolerance is that distance rounded up, one value per component where it varies much.
+    # It is a check that the model stays close, not one of agreement; U of component 6 is not close at all
+    # (3.0 on a column that reaches 3.1), so U is held for the first two components only.
+    _check_columns_of_the_ldpe_reference(
+        plsmodel,
+        data,
+        {
+            "T": [0.1, 0.9, 1.0, 0.15, 0.45, 0.5],
+            "P": [0.01, 0.015, 0.015, 0.035, 0.08, 0.13],
+            "W": [0.01, 0.005, 0.025, 0.04, 0.06, 0.1],
+            "C": [0.0015, 0.01, 0.0075, 0.02, 0.015, 0.035],
+            "U": [0.01, 0.07, np.inf, np.inf, np.inf, np.inf],
+            "sd_t": 0.06,
+        },
     )
     _check_t2_values_of_the_ldpe_reference(plsmodel, data, atol_a3=0.5, atol_a6=1.5)
-    assert np.mean(
-        np.array(data["expected_sd_t"]).ravel() - plsmodel.scaling_factor_for_scores_.values.ravel()
-    ) == pytest.approx(0, abs=1e-2)
-
-    # Absolute sum of the deviations, accounting for the fact that each column in Y has quite
-    # different range/scaling.
-    assert np.sum(
-        np.abs(
-            np.sum(np.abs(Y_mcuv.inverse_transform(plsmodel.predictions_) - np.array(data["expected_yhat_a6"])), axis=0)
-            / Y_mcuv.center_
-        )
-    ) == pytest.approx(0, abs=0.5)
+    y_hat = Y_mcuv.inverse_transform(plsmodel.predictions_)
+    assert (np.abs(y_hat - np.array(data["expected_yhat_a6"])) / Y_mcuv.scale_).to_numpy().max() < 0.75
 
 
 @pytest.fixture
