@@ -171,3 +171,38 @@ def test_specification_region_box_and_its_corners(fitted: PLS) -> None:
     assert in_window.sum() == 2, "two corners predict an acceptable taste"
     assert (t2[in_window] > t2_limit).all(), "and both of those are extrapolations"
     assert not ((taste >= taste_low) & (taste <= taste_high) & (t2 <= t2_limit)).any(), "so no corner is acceptable"
+
+
+@pytest.mark.slow
+def test_bootstrap_angle_of_the_null_space(calibration: tuple[pd.DataFrame, pd.DataFrame], fitted: PLS) -> None:
+    """The 19 degrees and 15% that ``docs/user_guide/model_inversion.rst`` prints for its 400 resamples.
+
+    The page steps along the null space with ``invert``. Here the direction is written out from the loadings: with
+    one response the null space is the score direction at right angles to ``q``, and ``P`` maps it to the inputs.
+    The page also says how far the median moves with the seed, so the two other seeds it names are held too.
+    """
+    x_block, y_block = calibration
+
+    def direction(model: PLS, rows: np.ndarray) -> np.ndarray:
+        q1, q2 = model.y_loadings_.to_numpy().ravel()
+        refit_sd = x_block.iloc[rows].std().to_numpy()
+        change = refit_sd * (model.x_loadings_.to_numpy() @ np.array([-q2, q1])) / x_block.std().to_numpy()
+        return change / np.linalg.norm(change)
+
+    n_rows = len(x_block)
+    reported = direction(fitted, np.arange(n_rows))
+
+    def angles_of(seed: int) -> np.ndarray:
+        rng = np.random.default_rng(seed)
+        cosines = []
+        for _ in range(400):
+            rows = rng.integers(n_rows, size=n_rows)
+            refit = PLS(n_components=N_COMPONENTS).fit(x_block.iloc[rows], y_block.iloc[rows])
+            cosines.append(abs(reported @ direction(refit, rows)))
+        return np.degrees(np.arccos(np.minimum(cosines, 1.0)))
+
+    angles = angles_of(0)
+    assert np.median(angles) == pytest.approx(19.08, abs=0.02)
+    assert np.mean(angles > 45) == pytest.approx(0.15, abs=0.003)
+    # "seeds 1 and 2 give 21 and 22 degrees": a spread of 2 to 3 degrees about 20
+    assert [np.median(angles_of(seed)) for seed in (1, 2)] == pytest.approx([20.56, 21.68], abs=0.02)

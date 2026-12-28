@@ -122,6 +122,8 @@ def same(shown: str, printed: str) -> bool:
         pytest.param("design_catalog.rst", marks=pytest.mark.slow),
         "run_sheets.rst",
         "glm_analysis.rst",
+        "ai_assistants.rst",
+        "doe_coverage.rst",
         pytest.param("model_inversion.rst", marks=[pytest.mark.slow, pytest.mark.dataset]),
     ],
 )
@@ -129,6 +131,8 @@ def test_page_examples_run(page: str, tmp_path: Path, monkeypatch: pytest.Monkey
     path = _PAGES / page
     lines = path.read_text(encoding="utf-8").splitlines()
     blocks = python_blocks(path)
+    if page == "doe_coverage.rst" and not blocks:
+        pytest.skip("doe_coverage.rst holds no Python code: its tables name the test class that checks each design")
     assert blocks, f"no Python blocks found in {page}"
     monkeypatch.chdir(tmp_path)  # a page may write a file
     read_csv = pd.read_csv

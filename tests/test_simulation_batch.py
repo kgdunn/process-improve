@@ -20,6 +20,7 @@ from __future__ import annotations
 import dataclasses
 import subprocess
 import sys
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -76,6 +77,32 @@ def _effect(budget: pd.DataFrame, label_fragment: str) -> float:
 def test_control_loop_noise_is_immaterial(budget: pd.DataFrame) -> None:
     """Zero-mean control noise at instrument scale moves titer by well under 1%."""
     assert 0.0 < _effect(budget, "control-loop noise") < 0.5
+
+
+@pytest.mark.slow
+def test_user_guide_prints_the_sensitivity_budget(sim: BioreactorSimulator) -> None:
+    """The table of ``batch_simulator.rst`` is what its code block computes, to the digits it prints."""
+    budget = sim.sensitivity_budget(n_noise_replicates=200, random_state=0)
+
+    def pair(label: str, digits: int) -> str:
+        return " / ".join(f"{_effect(budget, label.format(sign)):.{digits}f}%" for sign in "+-")
+
+    ph_up, ph_down = pair("pH bias {}0.02", 2).split(" / ")
+    assert ph_up == ph_down, "the page gives one number for the two signs"
+    rows = [
+        ("Control-loop noise, sd 0.15 degC and 0.02 pH", f"sd {_effect(budget, 'control-loop noise'):.2f}%"),
+        ("Sustained bias of +0.1 / -0.1 degC", pair("temperature bias {}0.1", 2)),
+        ("Sustained bias of +0.02 / -0.02 pH", ph_up),
+        ("One 12-hour sample at +0.5 degC", f"{_effect(budget, 'single-sample temperature excursion'):.2f}%"),
+        ("Sustained bias of +1.0 / -1.0 degC", pair("temperature bias {}1.0", 1)),
+        ("Sustained bias of +2.0 / -2.0 degC", pair("temperature bias {}2.0", 1)),
+    ]
+    page = Path(__file__).resolve().parent.parent / "docs" / "user_guide" / "batch_simulator.rst"
+    lines = [line.rstrip() for line in page.read_text(encoding="utf-8").splitlines()]
+    ruler = "=" * 47 + "  " + "=" * 17
+    first, second, last = (i for i, line in enumerate(lines) if line == ruler)
+    assert lines[second + 1 : last] == [f"{name:<49}{effect}" for name, effect in rows]
+    assert f"{budget.attrs['nominal_titer_g_L']:.2f} g/L, 200 noise replicates, seed 0" in "\n".join(lines[:first])
 
 
 def test_instrument_resolution_bias_is_immaterial(budget: pd.DataFrame) -> None:

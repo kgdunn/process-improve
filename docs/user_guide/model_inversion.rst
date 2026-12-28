@@ -149,21 +149,39 @@ is not the same as saying the data pin it down. Its direction depends on the
 ratio of the y-loadings, and the later loadings are often the ones
 cross-validation did not keep.
 
-For the cheese model above, a bootstrap over the calibration set puts the
-direct-inversion **point** on firm ground while leaving the **direction** poorly
-determined: the resampled null space sits a median of 21 degrees away from the
-reported one, and beyond 45 degrees in 15% of resamples. The asymmetry is worth
-checking before acting on a design reached by a long walk along the null space:
+For the cheese model above, refitting the model on bootstrap resamples of the
+calibration set puts the direct-inversion **point** on firm ground while leaving
+the **direction** poorly determined. The block below draws 400 resamples. For
+each refit it takes the change in the inputs over one step along the null space,
+divides each input's change by that input's standard deviation in the calibration
+set, and measures the angle between that direction and the one from all the data:
 
 .. code-block:: python
 
     import numpy as np
 
+    def null_direction(model):
+        start, end = (model.invert(20.9, null_space_coordinates=[step]).x_new for step in (0.0, 1.0))
+        change = ((end - start) / X.std()).to_numpy()  # in standard deviations of each input
+        return change / np.linalg.norm(change)
+
+    reported = null_direction(pls)
     rng = np.random.default_rng(0)
-    for _ in range(2000):
-        sample = X.join(y).sample(len(X), replace=True, random_state=rng.integers(1 << 32))
-        refit = PLS(n_components=2).fit(sample[X.columns], sample[y.columns])
-        ...  # compare refit.invert(20.9) against the model fitted on all the data
+    angles = []
+    for _ in range(400):
+        rows = rng.integers(len(X), size=len(X))
+        refit = PLS(n_components=2).fit(X.iloc[rows], y.iloc[rows])
+        cosine = abs(reported @ null_direction(refit))  # a direction and its negative are one line
+        angles.append(np.degrees(np.arccos(min(cosine, 1.0))))
+
+    print(f"median {np.median(angles):.0f} degrees, beyond 45 degrees in {np.mean(np.array(angles) > 45):.0%}")
+    # median 19 degrees, beyond 45 degrees in 15%
+
+Over the 400 resamples, the refitted null space sits a median of 19 degrees away
+from the reported one, and beyond 45 degrees in 15% of them. With 400 resamples the
+median moves by 2 to 3 degrees with the seed (seeds 1 and 2 give 21 and 22
+degrees): read it as about 20 degrees. Check this asymmetry before acting on a
+design reached by a long walk along the null space.
 
 A design proposed at the direct-inversion solution rests on firmer ground than
 one reached by stepping a long way along the null space.

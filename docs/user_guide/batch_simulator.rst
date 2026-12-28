@@ -69,8 +69,9 @@ Sustained bias of +1.0 / -1.0 degC               -11.5% / -7.1%
 Sustained bias of +2.0 / -2.0 degC               -20.6% / -22.5%
 ===============================================  =================
 
-These numbers are enforced as acceptance tests in
-``tests/test_simulation_batch.py``, and
+The tests in ``tests/test_simulation_batch.py`` hold this table to the digits
+printed here, and set a limit on each kind of effect: under 0.5% at instrument
+scale, over 5% for a sustained 2 degC bias.
 :meth:`~process_improve.simulation.batch.BioreactorSimulator.sensitivity_budget`
 recomputes the table from the live configuration, so the claim can be checked
 against any parameter changes rather than taken on trust:
@@ -80,7 +81,7 @@ against any parameter changes rather than taken on trust:
     from process_improve.simulation import BioreactorSimulator
 
     sim = BioreactorSimulator()
-    print(sim.sensitivity_budget(random_state=0))
+    print(sim.sensitivity_budget(n_noise_replicates=200, random_state=0))
 
 The three claims, in code
 -------------------------
@@ -95,8 +96,8 @@ Replaying the schedule does not reproduce the outcome:
 
 Holding the measured initial conditions identical does not remove the spread.
 ``dataclasses.replace`` derives a configuration with the initial-condition
-channel off; what remains (close to 7% CV, about 26 times the noise
-floor) arose during the batches:
+channel off; what remains (close to 7% CV, about 27 times the control-loop
+noise of the table above) arose during the batches:
 
 .. code-block:: python
 
