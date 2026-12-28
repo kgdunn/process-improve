@@ -642,7 +642,9 @@ class TestStatisticalCorrectnessTriage:
         )
         kfold_rmsecv = np.asarray(kfold.rmsecv["total"], dtype=float)
         shuffle_rmsecv = np.asarray(shuffled.rmsecv["total"], dtype=float)
-        # The two schemes estimate the same quantity, so they must be comparable.
+        # The two schemes estimate the same quantity, so they must be comparable. An RMSE over 60 rows has a
+        # relative standard error of 1 / sqrt(2 * 60) = 9%, and two of them differ by 3 * sqrt(2) * 9% = 39% at the
+        # most; dividing by the wrong count puts them a factor sqrt(5) = 2.2 apart.
         np.testing.assert_allclose(shuffle_rmsecv, kfold_rmsecv, rtol=0.35)
         assert np.all(np.asarray(shuffled.r2y_validated["total"], dtype=float) > 0.5)
 

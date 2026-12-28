@@ -374,6 +374,8 @@ def test_angles_do_not_depend_on_the_number_of_folds() -> None:
     loo = compare_cv_criteria(
         X, Y, max_components=3, cv=LeaveOneOut(), n_permutations=9, n_cv_permutations=0, random_state=0
     ).table
+    # A jackknife from 7 folds has 6 degrees of freedom: a relative standard error of 1 / sqrt(2 * 6) = 29%. The
+    # tolerance is under two of them, and far below the factor sqrt(59 / 6) = 3.1 that unscaled angles differ by.
     np.testing.assert_allclose(seven["angle_subspace_deg"], loo["angle_subspace_deg"], rtol=0.5)
 
 

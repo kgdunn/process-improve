@@ -5,6 +5,7 @@ import functools
 import inspect
 import io
 import itertools
+import json
 import logging
 import pathlib
 import re
@@ -296,8 +297,11 @@ def test_pca_spe_limits() -> None:
         outliers_95.append((pca.spe_.iloc[:, A - 1] > spe_limit_95).sum())
         outliers_99.append((pca.spe_.iloc[:, A - 1] > spe_limit_99).sum())
 
-    assert np.mean(outliers_95) == pytest.approx(0.05 * N, rel=0.1)
-    assert np.mean(outliers_99) == pytest.approx(0.01 * N, rel=0.1)
+    # The mean count over the repeats has a binomial standard error of sqrt(N p (1 - p) / repeats): 0.97 rows
+    # of 50 at 95% and 0.44 of 10 at 99%. Three of them at 95%. At 99% the tolerance of one row is tighter than
+    # three, and holds: the limit is fitted to the rows it is counted on, so the count varies less (sd 0.28).
+    assert np.mean(outliers_95) == pytest.approx(0.05 * N, abs=3 * np.sqrt(N * 0.05 * 0.95 / repeats))
+    assert np.mean(outliers_99) == pytest.approx(0.01 * N, abs=1.0)
 
 
 @pytest.mark.dataset
@@ -3793,6 +3797,49 @@ def _check_t2_limits_of_the_ldpe_reference(
         assert limit == pytest.approx(6 * (54**2 - 1) / (54 * (54 - 6)) * f_dist.ppf(level, 6, 54 - 6), rel=1e-9)
 
 
+def _check_t2_values_of_the_ldpe_reference(
+    model: PLS, data: dict[str, pd.DataFrame | np.ndarray | float | int], *, atol_a3: float, atol_a6: float
+) -> None:
+    """Compare the T2 of each of the 54 rows with the reference's, after 3 and after 6 components.
+
+    Row by row, because the mean over the rows a model was fitted to is ``A (N - 1) / N`` for every PLS
+    model of complete data, a wrong one included.
+
+    The reference prints seven figures and does not carry them: the exact solution, from the singular
+    value decomposition of ``X'Y`` at each component, is 3.4e-5 (``A = 3``) and 3.1e-4 (``A = 6``) from it,
+    and so is the package. A tolerance for the complete data is three times that.
+    """
+    for a, name, atol in ((3, "expected_hotellings_t2_a3", atol_a3), (6, "expected_hotellings_t2_a6", atol_a6)):
+        np.testing.assert_allclose(model.hotellings_t2_.iloc[:, a - 1], np.ravel(data[name]), rtol=0, atol=atol)
+
+
+def _check_ldpe_columns(model: PLS, expected: dict[str, np.ndarray], atol: dict[str, float | list[float]]) -> None:
+    """Compare T, P, W, C and U element by element, each column turned to the sign of the expected one."""
+    fitted = {
+        "T": model.scores_,
+        "P": model.x_loadings_,
+        "W": model.x_weights_,
+        "C": model.y_loadings_,
+        "U": model.y_scores_,
+    }
+    turn = np.sign(np.sum(fitted["T"].to_numpy() * expected["T"], axis=0))  # one sign for a whole component
+    for name, frame in fitted.items():
+        distance = np.abs(frame.to_numpy() * turn - expected[name])
+        assert np.all(distance <= atol[name]), f"{name}: {distance.max(axis=0)} is over {atol[name]}"
+
+
+def _check_columns_of_the_ldpe_reference(
+    model: PLS, data: dict[str, pd.DataFrame | np.ndarray | float | int], atol: dict[str, float | list[float]]
+) -> None:
+    """Compare the scores, loadings, weights and score standard deviations with the reference's, elementwise.
+
+    With the complete data the distances are T 9.1e-5, P 2.8e-5, W 2.9e-5, C 4.9e-6, U 5.9e-5 and 6.2e-6 for
+    the standard deviations; they grow from one component to the next, and the exact solution is as far away.
+    """
+    _check_ldpe_columns(model, {name: data[f"expected_{name}"].to_numpy() for name in "TPWCU"}, atol)
+    np.testing.assert_allclose(model.scaling_factor_for_scores_, data["expected_sd_t"], rtol=0, atol=atol["sd_t"])
+
+
 def test_pls_simca_ldpe(fixture_pls_ldpe_example: dict[str, pd.DataFrame | np.ndarray | float | int]) -> None:
     """Unit test for LDPE case study.
 
@@ -3812,37 +3859,17 @@ def test_pls_simca_ldpe(fixture_pls_ldpe_example: dict[str, pd.DataFrame | np.nd
 
     _check_t2_limits_of_the_ldpe_reference(plsmodel, data)
 
-    assert np.mean(np.abs(np.array(data["expected_T"])) - np.abs(plsmodel.scores_.values)) == pytest.approx(0, abs=1e-4)
-    assert np.mean(np.abs(np.array(data["expected_P"])) - np.abs(plsmodel.x_loadings_.values)) == pytest.approx(
-        0, abs=1e-5
+    _check_columns_of_the_ldpe_reference(
+        plsmodel, data, {"T": 3e-4, "P": 1e-4, "W": 1e-4, "C": 2e-5, "U": 2e-4, "sd_t": 2e-5}
     )
-    assert np.mean(np.abs(np.array(data["expected_W"])) - np.abs(plsmodel.x_weights_.values)) == pytest.approx(
-        0, abs=1e-6
-    )
-    assert np.mean(np.abs(np.array(data["expected_C"])) - np.abs(plsmodel.y_loadings_.values)) == pytest.approx(
-        0, abs=1e-6
-    )
-    assert np.mean(np.abs(np.array(data["expected_U"])) - np.abs(plsmodel.y_scores_.values)) == pytest.approx(
-        0, abs=1e-5
-    )
-    assert np.mean(
-        np.array(data["expected_hotellings_t2_a3"]).ravel() - plsmodel.hotellings_t2_.iloc[:, 2].values.ravel()
-    ) == pytest.approx(0, abs=1e-6)
-    assert np.mean(
-        np.array(data["expected_hotellings_t2_a6"]).ravel() - plsmodel.hotellings_t2_.iloc[:, 5].values.ravel()
-    ) == pytest.approx(0, abs=1e-6)
-    assert np.mean(
-        np.array(data["expected_sd_t"]).ravel() - plsmodel.scaling_factor_for_scores_.values.ravel()
-    ) == pytest.approx(0, abs=1e-5)
+    _check_t2_values_of_the_ldpe_reference(plsmodel, data, atol_a3=1e-4, atol_a6=1e-3)
+    # Yhat_A6.csv prints the first response to five decimals, 0.0025 of its standard deviation.
+    y_hat = Y_mcuv.inverse_transform(plsmodel.predictions_)
+    assert (np.abs(y_hat - np.array(data["expected_yhat_a6"])) / Y_mcuv.scale_).to_numpy().max() < 5e-3
 
-    # Absolute sum of the deviations, accounting for the fact that each column in Y has quite
-    # different range/scaling.
-    assert np.sum(
-        np.abs(
-            np.sum(np.abs(Y_mcuv.inverse_transform(plsmodel.predictions_) - np.array(data["expected_yhat_a6"])), axis=0)
-            / Y_mcuv.center_
-        )
-    ) == pytest.approx(0, abs=1e-2)
+    # The reference stops short of the solution (see the T2 check); the written-out fit does not.
+    exact = _pls_by_hand(_autoscaled(data["X"]), _autoscaled(data["Y"]), 6)
+    _check_ldpe_columns(plsmodel, exact, dict.fromkeys(exact, 1e-6))
 
 
 def test_pls_simca_ldpe_missing_data(
@@ -3851,9 +3878,7 @@ def test_pls_simca_ldpe_missing_data(
     """Unit test for LDPE case study.
     From visual inspection, observation 12 has low influence in the model.
     Set 1 value in this observation to missing and check that the results are similar to the
-    full-data case: "test_PLS_SIMCA_LDPE",
-    the only differences are that the tolerances are slightly relaxed.
-
+    full-data case, ``test_pls_simca_ldpe``. The model itself is held to NIPALS written out.
     """
     data = fixture_pls_ldpe_example
     assert isinstance(data["X"], np.ndarray)
@@ -3866,37 +3891,34 @@ def test_pls_simca_ldpe_missing_data(
     plsmodel = plsmodel.fit(X_mcuv.transform(data["X"]), Y_mcuv.transform(pd.DataFrame(data["Y"])))
     _check_t2_limits_of_the_ldpe_reference(plsmodel, data)
 
-    assert np.mean(np.abs(np.array(data["expected_T"])) - np.abs(plsmodel.scores_.values)) == pytest.approx(0, abs=1e-2)
-    assert np.mean(np.abs(np.array(data["expected_P"])) - np.abs(plsmodel.x_loadings_.values)) == pytest.approx(
-        0, abs=1e-3
-    )
-    assert np.mean(np.abs(np.array(data["expected_W"])) - np.abs(plsmodel.x_weights_.values)) == pytest.approx(
-        0, abs=1e-3
-    )
-    assert np.mean(np.abs(np.array(data["expected_C"])) - np.abs(plsmodel.y_loadings_.values)) == pytest.approx(
-        0, abs=1e-3
-    )
-    assert np.mean(np.abs(np.array(data["expected_U"])) - np.abs(plsmodel.y_scores_.values)) == pytest.approx(
-        0, abs=5e-1
-    )
-    assert np.mean(
-        np.array(data["expected_hotellings_t2_a3"]).ravel() - plsmodel.hotellings_t2_.iloc[:, 2].values.ravel()
-    ) == pytest.approx(0, abs=1e-6)
-    assert np.mean(
-        np.array(data["expected_hotellings_t2_a6"]).ravel() - plsmodel.hotellings_t2_.iloc[:, 5].values.ravel()
-    ) == pytest.approx(0, abs=1e-6)
-    assert np.mean(
-        np.array(data["expected_sd_t"]).ravel() - plsmodel.scaling_factor_for_scores_.values.ravel()
-    ) == pytest.approx(0, abs=1e-2)
+    # What the model with the missing cell is, held to the solution: NIPALS over the observed cells, written out.
+    x_scaled = (data["X"] - np.nanmean(data["X"], axis=0)) / np.nanstd(data["X"], axis=0, ddof=1)
+    written_out = _pls_nipals_as_fitted(x_scaled, _autoscaled(data["Y"]), 6, tol=1e-12, max_iter=10_000)
+    _check_ldpe_columns(plsmodel, written_out, dict.fromkeys("TPWCU", 1e-6))
+    score_variance = (written_out["T"] ** 2).sum(axis=0) / (54 - 1)
+    t2 = np.cumsum(written_out["T"] ** 2 / score_variance, axis=1)
+    np.testing.assert_allclose(plsmodel.hotellings_t2_, t2, rtol=0, atol=1e-5)
 
-    # Absolute sum of the deviations, accounting for the fact that each column in Y has quite
-    # different range/scaling.
-    assert np.sum(
-        np.abs(
-            np.sum(np.abs(Y_mcuv.inverse_transform(plsmodel.predictions_) - np.array(data["expected_yhat_a6"])), axis=0)
-            / Y_mcuv.center_
-        )
-    ) == pytest.approx(0, abs=0.5)
+    # How near it is to the reference, which was fitted to the COMPLETE data. The package meets that to 1e-4
+    # without the gap (the test above), so all of the distance here is what one missing cell does to this
+    # model, and each tolerance is that distance rounded up, one value per component where it varies much.
+    # It is a check that the model stays close, not one of agreement; U of component 6 is not close at all
+    # (3.0 on a column that reaches 3.1), so U is held for the first two components only.
+    _check_columns_of_the_ldpe_reference(
+        plsmodel,
+        data,
+        {
+            "T": [0.1, 0.9, 1.0, 0.15, 0.45, 0.5],
+            "P": [0.01, 0.015, 0.015, 0.035, 0.08, 0.13],
+            "W": [0.01, 0.005, 0.025, 0.04, 0.06, 0.1],
+            "C": [0.0015, 0.01, 0.0075, 0.02, 0.015, 0.035],
+            "U": [0.01, 0.07, np.inf, np.inf, np.inf, np.inf],
+            "sd_t": 0.06,
+        },
+    )
+    _check_t2_values_of_the_ldpe_reference(plsmodel, data, atol_a3=0.5, atol_a6=1.5)
+    y_hat = Y_mcuv.inverse_transform(plsmodel.predictions_)
+    assert (np.abs(y_hat - np.array(data["expected_yhat_a6"])) / Y_mcuv.scale_).to_numpy().max() < 0.75
 
 
 @pytest.fixture
@@ -4139,7 +4161,9 @@ def test_selectivity_ratio_ranks_driver_and_proxy_above_noise() -> None:
     assert sr_standalone["noise2"] < 0.5
 
     # The selectivity ratio does NOT separate two collinear features (the key
-    # limitation that the discriminator narrative rests on).
+    # limitation that the discriminator narrative rests on): 525 and 593 here, against 0.01 and 0.04 for the
+    # noise. Each is a ratio of variances with a residual variance from 40 rows below the line, so two of them
+    # differ by about sqrt(2 * 2 / 38) = 32% (one standard error) by chance: "the same size", not "equal".
     assert sr_standalone["driver"] == pytest.approx(sr_standalone["proxy"], rel=0.5)
 
     # The advisory F-based critical value is attached, one per feature, and exceeded by the signal.
@@ -5617,7 +5641,9 @@ def test_tpls_model_fitting(fixture_tpls_example: dict) -> None:
     """
     Test the fitting process of the TPLS model to ensure it functions as expected.
 
-    Tests here include tests for pre-processing and model fitting.
+    Tests here include tests for pre-processing and model fitting. The centers and scales are the mean and the
+    standard deviation of each column. The R2 values are regression pins, recorded from this package;
+    ``test_tpls_agrees_with_pyphi`` holds the same model to another implementation.
     """
 
     n_components = 3
@@ -5752,6 +5778,57 @@ def test_tpls_model_fitting(fixture_tpls_example: dict) -> None:
     ).astype(np.float64)
 
 
+@pytest.mark.dataset
+def test_tpls_agrees_with_pyphi(fixture_tpls_example: dict) -> None:
+    """The model of the bundled data is the one the open-source package pyphi 6.0.9 fits (MV3-15).
+
+    ``tests/fixtures/pyphi_tpls`` holds pyphi's values and the script that made them. pyphi's code shares
+    nothing with the package or with ``_tpls_written_out`` below. The two differ in one step: pyphi divides an
+    autoscaled property block by the square root of its number of properties, the package by that of lots
+    times properties. With that one step made the same, every value agrees to about 3e-8.
+    """
+    d_matrix = fixture_tpls_example.pop("D")
+    model = TPLS(n_components=3, d_matrix=d_matrix).fit(DataFrameDict(fixture_tpls_example))
+    folder = pathlib.Path(__file__).parent / "fixtures" / "pyphi_tpls"
+    reference = json.loads((folder / "reference.json").read_text(encoding="utf-8"))
+    same_scaling = {name: np.array(rows) for name, rows in reference["property_blocks_also_by_lots"].items()}
+
+    def r2_of(block: str, group: str) -> np.ndarray:
+        left = np.array([sums[block][group].sum() for sums in model.sums_of_squares_])
+        return -np.diff(left) / left[0]
+
+    turn = np.sign(np.sum(model.t_scores_super.to_numpy() * same_scaling["scores"], axis=0))
+    fitted = {
+        "scores": model.t_scores_super.to_numpy() * turn,
+        "y_loadings": model.q_loadings_y["Quality"].to_numpy() * turn,
+        "super_weights": model.w_loadings_super.loc[["F", "Z"]].to_numpy() * turn,  # pyphi's order
+        "property_loadings": np.vstack([model.s_loadings_d[group] for group in d_matrix]) * turn,
+        "r2_y": [r2_of("Y", "Quality")],
+        "r2_z": [r2_of("Z", "Conditions")],
+        "r2_d_per_group": [r2_of("D", group) for group in d_matrix],
+        "r2_f_per_group": [r2_of("F", group) for group in d_matrix],
+        "vip_d": [np.concatenate([model.vip("D")[group] for group in d_matrix])],
+        # The formulas' loadings P are not of length 1 (1.46, 1.75 and 1.89 here), so the mean square of the VIP
+        # of the F block is 2.76, not the 1 behind the rule "above 1". Held as it is, on pyphi's own P.
+        "vip_f_group_2": [model.vip("F")["Group 2"]],
+    }
+    # The predictions, from pyphi's scores and loadings and the mean and standard deviation of each indicator.
+    quality = fixture_tpls_example["Y"]["Quality"].to_numpy()
+    predicted = quality.mean(axis=0) + quality.std(axis=0, ddof=1) * (
+        same_scaling["scores"] @ same_scaling["y_loadings"].T
+    )
+    np.testing.assert_allclose(model.hat["Quality"], predicted, rtol=1e-6)
+    assert fitted.keys() == same_scaling.keys()
+    for name, values in fitted.items():
+        np.testing.assert_allclose(values, same_scaling[name], rtol=0, atol=1e-6, err_msg=name)
+
+    # As pyphi ships, the scaling of the property blocks moves the model a little: R2Y by 0.0018 at the most.
+    as_shipped = {name: np.array(rows) for name, rows in reference["as_shipped"].items()}
+    np.testing.assert_allclose(fitted["r2_y"], as_shipped["r2_y"], rtol=0, atol=2e-3)
+    for a in range(3):
+        assert abs(np.corrcoef(fitted["scores"][:, a], as_shipped["scores"][:, a])[0, 1]) > 0.9995
+
+
 def test_tpls_model_plots(fixture_tpls_example: dict) -> None:
     """Test the plotting functionality of the TPLS model."""
 
@@ -5800,7 +5877,11 @@ def test_tpls_model_plots(fixture_tpls_example: dict) -> None:
 
 
 def test_tpls_model_predictions(fixture_tpls_example: dict) -> None:  # noqa: PLR0915
-    """Test the prediction process of the TPLS model to ensure it functions as expected."""
+    """Test the prediction process of the TPLS model to ensure it functions as expected.
+
+    The predictions, SPE, T2 and iteration counts are regression pins, recorded from this package.
+    ``test_tpls_agrees_with_pyphi`` holds the predictions of the same model to another implementation.
+    """
     n_components = 3
     d_matrix = fixture_tpls_example.pop("D")
     tpls_test = TPLS(n_components=n_components, d_matrix=d_matrix)
@@ -8182,8 +8263,13 @@ def test_eigenvalue_summary_pca(fixture_tablet_spectra_data: tuple[pd.DataFrame,
     cumulative = summary["cumulative_percent"].to_numpy()
     assert np.all(np.diff(cumulative) >= -1e-9)
     assert cumulative == pytest.approx(model.r2_cumulative_.to_numpy() * 100.0)
-    # The R reference (prcomp) reports ~95.85% cumulative variance for 4 components.
-    assert cumulative[-1] == pytest.approx(95.846, abs=0.5)
+    # What R's prcomp prints (see the fixture), each number to one unit in its last printed digit: half a unit is
+    # too tight, for R rounds twice (0.7367496 to five figures, 0.73675, and that to 0.7368).
+    sd = np.sqrt(summary["eigenvalue"].to_numpy())
+    np.testing.assert_array_less(np.abs(sd - [21.8835, 10.9748, 3.60075, 3.27081]), [1e-4, 1e-4, 1e-5, 1e-5])
+    percent = summary["percent_variance"].to_numpy()
+    np.testing.assert_array_less(np.abs(percent - [73.68, 18.53, 1.995, 1.646]), [1e-2, 1e-2, 1e-3, 1e-3])
+    np.testing.assert_array_less(np.abs(cumulative - [73.68, 92.21, 94.200, 95.846]), [1e-2, 1e-2, 1e-3, 1e-3])
 
 
 def test_eigenvalue_summary_pls() -> None:

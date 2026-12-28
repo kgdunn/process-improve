@@ -1504,9 +1504,11 @@ class TPLS(RegressorMixin, BaseEstimator):
         # For the D-block and F-block: you want to be able to use the VIPs to compare across the entire block, without
         # regards to the banding in groups that might have to be done. So use the total R2 for that block, and do not
         # work per group.
-        # Default ("vip") feature importance: standard VIP computed on the raw block loadings. This matches
-        # the variable importance reported by Garcia-Munoz (2014) (e.g. Table 4). The opt-in "deflated"
-        # variant, exposed through `vip(method="deflated")`, instead uses the rotated loadings
+        # Default ("vip") feature importance: the VIP formula on the raw block loadings, S for D and P for F.
+        # The tests hold both to the same formula on the loadings and R2 of another implementation, the
+        # open-source package pyphi with its property blocks scaled as here (nine values of the F block), and
+        # hold nothing to the tables of Garcia-Munoz (2014). The opt-in
+        # "deflated" variant, exposed through `vip(method="deflated")`, instead uses the rotated loadings
         # S(V^T S)^-1 and P(P^T P)^-1; see `_feature_importance`.
         loadings_s = np.concatenate(list(self.s_loadings_d.values()))
         loadings_f = np.concatenate(list(self.p_loadings_f.values()))
@@ -1561,8 +1563,8 @@ class TPLS(RegressorMixin, BaseEstimator):
         Parameters
         ----------
         method : {"vip", "deflated"}
-            ``"vip"`` returns the standard VIP stored at fit time (computed from the raw block loadings,
-            matching Garcia-Munoz, 2014). ``"deflated"`` computes VIP on rotated loadings:
+            ``"vip"`` returns the VIP stored at fit time (computed from the raw block loadings).
+            ``"deflated"`` computes VIP on rotated loadings:
             ``S(V^T S)^-1`` for the D-block and ``P(P^T P)^-1`` for the F-block, where ``S`` and
             ``V`` are the D-block correlation- and deflation-loadings and ``P`` is the F-block deflation
             loading (equation 7 in the paper). ``F P(P^T P)^-1`` is the least-squares fit of each row of
@@ -1600,8 +1602,8 @@ class TPLS(RegressorMixin, BaseEstimator):
         method : {"vip", "deflated"}, default="vip"
             How importance is measured.
 
-            - ``"vip"`` (default): standard VIP on the raw block loadings, as reported by
-              Garcia-Munoz (2014). These are the values stored in :attr:`feature_importance`.
+            - ``"vip"`` (default): the VIP formula on the raw block loadings, ``S`` of the D-block
+              and ``P`` of the F-block. These are the values stored in :attr:`feature_importance`.
             - ``"deflated"``: VIP computed on rotated loadings, ``S(V^T S)^-1`` for the D-block
               and ``P(P^T P)^-1`` for the F-block. The second gives the least-squares coordinates of
               a blend on the loadings ``P``, which are close to the super scores but not equal to

@@ -1,6 +1,8 @@
 """The built-in classical arrays reproduce pyDOE3's element for element, so designs do not change.
 
-The equivalence tests need pyDOE3; the input checks do not.
+The equivalence tests need pyDOE3; the input checks do not. The package's arrays were copied from pyDOE3's, so
+the equivalence shows a change and not an error. That each array is the design it is named for is checked below,
+from what defines the design.
 """
 
 from __future__ import annotations
@@ -106,3 +108,39 @@ def test_fracfact_rejects_bad_generators(gen: str, message: str) -> None:
 def test_invalid_arguments_raise(build: Callable[[], object], message: str) -> None:
     with pytest.raises(ValueError, match=message):
         build()
+
+
+@pytest.mark.parametrize("n_factors", [k for k in range(1, 48) if 4 * (k // 4 + 1) not in (28, 36, 44)])
+def test_a_plackett_burman_design_has_balanced_orthogonal_columns(n_factors: int) -> None:
+    """The columns of N runs have ``X'X = N I`` with the column of the mean among them."""
+    design = _classical.pbdesign(n_factors)
+    assert design.shape[1] == n_factors
+    x = np.column_stack([np.ones(len(design)), design])
+    np.testing.assert_array_equal(x.T @ x, len(design) * np.eye(n_factors + 1))
+
+
+@pytest.mark.parametrize("k", range(3, 18))
+def test_a_box_behnken_design_estimates_each_factor_alike(k: int) -> None:
+    """Three levels, every run at one distance from the center, and orthogonal columns of the main effects."""
+    design = _classical.bbdesign(k, center=0)
+    assert set(np.unique(design)) == {-1, 0, 1}
+    assert len(np.unique((design**2).sum(axis=1))) == 1
+    products = design.T @ design
+    np.testing.assert_array_equal(products, np.diag(np.diag(products)))
+    np.testing.assert_array_equal(design.sum(axis=0), np.zeros(k))
+
+
+@pytest.mark.parametrize("k", range(2, 7))
+def test_a_composite_design_is_rotatable_or_in_orthogonal_blocks_as_asked(k: int) -> None:
+    """Rotatable: ``sum x_i^4 = 3 sum x_i^2 x_j^2``. "orthogonal": the cube and the star as two orthogonal blocks.
+
+    For that, each block with its center runs holds a part of ``sum x_i^2`` equal to its part of the runs.
+    """
+    design = _classical.ccdesign(k, center=(4, 4), alpha="rotatable", face="circumscribed")
+    products = design.T @ design  # a cube run with one sign wrong leaves the squares as they are, and not these
+    np.testing.assert_allclose(products, np.diag(np.diag(products)), atol=1e-12)
+    squares = design**2
+    assert np.sum(squares[:, 0] ** 2) == pytest.approx(3 * np.sum(squares[:, 0] * squares[:, 1]), rel=1e-12)
+    squares = _classical.ccdesign(k, center=(4, 2), alpha="orthogonal", face="circumscribed") ** 2
+    cube = squares[: 2**k + 4]
+    assert cube[:, 0].sum() / squares[:, 0].sum() == pytest.approx(len(cube) / len(squares), rel=1e-12)
