@@ -450,9 +450,11 @@ any linear model can do on those fresh rows is known in closed form.
    print(process.population_r2())                  # the Q2 a perfect linear model reaches
 
 The script ``scripts/cv_criteria_recovery.py`` repeats this for every scenario quoted
-above, 30 data sets each, and counts how often each rule recovers the simulated count. Its
-stored result, :download:`cv_criteria_recovery.csv <data/cv_criteria_recovery.csv>`, holds every
-number quoted in this section, and a test holds the page to it.
+above, 30 data sets each, and counts how often each rule recovers the simulated count. The
+components in the band :math:`0 < s_a < 1/2` come from 40 data sets at each of four settings of the
+simulation, and the rate of the normal approximation from 1,000. Its stored result,
+:download:`cv_criteria_recovery.csv <data/cv_criteria_recovery.csv>`, holds every number quoted
+in this section, and a test holds the page to it.
 
 Procrustes pseudo-validation set
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

@@ -83,7 +83,8 @@ def test_cross_validation_page_quotes_the_stored_run(criteria: pd.DataFrame) -> 
 def test_what_the_cross_validation_page_concludes_in_words(criteria: pd.DataFrame) -> None:
     """The noise Y alarms "about three times as often as its nominal 5%", and the rules "mostly" choose two."""
     rate = criteria.loc["alarm rate at a nominal 5%", "normal approximation with a noise y"]
-    assert round(rate / 0.05) == 3
+    times = {2: "two", 3: "three", 4: "four"}[round(rate / 0.05)]
+    assert_on_page("cross_validation.rst", [f"about {times} times as often as its nominal 5% under a null Y"])
     orthogonal = criteria["S3: 1 LV drives y, stronger LV Y-orthogonal"]
     for rule in ("q2_max", "q2_1se", "van_der_voet", "covariance_permutation"):
         assert orthogonal[f"fraction with 2 components from {rule}"] > 0.5, rule
@@ -186,20 +187,32 @@ def test_batch_control_page_quotes_the_stored_comparison(batches: pd.DataFrame, 
             ),
         ],
     )
+    assigned = (batches["class_assigned"] == batches["class_true"]).mean()
+    assert_on_page("batch_control.rst", [f"right about {assigned:.0%} of the time"])
     assert (gain > 0).all()
     assert (corrected["y_hat_predicted"] - corrected["y_hat_no_change"] < gain).all()
     assert sweep.loc[("global", 8), "executed_gain"] / gain.mean() == pytest.approx(1 / 3, abs=0.05)
-    assert (batches["class_assigned"] == batches["class_true"]).mean() == pytest.approx(0.85, abs=0.025)
 
 
 def test_batch_control_page_quotes_the_stored_sweep(sweep: pd.DataFrame) -> None:
     rows = sweep.loc["per class"]
+    assert rows.loc[8, "harmed"] == 0
+    assert round(rows.loc[6, "executed_gain"], 1) == round(rows.loc[8, "executed_gain"], 1)
     assert_on_page(
         "batch_control.rst",
         [
             f"{k:<11}{k / 2:<6.1f}{f'{row.corrected:.0f} ({row.harmed:.0f} harmed)':<16}{row.predicted_gain:<+17.2f}"
             f"{row.executed_gain:<+16.2f}{row.oracle_gain:+.2f}"
             for k, row in rows.iterrows()
+        ]
+        + [
+            (
+                f"at day 2 the dead band admits {WORDS[int(rows.loc[4, 'corrected'])]} batches, "
+                f"{WORDS[int(rows.loc[4, 'harmed'])]} of them are harmed"
+            ),
+            f"the oracle gains {rows.loc[14, 'oracle_gain']:.1f} g/L on the same batches even from day 7",
+            f"Days 3 and 4 give the same mean gain, about {rows.loc[8, 'executed_gain']:+.1f} g/L",
+            f"day 3 harms {WORDS[int(rows.loc[6, 'harmed'])]} batch where day 4 harms none",
         ],
     )
 

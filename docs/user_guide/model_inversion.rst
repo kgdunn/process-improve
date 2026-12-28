@@ -178,8 +178,10 @@ set, and measures the angle between that direction and the one from all the data
     # median 19 degrees, beyond 45 degrees in 15%
 
 Over the 400 resamples, the refitted null space sits a median of 19 degrees away
-from the reported one, and beyond 45 degrees in 15% of them. Check this asymmetry
-before acting on a design reached by a long walk along the null space.
+from the reported one, and beyond 45 degrees in 15% of them. With 400 resamples the
+median moves by 2 to 3 degrees with the seed (seeds 1 and 2 give 21 and 22
+degrees): read it as about 20 degrees. Check this asymmetry before acting on a
+design reached by a long walk along the null space.
 
 A design proposed at the direct-inversion solution rests on firmer ground than
 one reached by stepping a long way along the null space.

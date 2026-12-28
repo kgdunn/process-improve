@@ -179,6 +179,7 @@ def test_bootstrap_angle_of_the_null_space(calibration: tuple[pd.DataFrame, pd.D
 
     The page steps along the null space with ``invert``. Here the direction is written out from the loadings: with
     one response the null space is the score direction at right angles to ``q``, and ``P`` maps it to the inputs.
+    The page also says how far the median moves with the seed, so the two other seeds it names are held too.
     """
     x_block, y_block = calibration
 
@@ -190,13 +191,18 @@ def test_bootstrap_angle_of_the_null_space(calibration: tuple[pd.DataFrame, pd.D
 
     n_rows = len(x_block)
     reported = direction(fitted, np.arange(n_rows))
-    rng = np.random.default_rng(0)
-    cosines = []
-    for _ in range(400):
-        rows = rng.integers(n_rows, size=n_rows)
-        refit = PLS(n_components=N_COMPONENTS).fit(x_block.iloc[rows], y_block.iloc[rows])
-        cosines.append(abs(reported @ direction(refit, rows)))
-    angles = np.degrees(np.arccos(np.minimum(cosines, 1.0)))
 
+    def angles_of(seed: int) -> np.ndarray:
+        rng = np.random.default_rng(seed)
+        cosines = []
+        for _ in range(400):
+            rows = rng.integers(n_rows, size=n_rows)
+            refit = PLS(n_components=N_COMPONENTS).fit(x_block.iloc[rows], y_block.iloc[rows])
+            cosines.append(abs(reported @ direction(refit, rows)))
+        return np.degrees(np.arccos(np.minimum(cosines, 1.0)))
+
+    angles = angles_of(0)
     assert np.median(angles) == pytest.approx(19.08, abs=0.02)
     assert np.mean(angles > 45) == pytest.approx(0.15, abs=0.003)
+    # "seeds 1 and 2 give 21 and 22 degrees": a spread of 2 to 3 degrees about 20
+    assert [np.median(angles_of(seed)) for seed in (1, 2)] == pytest.approx([20.56, 21.68], abs=0.02)

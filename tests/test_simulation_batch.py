@@ -79,6 +79,7 @@ def test_control_loop_noise_is_immaterial(budget: pd.DataFrame) -> None:
     assert 0.0 < _effect(budget, "control-loop noise") < 0.5
 
 
+@pytest.mark.slow
 def test_user_guide_prints_the_sensitivity_budget(sim: BioreactorSimulator) -> None:
     """The table of ``batch_simulator.rst`` is what its code block computes, to the digits it prints."""
     budget = sim.sensitivity_budget(n_noise_replicates=200, random_state=0)

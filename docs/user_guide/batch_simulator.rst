@@ -96,8 +96,8 @@ Replaying the schedule does not reproduce the outcome:
 
 Holding the measured initial conditions identical does not remove the spread.
 ``dataclasses.replace`` derives a configuration with the initial-condition
-channel off; what remains (close to 7% CV, about 26 times the noise
-floor) arose during the batches:
+channel off; what remains (close to 7% CV, about 27 times the control-loop
+noise of the table above) arose during the batches:
 
 .. code-block:: python
 
