@@ -650,6 +650,14 @@ check, right after the reason:
   - `library`: a bug or a limitation of the library.
   - `unexplained`: the cause is not known yet.
 
+A check whose number does not agree also records the library's own value, in
+`found` on the line after the `disagreement`: written to the digits the source
+prints (to three figures where it is 0 at those digits and is not 0), a matrix as
+lists, a check of words as its text. The test holds the
+library to it, so a change that moves one of these numbers fails as it does for
+a number that agrees. `uv run python scripts/catalogue_found.py <source>` works
+it out and writes it.
+
 `source_error` and `incorrect_option` do not count against the case on the
 page: the library's value is the right one. So when two causes fit, choose
 the one that does not clear the library (`unexplained` or `method` before
@@ -664,6 +672,10 @@ that breaks these rules. Run it before you push:
 ```bash
 uv run pytest tests/test_reference_catalogue.py --no-cov -k "cause or incorrect_option or plain_name"
 ```
+
+**What the library warns of on a case's data is recorded too.** `tests/reference_catalogue_warnings.txt` has a line for
+each case whose fits warn, or cannot do every analysis. The slow tier's `tests/test_reference_catalogue_warnings.py`
+prints the lines to add or remove; look at a new one as you would at a number that moved.
 
 **The validation pages count these numbers.** A case or a cause that changes a count changes it in
 `docs/validation.rst` and `web/validation.html` too, written by hand:

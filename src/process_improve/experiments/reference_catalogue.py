@@ -1599,7 +1599,12 @@ def _block_effects(words: list[str], check: dict, printed: str) -> tuple[str, bo
 
     chosen = _words(check["of"])
     found = {chain(_multiply(*s)) for r in range(1, len(chosen) + 1) for s in itertools.combinations(chosen, r)}
-    shown = ", ".join(min(c, key=lambda w: (len(w), w)) for c in found)
+
+    def shortest_first(word: str) -> tuple[int, str]:
+        return len(word), word
+
+    # Sorted: a set of words comes out in another order in each Python process, and this text is in the report.
+    shown = ", ".join(sorted((min(c, key=shortest_first) for c in found), key=shortest_first))
     return shown, {chain(w) for w in _words(printed)} == found
 
 

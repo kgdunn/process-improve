@@ -549,6 +549,7 @@
       },
       "key": "responses.1",
       "disagreement": "the paper works the responses from the blends rounded to two decimals; the exact blends, (.1, .1875, .7125) and (.5, .1375, .3625), give 1.8625 and 1.3125, and the same −.55",
+      "found": "1.31",
       "cause": "source_rounding"
      }
     },
@@ -596,6 +597,7 @@
       },
       "key": "responses.0",
       "disagreement": "the paper works the responses from the blends rounded to two decimals; the exact blends, (.1, .1875, .7125) and (.5, .1375, .3625), give 1.8625 and 1.3125, and the same −.55",
+      "found": "1.86",
       "cause": "source_rounding"
      }
     },

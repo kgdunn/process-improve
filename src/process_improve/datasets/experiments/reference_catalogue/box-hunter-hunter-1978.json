@@ -465,6 +465,7 @@
        20
       ],
       "disagreement": "s/√n is 1.154 for the B runs; the book divides s and √10 already rounded to 3.65 and 3.16, which gives 1.155",
+      "found": "1.15",
       "cause": "source_rounding"
      }
     },
@@ -488,6 +489,7 @@
       },
       "key": "t_value",
       "disagreement": "the book divides by the standard error rounded to 1.16, (85.54 - 84.12)/1.16 = 1.22; the unrounded 1.154 gives 1.23",
+      "found": "1.23",
       "cause": "source_rounding"
      },
      "analysis": "the library's ttest_one_sample of method B's ten yields against 84.12"
@@ -512,6 +514,7 @@
       },
       "key": "p_value_greater",
       "disagreement": "the book's level is that of its t = 1.22, from the rounded standard error, 0.127; the unrounded t = 1.23 gives 0.125, printed 0.12",
+      "found": "0.12",
       "cause": "source_rounding"
      },
      "analysis": "the library's ttest_one_sample of method B's ten yields against 84.12: the one-sided level Pr(t >= t0) on 9 degrees of freedom"
@@ -15434,6 +15437,7 @@
      "check": {
       "kind": "variance",
       "disagreement": "the 210 yields give 8.30 (1734.6/209); 8.29 is the square of the standard deviation rounded to 2.88",
+      "found": "8.30",
       "cause": "source_rounding"
      }
     },
@@ -15840,6 +15844,7 @@
      "check": {
       "kind": "variance",
       "disagreement": "the variance of these seven values is 667.90; the book prints 667.50, though its s = 25.84 is the root of 667.90",
+      "found": "667.90",
       "cause": "source_error"
      }
     },
@@ -16369,6 +16374,7 @@
       "model": "method",
       "alternative": "greater",
       "disagreement": "the t-test on these six readings (t = 2.00 on 4 df) gives 0.058; the book prints 0.15, which does not follow from the data",
+      "found": "0.06",
       "cause": "source_error"
      }
     },
@@ -16902,6 +16908,7 @@
       "model": "method",
       "alternative": "less",
       "disagreement": "the one-sided t-test gives 0.036 (t = -2.11 on 7 df); the book's 0.037 comes from graphical interpolation in its t table",
+      "found": "0.036",
       "cause": "method"
      }
     }
@@ -17249,6 +17256,7 @@
       "model": "fertilizer",
       "alternative": "greater",
       "disagreement": "the one-sided level is 0.334 (t = 0.444 on 9 df); the book reads 0.34 off its t table by graphical interpolation",
+      "found": "0.33",
       "cause": "method"
      }
     },
@@ -17289,6 +17297,7 @@
       "model": "fertilizer",
       "scale": "effect",
       "disagreement": "the 95% lower limit is -6.940; the book takes 1.69 less 3.82 x 2.262 = 8.64, both rounded",
+      "found": "-6.94",
       "cause": "source_rounding"
      }
     },
@@ -17645,6 +17654,7 @@
       "term": "material",
       "model": "boy + material",
       "disagreement": "t is 3.349 for these differences; the book works with the standard error rounded to 0.12, 0.41/0.12 = 3.42",
+      "found": "3.3",
       "cause": "source_rounding"
      }
     },
@@ -17679,6 +17689,7 @@
       "term": "material",
       "model": "boy + material",
       "disagreement": "the two-sided level is 0.0085 (t = 3.349); the book's 0.008 is for its rounded t = 3.4",
+      "found": "0.009",
       "cause": "source_rounding"
      }
     },
@@ -17750,6 +17761,7 @@
       "model": "boy + material",
       "scale": "effect",
       "disagreement": "the 95% lower limit is 0.133; the book works with the standard error rounded to 0.12",
+      "found": "0.13",
       "cause": "source_rounding"
      }
     },
@@ -17768,6 +17780,7 @@
       "model": "boy + material",
       "scale": "effect",
       "disagreement": "the 95% upper limit is 0.687; the book works with the standard error rounded to 0.12",
+      "found": "0.69",
       "cause": "source_rounding"
      }
     },
@@ -17812,6 +17825,7 @@
        "key": "ci_low",
        "printed": "-0.16",
        "disagreement": "the book takes the standard error rounded to 0.12 (0.1225 unrounded), so its limits are 0.41 -/+ t times 0.12",
+       "found": "-0.18",
        "cause": "source_rounding"
       },
       {
@@ -17845,6 +17859,7 @@
        "key": "ci_high",
        "printed": "0.98",
        "disagreement": "the book takes the standard error rounded to 0.12 (0.1225 unrounded), so its limits are 0.41 -/+ t times 0.12",
+       "found": "1.00",
        "cause": "source_rounding"
       }
      ],
@@ -18102,6 +18117,7 @@
        "printed": "25/1024",
        "expression": true,
        "disagreement": "less 0.14, 29 of the 1024 averages are at least the observed 0.27 (2.8%): 28 above it, and the observed pattern itself; the book counts 25",
+       "found": "0.0283203",
        "cause": "source_error"
       },
       {
@@ -18121,6 +18137,7 @@
        "printed": "19/1024",
        "expression": true,
        "disagreement": "less 0.68, 27 of the 1024 averages are at most the observed -0.27 (2.6%): 26 below it, and the observed pattern itself; the book counts 19",
+       "found": "0.0263672",
        "cause": "source_error"
       }
      ]
@@ -18608,6 +18625,7 @@
        24
       ],
       "disagreement": "48/7 is 6.857; the book cuts it to 6.8 where rounding gives 6.9",
+      "found": "6.9",
       "cause": "source_rounding"
      }
     },
@@ -18753,6 +18771,7 @@
       "term": "diet",
       "model": "diet",
       "disagreement": "the level is 0.0000466; the book cuts it to 0.000046",
+      "found": "0.000047",
       "cause": "source_rounding"
      }
     },
@@ -20126,6 +20145,7 @@
       "term": "blend",
       "model": "blend + treatment",
       "disagreement": "the ratio is 3.504; the book divides the mean squares already rounded, 66.0/18.8",
+      "found": "3.50",
       "cause": "source_rounding"
      }
     },
@@ -20158,6 +20178,7 @@
       "term": "treatment",
       "model": "blend + treatment",
       "disagreement": "the level is 0.339; the book cuts it to 0.33",
+      "found": "0.34",
       "cause": "source_rounding"
      }
     },
@@ -21758,6 +21779,7 @@
       "model": "poison * treatment",
       "printed": "2.2055",
       "disagreement": "the between-groups sum of squares is 2204.4 (x 1000); the book's 2205.5 carries its treatments sum of squares 922.4, which the data do not give (921.2)",
+      "found": "2.2044",
       "cause": "source_error"
      }
     },
@@ -21776,6 +21798,7 @@
       "model": "poison * treatment",
       "printed": "0.2005",
       "disagreement": "the between-groups mean square is 200.4 (x 1000), from 2204.4/11",
+      "found": "0.2004",
       "cause": "source_error"
      }
     },
@@ -21840,6 +21863,7 @@
       "model": "poison * treatment",
       "printed": "3.0062",
       "disagreement": "the total corrected sum of squares is 3005.1 (x 1000); the book's 3006.2 carries the same 1.1 as its treatments sum of squares",
+      "found": "3.0051",
       "cause": "source_error"
      }
     },
@@ -21876,6 +21900,7 @@
       "model": "poison * treatment",
       "printed": "0.9224",
       "disagreement": "the treatments sum of squares is 921.2 (x 1000); the book prints 922.4, though all twelve cell averages it prints in Table 7.14 reproduce from the data",
+      "found": "0.9212",
       "cause": "source_error"
      }
     },
@@ -21929,6 +21954,7 @@
       "model": "poison * treatment",
       "printed": "0.3075",
       "disagreement": "the treatments mean square is 307.1 (x 1000), from 921.2/3",
+      "found": "0.3071",
       "cause": "source_error"
      }
     },
@@ -22404,6 +22430,7 @@
        "treatment": "A"
       },
       "disagreement": "the additive prediction differs from the book's in the fourth decimal (0.0001); the book adds averages it has already rounded",
+      "found": "0.1110",
       "cause": "source_rounding"
      }
     },
@@ -22425,6 +22452,7 @@
        "treatment": "B"
       },
       "disagreement": "the additive prediction differs from the book's in the fourth decimal (0.0001); the book adds averages it has already rounded",
+      "found": "0.4735",
       "cause": "source_rounding"
      }
     },
@@ -22465,6 +22493,7 @@
        "treatment": "D"
       },
       "disagreement": "the additive prediction differs from the book's in the fourth decimal (0.0001); the book adds averages it has already rounded",
+      "found": "0.3310",
       "cause": "source_rounding"
      }
     },
@@ -22629,6 +22658,7 @@
       "model": "poison + treatment",
       "key": "lambda_ci.0",
       "disagreement": "the library's 95% likelihood-ratio limits are -1.14 and -0.36; the book reads its limits off a graph against the critical sum of squares 0.322(1 + 4.08/42), a t-based allowance",
+      "found": "-1.14",
       "cause": "method"
      }
     },
@@ -22646,6 +22676,7 @@
       "model": "poison + treatment",
       "key": "lambda_ci.1",
       "disagreement": "the library's 95% likelihood-ratio limits are -1.14 and -0.36; the book reads its limits off a graph against the critical sum of squares 0.322(1 + 4.08/42), a t-based allowance",
+      "found": "-0.36",
       "cause": "method"
      }
     },
@@ -22767,6 +22798,7 @@
        "key": "reference_scale",
        "printed": "0.123",
        "disagreement": "the scale is 0.1225, the root of 0.240/16; the book's 0.123 takes the rates' residual mean square as 0.242, which the runs do not give (0.240 on 36 degrees of freedom)",
+       "found": "0.122",
        "cause": "source_error"
       }
      ]
@@ -23854,6 +23886,7 @@
       "term": "doff[1]",
       "model": "C(doff, Sum) + C(spinneret, Sum) + C(ratio, Sum)",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 2.281944",
+      "found": "2.28194",
       "cause": "source_rounding"
      }
     },
@@ -24087,6 +24120,7 @@
       "term": "doff[8]",
       "model": "C(doff, Sum) + C(spinneret, Sum) + C(ratio, Sum)",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is -0.758056",
+      "found": "-0.75806",
       "cause": "source_rounding"
      }
     },
@@ -24122,6 +24156,7 @@
       "term": "doff[9]",
       "model": "C(doff, Sum) + C(spinneret, Sum) + C(ratio, Sum)",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 0.161944",
+      "found": "0.16194",
       "cause": "source_rounding"
      }
     },
@@ -24157,6 +24192,7 @@
       "term": "doff[10]",
       "model": "C(doff, Sum) + C(spinneret, Sum) + C(ratio, Sum)",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is -0.438056",
+      "found": "-0.43806",
       "cause": "source_rounding"
      }
     },
@@ -24309,6 +24345,7 @@
       "term": "spinneret[II]",
       "model": "C(doff, Sum) + C(spinneret, Sum) + C(ratio, Sum)",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 0.024444",
+      "found": "0.02444",
       "cause": "source_rounding"
      }
     },
@@ -24353,6 +24390,7 @@
       "term": "spinneret[III]",
       "model": "C(doff, Sum) + C(spinneret, Sum) + C(ratio, Sum)",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 1.304444",
+      "found": "1.30444",
       "cause": "source_rounding"
      }
     },
@@ -24397,6 +24435,7 @@
       "term": "ratio[A]",
       "model": "C(doff, Sum) + C(spinneret, Sum) + C(ratio, Sum)",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is -3.090556",
+      "found": "-3.09056",
       "cause": "source_rounding"
      }
     },
@@ -24441,6 +24480,7 @@
       "term": "ratio[B]",
       "model": "C(doff, Sum) + C(spinneret, Sum) + C(ratio, Sum)",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 0.416944",
+      "found": "0.41694",
       "cause": "source_rounding"
      }
     },
@@ -24485,6 +24525,7 @@
       "term": "ratio[C]",
       "model": "C(doff, Sum) + C(spinneret, Sum) + C(ratio, Sum)",
       "disagreement": "draw ratio C's average less the grand average is 24.53833 - 21.86472 = 2.67361; the book prints 2.67961",
+      "found": "2.67361",
       "cause": "unexplained"
      }
     },
@@ -24515,6 +24556,7 @@
       "run": 1,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 19.727222",
+      "found": "19.72722",
       "cause": "source_rounding"
      }
     },
@@ -24532,6 +24574,7 @@
       "run": 1,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is -0.167222",
+      "found": "-0.16722",
       "cause": "source_rounding"
      }
     },
@@ -24549,6 +24592,7 @@
       "run": 2,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 24.588056",
+      "found": "24.58806",
       "cause": "source_rounding"
      }
     },
@@ -24566,6 +24610,7 @@
       "run": 2,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is -1.428056",
+      "found": "-1.42806",
       "cause": "source_rounding"
      }
     },
@@ -24583,6 +24628,7 @@
       "run": 3,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 28.124722",
+      "found": "28.12472",
       "cause": "source_rounding"
      }
     },
@@ -24600,6 +24646,7 @@
       "run": 3,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 1.595278",
+      "found": "1.59528",
       "cause": "source_rounding"
      }
     },
@@ -24677,6 +24724,7 @@
       "run": 6,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 22.933889",
+      "found": "22.93389",
       "cause": "source_rounding"
      }
     },
@@ -24694,6 +24742,7 @@
       "run": 6,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 0.776111",
+      "found": "0.77611",
       "cause": "source_rounding"
      }
     },
@@ -24711,6 +24760,7 @@
       "run": 7,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 23.038056",
+      "found": "23.03806",
       "cause": "source_rounding"
      }
     },
@@ -24728,6 +24778,7 @@
       "run": 7,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 2.021944",
+      "found": "2.02194",
       "cause": "source_rounding"
      }
     },
@@ -24745,6 +24796,7 @@
       "run": 8,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 18.627222",
+      "found": "18.62722",
       "cause": "source_rounding"
      }
     },
@@ -24762,6 +24814,7 @@
       "run": 8,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is -0.927222",
+      "found": "-0.92722",
       "cause": "source_rounding"
      }
     },
@@ -24779,6 +24832,7 @@
       "run": 9,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 23.414722",
+      "found": "23.41472",
       "cause": "source_rounding"
      }
     },
@@ -24796,6 +24850,7 @@
       "run": 9,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is -1.094722",
+      "found": "-1.09472",
       "cause": "source_rounding"
      }
     },
@@ -24873,6 +24928,7 @@
       "run": 12,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 20.057222",
+      "found": "20.05722",
       "cause": "source_rounding"
      }
     },
@@ -24890,6 +24946,7 @@
       "run": 12,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is -1.307222",
+      "found": "-1.30722",
       "cause": "source_rounding"
      }
     },
@@ -24937,6 +24994,7 @@
       "run": 14,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 22.661389",
+      "found": "22.66139",
       "cause": "source_rounding"
      }
     },
@@ -24954,6 +25012,7 @@
       "run": 14,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is -0.371389",
+      "found": "-0.37139",
       "cause": "source_rounding"
      }
     },
@@ -25001,6 +25060,7 @@
       "run": 16,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 20.958056",
+      "found": "20.95806",
       "cause": "source_rounding"
      }
     },
@@ -25018,6 +25078,7 @@
       "run": 16,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is -2.428056",
+      "found": "-2.42806",
       "cause": "source_rounding"
      }
     },
@@ -25035,6 +25096,7 @@
       "run": 17,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 16.547222",
+      "found": "16.54722",
       "cause": "source_rounding"
      }
     },
@@ -25052,6 +25114,7 @@
       "run": 17,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 3.342778",
+      "found": "3.34278",
       "cause": "source_rounding"
      }
     },
@@ -25069,6 +25132,7 @@
       "run": 18,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 21.334722",
+      "found": "21.33472",
       "cause": "source_rounding"
      }
     },
@@ -25086,6 +25150,7 @@
       "run": 18,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is -0.914722",
+      "found": "-0.91472",
       "cause": "source_rounding"
      }
     },
@@ -25133,6 +25198,7 @@
       "run": 20,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 18.173889",
+      "found": "18.17389",
       "cause": "source_rounding"
      }
     },
@@ -25150,6 +25216,7 @@
       "run": 20,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 2.286111",
+      "found": "2.28611",
       "cause": "source_rounding"
      }
     },
@@ -25167,6 +25234,7 @@
       "run": 21,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 22.961389",
+      "found": "22.96139",
       "cause": "source_rounding"
      }
     },
@@ -25184,6 +25252,7 @@
       "run": 21,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is -3.681389",
+      "found": "-3.68139",
       "cause": "source_rounding"
      }
     },
@@ -25201,6 +25270,7 @@
       "run": 22,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 16.687222",
+      "found": "16.68722",
       "cause": "source_rounding"
      }
     },
@@ -25218,6 +25288,7 @@
       "run": 22,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is -1.357222",
+      "found": "-1.35722",
       "cause": "source_rounding"
      }
     },
@@ -25235,6 +25306,7 @@
       "run": 23,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 21.548056",
+      "found": "21.54806",
       "cause": "source_rounding"
      }
     },
@@ -25252,6 +25324,7 @@
       "run": 23,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 1.471944",
+      "found": "1.47194",
       "cause": "source_rounding"
      }
     },
@@ -25269,6 +25342,7 @@
       "run": 24,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 25.084722",
+      "found": "25.08472",
       "cause": "source_rounding"
      }
     },
@@ -25286,6 +25360,7 @@
       "run": 24,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is -0.114722",
+      "found": "-0.11472",
       "cause": "source_rounding"
      }
     },
@@ -25303,6 +25378,7 @@
       "run": 25,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 21.114722",
+      "found": "21.11472",
       "cause": "source_rounding"
      }
     },
@@ -25320,6 +25396,7 @@
       "run": 25,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 3.295278",
+      "found": "3.29528",
       "cause": "source_rounding"
      }
     },
@@ -25337,6 +25414,7 @@
       "run": 26,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 24.724722",
+      "found": "24.72472",
       "cause": "source_rounding"
      }
     },
@@ -25354,6 +25432,7 @@
       "run": 26,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is -2.284722",
+      "found": "-2.28472",
       "cause": "source_rounding"
      }
     },
@@ -25371,6 +25450,7 @@
       "run": 27,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 20.240556",
+      "found": "20.24056",
       "cause": "source_rounding"
      }
     },
@@ -25388,6 +25468,7 @@
       "run": 27,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is -1.010556",
+      "found": "-1.01056",
       "cause": "source_rounding"
      }
     },
@@ -25405,6 +25486,7 @@
       "run": 28,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 17.007222",
+      "found": "17.00722",
       "cause": "source_rounding"
      }
     },
@@ -25422,6 +25504,7 @@
       "run": 28,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is -0.357222",
+      "found": "-0.35722",
       "cause": "source_rounding"
      }
     },
@@ -25439,6 +25522,7 @@
       "run": 29,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 21.868056",
+      "found": "21.86806",
       "cause": "source_rounding"
      }
     },
@@ -25456,6 +25540,7 @@
       "run": 29,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 0.821944",
+      "found": "0.82194",
       "cause": "source_rounding"
      }
     },
@@ -25473,6 +25558,7 @@
       "run": 30,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 25.404722",
+      "found": "25.40472",
       "cause": "source_rounding"
      }
     },
@@ -25490,6 +25576,7 @@
       "run": 30,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is -0.464722",
+      "found": "-0.46472",
       "cause": "source_rounding"
      }
     },
@@ -25567,6 +25654,7 @@
       "run": 33,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 19.913889",
+      "found": "19.91389",
       "cause": "source_rounding"
      }
     },
@@ -25584,6 +25672,7 @@
       "run": 33,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 2.036111",
+      "found": "2.03611",
       "cause": "source_rounding"
      }
     },
@@ -25631,6 +25720,7 @@
       "run": 35,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 17.573889",
+      "found": "17.57389",
       "cause": "source_rounding"
      }
     },
@@ -25648,6 +25738,7 @@
       "run": 35,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is -1.793889",
+      "found": "-1.79389",
       "cause": "source_rounding"
      }
     },
@@ -25665,6 +25756,7 @@
       "run": 36,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 22.361389",
+      "found": "22.36139",
       "cause": "source_rounding"
      }
     },
@@ -25682,6 +25774,7 @@
       "run": 36,
       "model": "doff + spinneret + ratio",
       "disagreement": "the book works from averages rounded to five decimals, which moves the fifth; from the data it is 2.288611",
+      "found": "2.28861",
       "cause": "source_rounding"
      }
     },
@@ -25729,6 +25822,7 @@
       "term": "ratio",
       "model": "doff + spinneret + ratio",
       "disagreement": "the sum of squares is 202.4829; the book subtracts the correction for the average, 17,210.3788, from sums of squared totals and its last digit moves",
+      "found": "202.4829",
       "cause": "source_rounding"
      }
     },
@@ -25745,6 +25839,7 @@
       "kind": "ss_residual",
       "model": "doff + spinneret + ratio",
       "disagreement": "the sum of squares is 103.1982; the book subtracts the correction for the average, 17,210.3788, from sums of squared totals and its last digit moves, and the residual by subtraction carries it",
+      "found": "103.1982",
       "cause": "source_rounding"
      }
     },
@@ -25806,6 +25901,7 @@
       "term": "ratio",
       "model": "doff + spinneret + ratio",
       "disagreement": "the mean square is 101.2414, half the sum of squares 202.4829",
+      "found": "101.2414",
       "cause": "source_rounding"
      }
     },
@@ -25905,6 +26001,7 @@
       "term": "replicate",
       "model": "replicate + spinneret + ratio",
       "disagreement": "the sum of squares is 33.1665; the book subtracts the correction for the average, 17,210.3788, from sums of squared totals and its last digit moves",
+      "found": "33.1665",
       "cause": "source_rounding"
      }
     },
@@ -25922,6 +26019,7 @@
       "term": "replicate",
       "model": "replicate + spinneret + ratio",
       "disagreement": "the mean square is 11.0555, a third of 33.1665",
+      "found": "11.0555",
       "cause": "source_rounding"
      }
     },
@@ -27001,6 +27099,7 @@
        16
       ],
       "disagreement": "the replicate averages are swapped: runs R1 to R4 (replicate I) average 267.1250 and R5 to R8 (replicate II) 275.8125, as the book's own run averages give",
+      "found": "267.1250",
       "cause": "source_error"
      }
     },
@@ -27034,6 +27133,7 @@
        32
       ],
       "disagreement": "the replicate averages are swapped: runs R1 to R4 (replicate I) average 267.1250 and R5 to R8 (replicate II) 275.8125, as the book's own run averages give",
+      "found": "275.8125",
       "cause": "source_error"
      }
     },
@@ -27198,6 +27298,7 @@
       "kind": "ss_residual",
       "model": "run + position + paper + holder + treatment",
       "disagreement": "the residual sum of squares is 949.03; the book finds it by subtraction from rounded sums",
+      "found": "949.03",
       "cause": "source_rounding"
      }
     },
@@ -27622,6 +27723,7 @@
      "check": {
       "kind": "mean",
       "disagreement": "9682/28 is 345.786; the book cuts it to 345.78",
+      "found": "345.79",
       "cause": "source_rounding"
      }
     },
@@ -27640,6 +27742,7 @@
       "term": "run",
       "model": "run",
       "disagreement": "the blocks' sum of squares is 97,394.71; the book subtracts the correction for the average rounded to 3,347,897.28",
+      "found": "97394.71",
       "cause": "source_rounding"
      }
     },
@@ -27715,6 +27818,7 @@
       "kind": "ms_residual",
       "model": "run + treatment",
       "disagreement": "22,071.43/15 is 1,471.429; the book cuts it to 1,471.42",
+      "found": "1471.43",
       "cause": "source_rounding"
      }
     },
@@ -27747,6 +27851,7 @@
       "term": "run",
       "model": "run",
       "disagreement": "97,394.72/6 is 16,232.45; the book prints 16,232.33 in Table 8D.4 and 16,232.45 in Table 8D.5",
+      "found": "16232.45",
       "cause": "source_error"
      }
     },
@@ -27784,6 +27889,7 @@
        "model": "run + position + treatment",
        "printed": "3,347,897.28",
        "disagreement": "9682²/28 is 3,347,897.286; the book cuts it to 3,347,897.28",
+       "found": "3347897.29",
        "cause": "source_rounding"
       }
      ]
@@ -34817,6 +34923,7 @@
       "model": "A + B + C + D",
       "key": "lambda_ci.0",
       "disagreement": "the library's 95% likelihood-ratio limits are -0.25 and 0.14; the book reads its limits off the plot of Sλ against the critical sum of squares 2.59(1 + t²/11) = 3.73, a t-based allowance that widens the interval for 11 degrees of freedom",
+      "found": "-0.25",
       "cause": "method"
      }
     },
@@ -34834,6 +34941,7 @@
       "model": "A + B + C + D",
       "key": "lambda_ci.1",
       "disagreement": "the library's 95% likelihood-ratio limits are -0.25 and 0.14; the book reads its limits off the plot of Sλ against the critical sum of squares 2.59(1 + t²/11) = 3.73, a t-based allowance that widens the interval for 11 degrees of freedom",
+      "found": "0.14",
       "cause": "method"
      }
     },
@@ -35323,6 +35431,7 @@
        4
       ],
       "disagreement": "the corner averages on the board give 3.0, -4.0 and 0.0; the board shows them to the nearest unit, and the effects were worked from the averages before rounding, which differ by up to 1",
+      "found": "3.0",
       "cause": "source_rounding"
      }
     },
@@ -35361,6 +35470,7 @@
        4
       ],
       "disagreement": "the corner averages on the board give 3.0, -4.0 and 0.0; the board shows them to the nearest unit, and the effects were worked from the averages before rounding, which differ by up to 1",
+      "found": "-4.0",
       "cause": "source_rounding"
      }
     },
@@ -35399,6 +35509,7 @@
        4
       ],
       "disagreement": "the corner averages on the board give 3.0, -4.0 and 0.0; the board shows them to the nearest unit, and the effects were worked from the averages before rounding, which differ by up to 1",
+      "found": "0.0",
       "cause": "source_rounding"
      }
     },
@@ -35927,6 +36038,7 @@
        4
       ],
       "disagreement": "the four corner averages printed give -0.1 for addition time, -0.1 for stirring rate and 0.9 for the interaction; no arrangement of the four values gives the printed effects, so one of the printed averages or effects is wrong",
+      "found": "-0.1",
       "cause": "source_error"
      }
     },
@@ -35965,6 +36077,7 @@
        4
       ],
       "disagreement": "the four corner averages printed give -0.1 for addition time, -0.1 for stirring rate and 0.9 for the interaction; no arrangement of the four values gives the printed effects, so one of the printed averages or effects is wrong",
+      "found": "-0.1",
       "cause": "source_error"
      }
     },
@@ -36003,6 +36116,7 @@
        4
       ],
       "disagreement": "the four corner averages printed give -0.1 for addition time, -0.1 for stirring rate and 0.9 for the interaction; no arrangement of the four values gives the printed effects, so one of the printed averages or effects is wrong",
+      "found": "0.9",
       "cause": "source_error"
      }
     },
@@ -37879,6 +37993,7 @@
       "term": "feed·temperature",
       "model": "feed * catalyst * agitation * temperature * concentration",
       "disagreement": "the data give -0.875, as the book's own half fraction requires: l14 = 14 + 235 = -0.75 there, and 235 = 0.125; the sign is lost",
+      "found": "-0.875",
       "cause": "source_error"
      }
     },
@@ -38226,6 +38341,7 @@
       "term": "feed·catalyst·agitation·temperature·concentration",
       "model": "feed * catalyst * agitation * temperature * concentration",
       "disagreement": "the data give -0.5, as the book's own half fraction requires: its average 65.25 is the average 65.5 plus half of 12345",
+      "found": "-0.50",
       "cause": "source_error"
      }
     },
@@ -40470,6 +40586,7 @@
        16
       ],
       "disagreement": "the times of Table 12.7 give -2.25 (the breakfast column is +, +, -, -, -, -, +, +); the sign is lost, and Table 12.9 carries the slip",
+      "found": "-2.2",
       "cause": "source_error"
      }
     },
@@ -40538,6 +40655,7 @@
       "term": "seat",
       "model": "seat + dynamo + handlebars + gear + raincoat + breakfast + tires + dynamo:gear + seat:gear + gear:tires + seat:dynamo + gear:breakfast + gear:raincoat + handlebars:gear",
       "disagreement": "the data give 2.125; the book halves contrasts already rounded (l'1 = 0.75 printed 0.8)",
+      "found": "2.1",
       "cause": "source_rounding"
      }
     },
@@ -40620,6 +40738,7 @@
       "term": "breakfast",
       "model": "seat + dynamo + handlebars + gear + raincoat + breakfast + tires + dynamo:gear + seat:gear + gear:tires + seat:dynamo + gear:breakfast + gear:raincoat + handlebars:gear",
       "disagreement": "the data give -0.625 (1/2(1.0 - 2.25)); the book uses l'6 = 2.2 with its sign lost, and 1/2(1.0 + 2.2) is 1.6, not the 1.8 printed",
+      "found": "-0.6",
       "cause": "source_error"
      }
     },
@@ -40654,6 +40773,7 @@
       "term": "dynamo·gear",
       "model": "seat + dynamo + handlebars + gear + raincoat + breakfast + tires + dynamo:gear + seat:gear + gear:tires + seat:dynamo + gear:breakfast + gear:raincoat + handlebars:gear",
       "disagreement": "the data give 1.375; the book halves contrasts already rounded (l'1 = 0.75 printed 0.8)",
+      "found": "1.4",
       "cause": "source_rounding"
      }
     },
@@ -40736,6 +40856,7 @@
       "term": "gear·raincoat",
       "model": "seat + dynamo + handlebars + gear + raincoat + breakfast + tires + dynamo:gear + seat:gear + gear:tires + seat:dynamo + gear:breakfast + gear:raincoat + handlebars:gear",
       "disagreement": "the data give 1.625 (1/2(1.0 + 2.25)); the book uses l'6 = 2.2 with its sign lost",
+      "found": "1.6",
       "cause": "source_error"
      }
     },
@@ -43368,6 +43489,7 @@
       "term": "recycle",
       "model": "water + raw + temperature + recycle + caustic + cloth + holdup + water:raw + water:temperature + water:recycle + water:caustic + water:cloth + water:holdup + raw:recycle",
       "disagreement": "the sixteen runs give 2.71 (1/2(3.175 + 2.25)), and 12, from the same two contrasts, reproduces; 2.8 is a slip",
+      "found": "2.7",
       "cause": "source_error"
      }
     },
@@ -43402,6 +43524,7 @@
       "term": "cloth",
       "model": "water + raw + temperature + recycle + caustic + cloth + holdup + water:raw + water:temperature + water:recycle + water:caustic + water:cloth + water:holdup + raw:recycle",
       "disagreement": "the sixteen runs give -0.06 (1/2(-3.425 + 3.3)), and 17, from the same two contrasts, reproduces; 0.1 is a slip",
+      "found": "-0.1",
       "cause": "source_error"
      }
     },
@@ -43420,6 +43543,7 @@
       "term": "holdup",
       "model": "water + raw + temperature + recycle + caustic + cloth + holdup + water:raw + water:temperature + water:recycle + water:caustic + water:cloth + water:holdup + raw:recycle",
       "disagreement": "the sixteen runs give -4.31 (1/2(0.525 - 9.15)); the book's -4.4 and its 4.9 for 16 both follow from a second-fraction contrast of -9.3 for -9.15",
+      "found": "-4.3",
       "cause": "source_error"
      }
     },
@@ -43502,6 +43626,7 @@
       "term": "water·cloth",
       "model": "water + raw + temperature + recycle + caustic + cloth + holdup + water:raw + water:temperature + water:recycle + water:caustic + water:cloth + water:holdup + raw:recycle",
       "disagreement": "the sixteen runs give 4.84 (1/2(0.525 + 9.15)); see 7",
+      "found": "4.8",
       "cause": "source_error"
      }
     },
@@ -44333,6 +44458,7 @@
       ],
       "term": "AC",
       "disagreement": "37 is not an alias of 13 under the generators 1235, 1246, 1347 and 2348 (47 is, as Table 13.8 prints it); the sorted list misprints 47 as 37",
+      "found": "ABCDEG, ABCEFH, ABDH, ABFG, ACDFGH, ADEF, AEGH, BCDF, BCGH, BDEFGH, BE, CDEH, CEFG, DG, FH",
       "cause": "source_error",
       "printed": "BE, CG, FH"
      }
@@ -47416,6 +47542,7 @@
       "term": "x",
       "model": "x - 1",
       "disagreement": "the ratio is 1093.1; the book divides by the residual mean square rounded to 8.08",
+      "found": "1093",
       "cause": "source_rounding"
      }
     },
@@ -47433,6 +47560,7 @@
       "term": "x",
       "model": "x - 1",
       "disagreement": "t is 33.06; the book divides by the standard error rounded to 0.01515",
+      "found": "33.06",
       "cause": "source_rounding"
      }
     },
@@ -48020,6 +48148,7 @@
       "kind": "pure_error_ms",
       "model": "x1 + x2 - 1",
       "disagreement": "the duplicates give 0.293 (0.586/2); the book halves the pure-error sum already rounded to 0.59",
+      "found": "0.29",
       "cause": "source_rounding"
      }
     },
@@ -48073,6 +48202,7 @@
       "kind": "lack_of_fit_f",
       "model": "x1 + x2 - 1",
       "disagreement": "the ratio is 1.27 (0.373/0.293); the book divides mean squares already rounded, 0.37/0.30",
+      "found": "1.3",
       "cause": "source_rounding"
      }
     },
@@ -48103,6 +48233,7 @@
       "kind": "ms_residual",
       "model": "x1 + x2 - 1",
       "disagreement": "1.3308/4 is 0.3327; the book prints 0.3309, and its s and standard errors follow from that",
+      "found": "0.3327",
       "cause": "source_error"
      }
     },
@@ -48119,6 +48250,7 @@
       "kind": "residual_std_error",
       "model": "x1 + x2 - 1",
       "disagreement": "1.3308/4 is 0.3327; the book prints 0.3309, and its s and standard errors follow from that",
+      "found": "0.5768",
       "cause": "source_error"
      }
     },
@@ -48164,6 +48296,7 @@
       "term": "x1",
       "model": "x1 + x2 - 1",
       "disagreement": "1.3308/4 is 0.3327; the book prints 0.3309, and its s and standard errors follow from that",
+      "found": "0.384",
       "cause": "source_error"
      }
     },
@@ -48181,6 +48314,7 @@
       "term": "x2",
       "model": "x1 + x2 - 1",
       "disagreement": "1.3308/4 is 0.3327; the book prints 0.3309, and its s and standard errors follow from that",
+      "found": "0.535",
       "cause": "source_error"
      }
     },
@@ -48581,6 +48715,7 @@
       "kind": "ss_residual",
       "model": "x",
       "disagreement": "the data give 43.617, 114.097 and 8.7234; the book multiplies by the slope already rounded to 11.66 (11.66 x 9.7857 = 114.1013)",
+      "found": "43.6170",
       "cause": "source_rounding"
      }
     },
@@ -48597,6 +48732,7 @@
       "kind": "ss_regression",
       "model": "x",
       "disagreement": "the data give 43.617, 114.097 and 8.7234; the book multiplies by the slope already rounded to 11.66 (11.66 x 9.7857 = 114.1013)",
+      "found": "114.0973",
       "cause": "source_rounding"
      }
     },
@@ -48613,6 +48749,7 @@
       "kind": "ms_residual",
       "model": "x",
       "disagreement": "the data give 43.617, 114.097 and 8.7234; the book multiplies by the slope already rounded to 11.66 (11.66 x 9.7857 = 114.1013)",
+      "found": "8.7234",
       "cause": "source_rounding"
      }
     },
@@ -48630,6 +48767,7 @@
       "term": "Intercept",
       "model": "x",
       "disagreement": "the data give 8.71 (s √(1/7 + 2.679²/0.8393)); the book prints 8.64",
+      "found": "8.71",
       "cause": "unexplained"
      }
     },
@@ -49015,6 +49153,7 @@
       "term": "x²",
       "model": "x + I(x ** 2)",
       "disagreement": "the data give 641.2: the book's 643.2 is 2.0 away, and so are its model and lack-of-fit sums; its coefficients and normal equations reproduce, so the slip is in the sums of squares",
+      "found": "641.2",
       "cause": "source_error"
      }
     },
@@ -49031,6 +49170,7 @@
       "kind": "ss_residual",
       "model": "x + I(x ** 2)",
       "disagreement": "the data give 45.2: the book's 43.2 is 2.0 away, and so are its model and lack-of-fit sums; its coefficients and normal equations reproduce, so the slip is in the sums of squares",
+      "found": "45.2",
       "cause": "source_error"
      }
     },
@@ -49061,6 +49201,7 @@
       "kind": "lack_of_fit_f",
       "model": "x + I(x ** 2)",
       "disagreement": "the ratio is 0.90 (6.06/6.75); the book's 0.80 carries the 2.0 by which its residual sum of squares is short",
+      "found": "0.90",
       "cause": "source_error"
      }
     },
@@ -52256,6 +52397,7 @@
       ],
       "key": "batch",
       "disagreement": "the batch component is 7.1 (VB - VS/2 = 21.62 - 14.50); the book's own expression, 21.6 - 28.5/2 - 0.92/4, is 7.1 as well, so 6.9 is a slip",
+      "found": "7.1",
       "cause": "source_error"
      }
     },
@@ -52274,6 +52416,7 @@
       "term": "batch",
       "model": "batch",
       "disagreement": "the data give 1210.9; the book subtracts a rounded correction for the average",
+      "found": "1210.9",
       "cause": "source_rounding"
      }
     },
@@ -52291,6 +52434,7 @@
       "term": "batch",
       "model": "batch",
       "disagreement": "the mean square is 86.5 (1210.93/14); the book prints 86.6",
+      "found": "86.5",
       "cause": "unexplained"
      }
     },
@@ -54096,6 +54240,7 @@
       "run": 3,
       "model": "x1 + x2",
       "disagreement": "the engineer's fitted equation gives a residual of 30.8; the problem asks the reader to check these calculations, and three of the twelve are wrong",
+      "found": "31",
       "cause": "source_error"
      }
     },
@@ -54143,6 +54288,7 @@
       "run": 6,
       "model": "x1 + x2",
       "disagreement": "the engineer's fitted equation gives a residual of 27.6; the problem asks the reader to check these calculations, and three of the twelve are wrong",
+      "found": "28",
       "cause": "source_error"
      }
     },
@@ -54175,6 +54321,7 @@
       "run": 8,
       "model": "x1 + x2",
       "disagreement": "the engineer's fitted equation gives a residual of -19.2; the problem asks the reader to check these calculations, and three of the twelve are wrong",
+      "found": "-19",
       "cause": "source_error"
      }
     },
@@ -57054,6 +57201,7 @@
        "temperature": 1
       },
       "disagreement": "the largest fitted value, at (+1, +1), is 62.01 + 2.35 + 4.50 = 68.86; the answer misprints it as 66.86",
+      "found": "68.86",
       "cause": "source_error"
      }
     },
@@ -57107,6 +57255,7 @@
       ],
       "sigma": 1.5,
       "disagreement": "pσ²/n = 3(1.5²)/7 = 0.964 to three decimals; the answer prints 0.965",
+      "found": "0.964",
       "cause": "source_error"
      }
     }
@@ -57800,6 +57949,7 @@
        "temperature": 1.4
       },
       "disagreement": "the fitted equation gives 71.40 at x1 = 1, x2 = 1.4, and so does the printed equation (15.19) with its rounded coefficients (71.39); the answer prints 71.20",
+      "found": "71.40",
       "cause": "source_error"
      }
     },
@@ -57973,6 +58123,7 @@
        "key": "canonical_analysis.ridge_form.origin_response",
        "printed": "88.2",
        "disagreement": "the ridge form (Box and Draper's Eq. 11.1.2) of the fit of equation 15.19 has its origin nearest the centre at y0 = 87.37 (87.38 from the rounded coefficients 15.19 prints), a linear term of size 1.31 along the ridge and the ridge 0.63x1 + 0.77x2 + 0.06 = 0, as the library finds; the book's 88.2 does not follow from 15.19, since the offset is fixed by b and the larger eigenvalue wherever the origin sits along the ridge",
+       "found": "87.4",
        "cause": "source_error"
       },
       {
@@ -57983,6 +58134,7 @@
        "abs": true,
        "printed": "2.4",
        "disagreement": "the ridge form (Box and Draper's Eq. 11.1.2) of the fit of equation 15.19 has its origin nearest the centre at y0 = 87.37 (87.38 from the rounded coefficients 15.19 prints), a linear term of size 1.31 along the ridge and the ridge 0.63x1 + 0.77x2 + 0.06 = 0, as the library finds; the book's 2.4 does not follow from 15.19, since the offset is fixed by b and the larger eigenvalue wherever the origin sits along the ridge",
+       "found": "1.3",
        "cause": "source_error"
       }
      ],
@@ -58034,6 +58186,7 @@
       "sign_of": "canonical_analysis.eigenvectors.0.0",
       "printed": "0.33",
       "disagreement": "the ridge form (Box and Draper's Eq. 11.1.2) of the fit of equation 15.19 has its origin nearest the centre at y0 = 87.37 (87.38 from the rounded coefficients 15.19 prints), a linear term of size 1.31 along the ridge and the ridge 0.63x1 + 0.77x2 + 0.06 = 0, as the library finds; the book's 0.33 does not follow from 15.19, since the offset is fixed by b and the larger eigenvalue wherever the origin sits along the ridge",
+      "found": "0.06",
       "cause": "source_error"
      },
      "analysis": "the library's ridge form (Box and Draper's Eq. 11.1.2): rotated to the eigenvectors, the origin moved to where the response stops changing across the ridge: the constant of the ridge X1 = 0"
@@ -58503,6 +58656,7 @@
        }
       },
       "disagreement": "the book's generators confound four two-factor interactions (23, 14, 35, 25) with blocks; the library's choice confounds three, the fewest possible, with the rest of three or more factors",
+      "found": "AB, ACD, BCD, ACE, BCE, DE, ABDE, CF, ABCF, ADF, BDF, AEF, BEF, CDEF, ABCDEF",
       "cause": "method"
      }
     },
@@ -58590,6 +58744,7 @@
        }
       },
       "disagreement": "the book's generators confound three three-factor interactions (123, 456, 167) with blocks; the library's choice confounds only four-factor interactions (1234, 1256, 1357 and their products), so every interaction of three factors stays free of blocks",
+      "found": "ABCD, ABEF, CDEF, ACEG, BDEG, BCFG, ADFG",
       "cause": "method"
      }
     },
@@ -58634,6 +58789,7 @@
        }
       },
       "disagreement": "the book's generators confound six two-factor interactions (13, 24, 35, 46, 15, 26) with blocks; the library's choice confounds five",
+      "found": "AB, ACD, BCD, ACE, BCE, DE, ABDE, ACF, BCF, DF, ABDF, EF, ABEF, ACDEF, BCDEF, CG, ABCG, ADG, BDG, AEG, BEG, CDEG, ABCDEG, AFG, BFG, CDFG, ABCDFG, CEFG, ABCEFG, ADEFG, BDEFG",
       "cause": "method"
      }
     },

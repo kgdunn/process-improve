@@ -256,6 +256,7 @@
       "term": "time",
       "model": "methanol + ethanol + pH + time",
       "disagreement": "the least squares coefficient is 5.2158, which rounds to 5.22, as Table 2.5 prints it; the equation prints 5.21",
+      "found": "5.22",
       "cause": "source_rounding"
      }
     },
@@ -1122,6 +1123,7 @@
       "term": "pH",
       "model": "methanol + ethanol + propanol + butanol + pH + time",
       "disagreement": "the t ratio is the estimate over its standard error, -2.4758/0.7130 = -3.47, whose p value on 5 residual degrees of freedom is the 0.0178 the table prints; a t ratio of -4.29 would have a p value of 0.0078",
+      "found": "-3.47",
       "cause": "source_error"
      }
     },
@@ -1184,6 +1186,7 @@
       "term": "time",
       "model": "methanol + ethanol + propanol + butanol + pH + time",
       "disagreement": "the t ratio is the estimate over its standard error, 5.2158/0.7130 = 7.32, whose p value on 5 residual degrees of freedom is the 0.0007 the table prints; a t ratio of 8.37 would have a p value of 0.0004",
+      "found": "7.32",
       "cause": "source_error"
      }
     },
@@ -5166,6 +5169,7 @@
       "term": "Intercept",
       "model": "methanol + ethanol + propanol + butanol + pH + time + ethanol:propanol + block",
       "disagreement": "the estimate over its standard error, 27.1822/0.2524, is 107.71; the table's other t ratios, to two decimals, are the estimate over the standard error",
+      "found": "107.71",
       "cause": "unexplained"
      }
     },
@@ -5468,6 +5472,7 @@
       "term": "pH",
       "model": "methanol + ethanol + propanol + butanol + pH + time + ethanol:propanol + block",
       "disagreement": "the estimate over its standard error, -3.0783/0.2437, is -12.63; -12.60 would need a standard error of 0.2443",
+      "found": "-12.63",
       "cause": "unexplained"
      }
     },
@@ -5992,6 +5997,7 @@
       "model": "methanol + ethanol + propanol + butanol + pH + time + ethanol:propanol + block",
       "printed": ">1.5",
       "disagreement": "the reduced model of Table 3.7, fitted to the 20 runs, has an RMSE of 1.07; the RMSE above one and a half is that of the model fitted to the 12 original runs (Table 3.6), 1.56",
+      "found": "1.1",
       "cause": "source_error"
      }
     },
@@ -7274,6 +7280,7 @@
        ["2", "0", "4", "0", "0", "4", "2", "2", "0", "2", "4", "0", "0", "20"]
       ],
       "disagreement": "the block's row of X'X is the products of the block column with each column of Equation 3.13, which that equation prints: 4 2 2 -2 2 2 0 0 2 0 2 -2 2 20; the first entry is the 12 original runs at +1 less the 8 follow-up runs at -1. The printed row and column differ from these in every entry but the diagonal, by 2",
+      "found": [["4", "2", "2", "-2", "2", "2", "0", "0", "2", "0", "2", "-2", "2", "20"]],
       "cause": "source_error"
      }
     },
@@ -7293,6 +7300,7 @@
       "key": "determinant",
       "printed": "6.5541e17",
       "disagreement": "|X'X| for the runs of Equation 3.13 is 6.9243e17, and Table 3.10's variances are its inverse's diagonal; the matrix printed in Equation 3.14, whose block row is wrong, has the determinant 6.5246e17, so 6.5541e17 is the determinant of neither",
+      "found": "6.9243E+17",
       "cause": "source_error"
      }
     },
@@ -8060,6 +8068,7 @@
       "term": "C(supplier)[3]:speed",
       "model": "0 + C(supplier) + pressure + C(supplier):speed",
       "disagreement": "the least-squares coefficient is -0.00789, which rounds to -0.0079 at the four decimals printed; -0.0080 is it rounded to three decimals, -0.008",
+      "found": "-0.0079",
       "cause": "source_rounding"
      }
     },
@@ -14815,6 +14824,7 @@
        "speed": -0.9914707999999997
       },
       "disagreement": "the models of Table 7.9, which reproduce to every printed digit, predict 12.019 and 3.994 at the settings Figure 7.1 shows; no fit gives 11.99991 and 4.001671 there, by least squares or with the days as fixed or random effects. At 300 rpm the cross-sectional model is least, 3.993, near a moisture content of 22.3%, so it reaches 4 at 22.05% and 22.64% only",
+      "found": "12.01916",
       "cause": "unexplained"
      }
     },
@@ -14841,6 +14851,7 @@
        "speed": -0.9914707999999997
       },
       "disagreement": "the models of Table 7.9, which reproduce to every printed digit, predict 12.019 and 3.994 at the settings Figure 7.1 shows; no fit gives 11.99991 and 4.001671 there, by least squares or with the days as fixed or random effects. At 300 rpm the cross-sectional model is least, 3.993, near a moisture content of 22.3%, so it reaches 4 at 22.05% and 22.64% only",
+      "found": "3.993495",
       "cause": "unexplained"
      }
     },
@@ -18006,6 +18017,7 @@
       "model": "epdm + ethylene + eva + flow + power + time + C(gas, Sum(omit=1))",
       "term": "ethylene",
       "disagreement": "the runs of Table 9.2 give 0.34919, and Table 9.6's standard errors, the root mean squared error 1.3545 times these, are those of the printed runs to all four decimals: Table 9.6 prints 0.4730 = 1.3545 x 0.34919, where 0.3491 would give 0.4728",
+      "found": "0.3492",
       "cause": "source_rounding"
      }
     },
@@ -18024,6 +18036,7 @@
       "model": "epdm + ethylene + eva + flow + power + time + C(gas, Sum(omit=1))",
       "term": "eva",
       "disagreement": "the runs of Table 9.2 give 0.24359, and Table 9.6's standard errors, the root mean squared error 1.3545 times these, are those of the printed runs to all four decimals: Table 9.6 prints 0.3299 = 1.3545 x 0.24359, where 0.2435 would give 0.3298",
+      "found": "0.2436",
       "cause": "source_rounding"
      }
     },
@@ -18074,6 +18087,7 @@
       "model": "epdm + ethylene + eva + flow + power + time + C(gas, Sum(omit=1))",
       "term": "time",
       "disagreement": "the runs of Table 9.2 give 0.24006, and Table 9.6's standard errors, the root mean squared error 1.3545 times these, are those of the printed runs to all four decimals: Table 9.6 prints 0.3252 = 1.3545 x 0.24006, where 0.2400 would give 0.3251",
+      "found": "0.2401",
       "cause": "source_rounding"
      }
     },
@@ -18124,6 +18138,7 @@
       "model": "epdm + ethylene + eva + flow + power + time + C(gas, Sum(omit=1))",
       "key": "max",
       "disagreement": "the runs of Table 9.2 give 0.34919, and Table 9.6's standard errors, the root mean squared error 1.3545 times these, are those of the printed runs to all four decimals: Table 9.6 prints 0.4730 = 1.3545 x 0.34919, where 0.3491 would give 0.4728",
+      "found": "0.3492",
       "cause": "source_rounding"
      }
     },
@@ -20252,6 +20267,7 @@
       "groups": ["setting"],
       "key": "coefficient_variances.Intercept",
       "disagreement": "the I-optimal design printed in Table 10.2 gives 0.4471: Table 10.3's I-optimal column, symmetric in the two ride heights and in the two easy-to-change factors, is not that of the printed design, which reproduces its own average prediction variance 0.512 (p. 231); a coordinate-exchange search finds many I-optimal split-plot designs with this master design and an average prediction variance of 0.5125 to 0.513, whose variances differ in the third decimal, and no single changed run of Table 10.2 gives the column",
+      "found": "0.447",
       "cause": "source_error"
      }
     },
@@ -20320,6 +20336,7 @@
       "groups": ["setting"],
       "key": "coefficient_variances.yaw",
       "disagreement": "the I-optimal design printed in Table 10.2 gives 0.0340: Table 10.3's I-optimal column, symmetric in the two ride heights and in the two easy-to-change factors, is not that of the printed design, which reproduces its own average prediction variance 0.512 (p. 231); a coordinate-exchange search finds many I-optimal split-plot designs with this master design and an average prediction variance of 0.5125 to 0.513, whose variances differ in the third decimal, and no single changed run of Table 10.2 gives the column",
+      "found": "0.034",
       "cause": "source_error"
      }
     },
@@ -20344,6 +20361,7 @@
       "groups": ["setting"],
       "key": "coefficient_variances.grille",
       "disagreement": "the I-optimal design printed in Table 10.2 gives 0.0333: Table 10.3's I-optimal column, symmetric in the two ride heights and in the two easy-to-change factors, is not that of the printed design, which reproduces its own average prediction variance 0.512 (p. 231); a coordinate-exchange search finds many I-optimal split-plot designs with this master design and an average prediction variance of 0.5125 to 0.513, whose variances differ in the third decimal, and no single changed run of Table 10.2 gives the column",
+      "found": "0.033",
       "cause": "source_error"
      }
     },
@@ -20390,6 +20408,7 @@
       "groups": ["setting"],
       "key": "coefficient_variances.frh:yaw",
       "disagreement": "the I-optimal design printed in Table 10.2 gives 0.0485: Table 10.3's I-optimal column, symmetric in the two ride heights and in the two easy-to-change factors, is not that of the printed design, which reproduces its own average prediction variance 0.512 (p. 231); a coordinate-exchange search finds many I-optimal split-plot designs with this master design and an average prediction variance of 0.5125 to 0.513, whose variances differ in the third decimal, and no single changed run of Table 10.2 gives the column",
+      "found": "0.048",
       "cause": "source_error"
      }
     },
@@ -20414,6 +20433,7 @@
       "groups": ["setting"],
       "key": "coefficient_variances.frh:grille",
       "disagreement": "the I-optimal design printed in Table 10.2 gives 0.0466: Table 10.3's I-optimal column, symmetric in the two ride heights and in the two easy-to-change factors, is not that of the printed design, which reproduces its own average prediction variance 0.512 (p. 231); a coordinate-exchange search finds many I-optimal split-plot designs with this master design and an average prediction variance of 0.5125 to 0.513, whose variances differ in the third decimal, and no single changed run of Table 10.2 gives the column",
+      "found": "0.047",
       "cause": "source_error"
      }
     },
@@ -20438,6 +20458,7 @@
       "groups": ["setting"],
       "key": "coefficient_variances.rrh:yaw",
       "disagreement": "the I-optimal design printed in Table 10.2 gives 0.0487: Table 10.3's I-optimal column, symmetric in the two ride heights and in the two easy-to-change factors, is not that of the printed design, which reproduces its own average prediction variance 0.512 (p. 231); a coordinate-exchange search finds many I-optimal split-plot designs with this master design and an average prediction variance of 0.5125 to 0.513, whose variances differ in the third decimal, and no single changed run of Table 10.2 gives the column",
+      "found": "0.049",
       "cause": "source_error"
      }
     },
@@ -20462,6 +20483,7 @@
       "groups": ["setting"],
       "key": "coefficient_variances.rrh:grille",
       "disagreement": "the I-optimal design printed in Table 10.2 gives 0.0468: Table 10.3's I-optimal column, symmetric in the two ride heights and in the two easy-to-change factors, is not that of the printed design, which reproduces its own average prediction variance 0.512 (p. 231); a coordinate-exchange search finds many I-optimal split-plot designs with this master design and an average prediction variance of 0.5125 to 0.513, whose variances differ in the third decimal, and no single changed run of Table 10.2 gives the column",
+      "found": "0.047",
       "cause": "source_error"
      }
     },
@@ -20486,6 +20508,7 @@
       "groups": ["setting"],
       "key": "coefficient_variances.yaw:grille",
       "disagreement": "the I-optimal design printed in Table 10.2 gives 0.0487: Table 10.3's I-optimal column, symmetric in the two ride heights and in the two easy-to-change factors, is not that of the printed design, which reproduces its own average prediction variance 0.512 (p. 231); a coordinate-exchange search finds many I-optimal split-plot designs with this master design and an average prediction variance of 0.5125 to 0.513, whose variances differ in the third decimal, and no single changed run of Table 10.2 gives the column",
+      "found": "0.049",
       "cause": "source_error"
      }
     },
@@ -20510,6 +20533,7 @@
       "groups": ["setting"],
       "key": "coefficient_variances.I(frh ** 2)",
       "disagreement": "the I-optimal design printed in Table 10.2 gives 0.5242: Table 10.3's I-optimal column, symmetric in the two ride heights and in the two easy-to-change factors, is not that of the printed design, which reproduces its own average prediction variance 0.512 (p. 231); a coordinate-exchange search finds many I-optimal split-plot designs with this master design and an average prediction variance of 0.5125 to 0.513, whose variances differ in the third decimal, and no single changed run of Table 10.2 gives the column",
+      "found": "0.524",
       "cause": "source_error"
      }
     },
@@ -20534,6 +20558,7 @@
       "groups": ["setting"],
       "key": "coefficient_variances.I(rrh ** 2)",
       "disagreement": "the I-optimal design printed in Table 10.2 gives 0.5235: Table 10.3's I-optimal column, symmetric in the two ride heights and in the two easy-to-change factors, is not that of the printed design, which reproduces its own average prediction variance 0.512 (p. 231); a coordinate-exchange search finds many I-optimal split-plot designs with this master design and an average prediction variance of 0.5125 to 0.513, whose variances differ in the third decimal, and no single changed run of Table 10.2 gives the column",
+      "found": "0.524",
       "cause": "source_error"
      }
     },
@@ -20558,6 +20583,7 @@
       "groups": ["setting"],
       "key": "coefficient_variances.I(yaw ** 2)",
       "disagreement": "the I-optimal design printed in Table 10.2 gives 0.1001: Table 10.3's I-optimal column, symmetric in the two ride heights and in the two easy-to-change factors, is not that of the printed design, which reproduces its own average prediction variance 0.512 (p. 231); a coordinate-exchange search finds many I-optimal split-plot designs with this master design and an average prediction variance of 0.5125 to 0.513, whose variances differ in the third decimal, and no single changed run of Table 10.2 gives the column",
+      "found": "0.100",
       "cause": "source_error"
      }
     },
@@ -20582,6 +20608,7 @@
       "groups": ["setting"],
       "key": "coefficient_variances.I(grille ** 2)",
       "disagreement": "the I-optimal design printed in Table 10.2 gives 0.1050: Table 10.3's I-optimal column, symmetric in the two ride heights and in the two easy-to-change factors, is not that of the printed design, which reproduces its own average prediction variance 0.512 (p. 231); a coordinate-exchange search finds many I-optimal split-plot designs with this master design and an average prediction variance of 0.5125 to 0.513, whose variances differ in the third decimal, and no single changed run of Table 10.2 gives the column",
+      "found": "0.105",
       "cause": "source_error"
      }
     },
@@ -20632,6 +20659,7 @@
       "terms": "(?!Intercept).*",
       "reduce": "mean",
       "disagreement": "the I-optimal design printed in Table 10.2 gives 0.1614: Table 10.3's I-optimal column, symmetric in the two ride heights and in the two easy-to-change factors, is not that of the printed design, which reproduces its own average prediction variance 0.512 (p. 231); a coordinate-exchange search finds many I-optimal split-plot designs with this master design and an average prediction variance of 0.5125 to 0.513, whose variances differ in the third decimal, and no single changed run of Table 10.2 gives the column",
+      "found": "0.161",
       "cause": "source_error"
      }
     },
@@ -20696,6 +20724,7 @@
        "key": "coefficient_variances.yaw",
        "printed": "0.032",
        "disagreement": "the I-optimal design printed in Table 10.2 gives 0.0340: Table 10.3's I-optimal column, symmetric in the two ride heights and in the two easy-to-change factors, is not that of the printed design, which reproduces its own average prediction variance 0.512 (p. 231); a coordinate-exchange search finds many I-optimal split-plot designs with this master design and an average prediction variance of 0.5125 to 0.513, whose variances differ in the third decimal, and no single changed run of Table 10.2 gives the column",
+       "found": "0.034",
        "cause": "source_error"
       },
       {
@@ -20711,6 +20740,7 @@
        "key": "coefficient_variances.grille",
        "printed": "0.032",
        "disagreement": "the I-optimal design printed in Table 10.2 gives 0.0333: Table 10.3's I-optimal column, symmetric in the two ride heights and in the two easy-to-change factors, is not that of the printed design, which reproduces its own average prediction variance 0.512 (p. 231); a coordinate-exchange search finds many I-optimal split-plot designs with this master design and an average prediction variance of 0.5125 to 0.513, whose variances differ in the third decimal, and no single changed run of Table 10.2 gives the column",
+       "found": "0.033",
        "cause": "source_error"
       }
      ]
@@ -20762,6 +20792,7 @@
        "key": "coefficient_variances.frh:yaw",
        "printed": "0.046",
        "disagreement": "the I-optimal design printed in Table 10.2 gives 0.0485: Table 10.3's I-optimal column, symmetric in the two ride heights and in the two easy-to-change factors, is not that of the printed design, which reproduces its own average prediction variance 0.512 (p. 231); a coordinate-exchange search finds many I-optimal split-plot designs with this master design and an average prediction variance of 0.5125 to 0.513, whose variances differ in the third decimal, and no single changed run of Table 10.2 gives the column",
+       "found": "0.048",
        "cause": "source_error"
       },
       {
@@ -20777,6 +20808,7 @@
        "key": "coefficient_variances.frh:grille",
        "printed": "0.046",
        "disagreement": "the I-optimal design printed in Table 10.2 gives 0.0466: Table 10.3's I-optimal column, symmetric in the two ride heights and in the two easy-to-change factors, is not that of the printed design, which reproduces its own average prediction variance 0.512 (p. 231); a coordinate-exchange search finds many I-optimal split-plot designs with this master design and an average prediction variance of 0.5125 to 0.513, whose variances differ in the third decimal, and no single changed run of Table 10.2 gives the column",
+       "found": "0.047",
        "cause": "source_error"
       },
       {
@@ -20792,6 +20824,7 @@
        "key": "coefficient_variances.rrh:yaw",
        "printed": "0.046",
        "disagreement": "the I-optimal design printed in Table 10.2 gives 0.0487: Table 10.3's I-optimal column, symmetric in the two ride heights and in the two easy-to-change factors, is not that of the printed design, which reproduces its own average prediction variance 0.512 (p. 231); a coordinate-exchange search finds many I-optimal split-plot designs with this master design and an average prediction variance of 0.5125 to 0.513, whose variances differ in the third decimal, and no single changed run of Table 10.2 gives the column",
+       "found": "0.049",
        "cause": "source_error"
       },
       {
@@ -20807,6 +20840,7 @@
        "key": "coefficient_variances.rrh:grille",
        "printed": "0.046",
        "disagreement": "the I-optimal design printed in Table 10.2 gives 0.0468: Table 10.3's I-optimal column, symmetric in the two ride heights and in the two easy-to-change factors, is not that of the printed design, which reproduces its own average prediction variance 0.512 (p. 231); a coordinate-exchange search finds many I-optimal split-plot designs with this master design and an average prediction variance of 0.5125 to 0.513, whose variances differ in the third decimal, and no single changed run of Table 10.2 gives the column",
+       "found": "0.047",
        "cause": "source_error"
       }
      ]
@@ -20912,6 +20946,7 @@
       "gain": true,
       "printed": "12.1",
       "disagreement": "the designs of Figure 10.2 and Table 10.2 give a relative D-efficiency of 91.4%, 9.4% more information for the I-optimal design; like Table 10.3's I-optimal column, the 89.2% belongs to an I-optimal design other than the one printed",
+      "found": "9.4",
       "cause": "source_error"
      }
     },
@@ -20959,6 +20994,7 @@
       "key": ["quantiles", "0.5"],
       "printed": "0.47",
       "disagreement": "the design printed in Table 10.2 has a median prediction variance of 0.475 over 100,000 uniform points of the cube, which rounds to 0.48; the text reads it off Figure 10.4",
+      "found": "0.48",
       "cause": "method"
      }
     },
@@ -22830,6 +22866,7 @@
       "model": "frh + rrh + yaw + grille + frh:rrh + frh:yaw + frh:grille + rrh:yaw + rrh:grille + yaw:grille + I(frh ** 2) + I(rrh ** 2) + I(yaw ** 2) + I(grille ** 2)",
       "response": "efficiency",
       "disagreement": "the full quadratic model has 15 parameters, so ordinary least squares on the 50 runs leaves 35 residual degrees of freedom; the table's p values are those of 35 (the t ratio 0.93 of β12 has p 0.3592 on 35 and 0.3575 on 45)",
+      "found": "35",
       "cause": "source_error"
      }
     },
@@ -23006,6 +23043,7 @@
       "model": "frh + rrh + yaw + grille + frh:rrh + frh:yaw + frh:grille + rrh:yaw + rrh:grille + yaw:grille + I(frh ** 2) + I(rrh ** 2) + I(yaw ** 2) + I(grille ** 2)",
       "response": "efficiency",
       "disagreement": "the full quadratic model has 15 parameters, so ordinary least squares on the 50 runs leaves 35 residual degrees of freedom; the table's p values are those of 35 (the t ratio 0.93 of β12 has p 0.3592 on 35 and 0.3575 on 45)",
+      "found": "35",
       "cause": "source_error"
      }
     },
@@ -23182,6 +23220,7 @@
       "model": "frh + rrh + yaw + grille + frh:rrh + frh:yaw + frh:grille + rrh:yaw + rrh:grille + yaw:grille + I(frh ** 2) + I(rrh ** 2) + I(yaw ** 2) + I(grille ** 2)",
       "response": "efficiency",
       "disagreement": "the full quadratic model has 15 parameters, so ordinary least squares on the 50 runs leaves 35 residual degrees of freedom; the table's p values are those of 35 (the t ratio 0.93 of β12 has p 0.3592 on 35 and 0.3575 on 45)",
+      "found": "35",
       "cause": "source_error"
      }
     },
@@ -23358,6 +23397,7 @@
       "model": "frh + rrh + yaw + grille + frh:rrh + frh:yaw + frh:grille + rrh:yaw + rrh:grille + yaw:grille + I(frh ** 2) + I(rrh ** 2) + I(yaw ** 2) + I(grille ** 2)",
       "response": "efficiency",
       "disagreement": "the full quadratic model has 15 parameters, so ordinary least squares on the 50 runs leaves 35 residual degrees of freedom; the table's p values are those of 35 (the t ratio 0.93 of β12 has p 0.3592 on 35 and 0.3575 on 45)",
+      "found": "35",
       "cause": "source_error"
      }
     },
@@ -23534,6 +23574,7 @@
       "model": "frh + rrh + yaw + grille + frh:rrh + frh:yaw + frh:grille + rrh:yaw + rrh:grille + yaw:grille + I(frh ** 2) + I(rrh ** 2) + I(yaw ** 2) + I(grille ** 2)",
       "response": "efficiency",
       "disagreement": "the full quadratic model has 15 parameters, so ordinary least squares on the 50 runs leaves 35 residual degrees of freedom; the table's p values are those of 35 (the t ratio 0.93 of β12 has p 0.3592 on 35 and 0.3575 on 45)",
+      "found": "35",
       "cause": "source_error"
      }
     },
@@ -23710,6 +23751,7 @@
       "model": "frh + rrh + yaw + grille + frh:rrh + frh:yaw + frh:grille + rrh:yaw + rrh:grille + yaw:grille + I(frh ** 2) + I(rrh ** 2) + I(yaw ** 2) + I(grille ** 2)",
       "response": "efficiency",
       "disagreement": "the full quadratic model has 15 parameters, so ordinary least squares on the 50 runs leaves 35 residual degrees of freedom; the table's p values are those of 35 (the t ratio 0.93 of β12 has p 0.3592 on 35 and 0.3575 on 45)",
+      "found": "35",
       "cause": "source_error"
      }
     },
@@ -23886,6 +23928,7 @@
       "model": "frh + rrh + yaw + grille + frh:rrh + frh:yaw + frh:grille + rrh:yaw + rrh:grille + yaw:grille + I(frh ** 2) + I(rrh ** 2) + I(yaw ** 2) + I(grille ** 2)",
       "response": "efficiency",
       "disagreement": "the full quadratic model has 15 parameters, so ordinary least squares on the 50 runs leaves 35 residual degrees of freedom; the table's p values are those of 35 (the t ratio 0.93 of β12 has p 0.3592 on 35 and 0.3575 on 45)",
+      "found": "35",
       "cause": "source_error"
      }
     },
@@ -24062,6 +24105,7 @@
       "model": "frh + rrh + yaw + grille + frh:rrh + frh:yaw + frh:grille + rrh:yaw + rrh:grille + yaw:grille + I(frh ** 2) + I(rrh ** 2) + I(yaw ** 2) + I(grille ** 2)",
       "response": "efficiency",
       "disagreement": "the full quadratic model has 15 parameters, so ordinary least squares on the 50 runs leaves 35 residual degrees of freedom; the table's p values are those of 35 (the t ratio 0.93 of β12 has p 0.3592 on 35 and 0.3575 on 45)",
+      "found": "35",
       "cause": "source_error"
      }
     },
@@ -24238,6 +24282,7 @@
       "model": "frh + rrh + yaw + grille + frh:rrh + frh:yaw + frh:grille + rrh:yaw + rrh:grille + yaw:grille + I(frh ** 2) + I(rrh ** 2) + I(yaw ** 2) + I(grille ** 2)",
       "response": "efficiency",
       "disagreement": "the full quadratic model has 15 parameters, so ordinary least squares on the 50 runs leaves 35 residual degrees of freedom; the table's p values are those of 35 (the t ratio 0.93 of β12 has p 0.3592 on 35 and 0.3575 on 45)",
+      "found": "35",
       "cause": "source_error"
      }
     },
@@ -24414,6 +24459,7 @@
       "model": "frh + rrh + yaw + grille + frh:rrh + frh:yaw + frh:grille + rrh:yaw + rrh:grille + yaw:grille + I(frh ** 2) + I(rrh ** 2) + I(yaw ** 2) + I(grille ** 2)",
       "response": "efficiency",
       "disagreement": "the full quadratic model has 15 parameters, so ordinary least squares on the 50 runs leaves 35 residual degrees of freedom; the table's p values are those of 35 (the t ratio 0.93 of β12 has p 0.3592 on 35 and 0.3575 on 45)",
+      "found": "35",
       "cause": "source_error"
      }
     },
@@ -24590,6 +24636,7 @@
       "model": "frh + rrh + yaw + grille + frh:rrh + frh:yaw + frh:grille + rrh:yaw + rrh:grille + yaw:grille + I(frh ** 2) + I(rrh ** 2) + I(yaw ** 2) + I(grille ** 2)",
       "response": "efficiency",
       "disagreement": "the full quadratic model has 15 parameters, so ordinary least squares on the 50 runs leaves 35 residual degrees of freedom; the table's p values are those of 35 (the t ratio 0.93 of β12 has p 0.3592 on 35 and 0.3575 on 45)",
+      "found": "35",
       "cause": "source_error"
      }
     },
@@ -24766,6 +24813,7 @@
       "model": "frh + rrh + yaw + grille + frh:rrh + frh:yaw + frh:grille + rrh:yaw + rrh:grille + yaw:grille + I(frh ** 2) + I(rrh ** 2) + I(yaw ** 2) + I(grille ** 2)",
       "response": "efficiency",
       "disagreement": "the full quadratic model has 15 parameters, so ordinary least squares on the 50 runs leaves 35 residual degrees of freedom; the table's p values are those of 35 (the t ratio 0.93 of β12 has p 0.3592 on 35 and 0.3575 on 45)",
+      "found": "35",
       "cause": "source_error"
      }
     },
@@ -24942,6 +24990,7 @@
       "model": "frh + rrh + yaw + grille + frh:rrh + frh:yaw + frh:grille + rrh:yaw + rrh:grille + yaw:grille + I(frh ** 2) + I(rrh ** 2) + I(yaw ** 2) + I(grille ** 2)",
       "response": "efficiency",
       "disagreement": "the full quadratic model has 15 parameters, so ordinary least squares on the 50 runs leaves 35 residual degrees of freedom; the table's p values are those of 35 (the t ratio 0.93 of β12 has p 0.3592 on 35 and 0.3575 on 45)",
+      "found": "35",
       "cause": "source_error"
      }
     },
@@ -25118,6 +25167,7 @@
       "model": "frh + rrh + yaw + grille + frh:rrh + frh:yaw + frh:grille + rrh:yaw + rrh:grille + yaw:grille + I(frh ** 2) + I(rrh ** 2) + I(yaw ** 2) + I(grille ** 2)",
       "response": "efficiency",
       "disagreement": "the full quadratic model has 15 parameters, so ordinary least squares on the 50 runs leaves 35 residual degrees of freedom; the table's p values are those of 35 (the t ratio 0.93 of β12 has p 0.3592 on 35 and 0.3575 on 45)",
+      "found": "35",
       "cause": "source_error"
      }
     },
@@ -25294,6 +25344,7 @@
       "model": "frh + rrh + yaw + grille + frh:rrh + frh:yaw + frh:grille + rrh:yaw + rrh:grille + yaw:grille + I(frh ** 2) + I(rrh ** 2) + I(yaw ** 2) + I(grille ** 2)",
       "response": "efficiency",
       "disagreement": "the full quadratic model has 15 parameters, so ordinary least squares on the 50 runs leaves 35 residual degrees of freedom; the table's p values are those of 35 (the t ratio 0.93 of β12 has p 0.3592 on 35 and 0.3575 on 45)",
+      "found": "35",
       "cause": "source_error"
      }
     },
@@ -26572,6 +26623,7 @@
       "key": "p_value.yaw:grille",
       "response": "drag",
       "disagreement": "the Kenward-Roger t test gives p = 0.00136 (t = -3.495 on 33.4 degrees of freedom), which rounds to 0.0014; the estimate, its standard error and the other 128 numbers of Table 10.8 agree",
+      "found": "0.0014",
       "cause": "unexplained"
      }
     },
@@ -28445,6 +28497,7 @@
        ["1", "1"]
       ],
       "disagreement": "the first run of whole plot 6 has yaw angle 1, whose square is 1; the table prints 0",
+      "found": [["1", "1"], ["1", "1"], ["0", "0"], ["1", "1"], ["1", "1"], ["1", "1"], ["1", "1"], ["1", "1"], ["1", "1"], ["0", "0"], ["1", "0"], ["0", "0"], ["0", "0"], ["0", "0"], ["1", "1"]],
       "cause": "source_error"
      }
     },
@@ -37132,6 +37185,7 @@
       "times_runs": true,
       "key": "coefficient_variances.Intercept",
       "disagreement": "Table 2.11's runs give 12 × 3/32 = 1.125: the runs at the four combinations of x2 and x3 number 4, 4, 2 and 2, and the intercept, x2, x3 and x2 x3, orthogonal to the other four columns, each have the variance (1/16)(1/4 + 1/4 + 1/2 + 1/2) = 3/32 in units of σ². A coordinate exchange from 3,000 random starts finds no 12-run design with a larger |X'X| for this model than Table 2.11's 339,738,624, and that best design's VIFs are 1.125 too",
+      "found": "1.12",
       "cause": "source_error"
      }
     },
@@ -37168,6 +37222,7 @@
       "times_runs": true,
       "key": "coefficient_variances.x2",
       "disagreement": "Table 2.11's runs give 12 × 3/32 = 1.125: the runs at the four combinations of x2 and x3 number 4, 4, 2 and 2, and the intercept, x2, x3 and x2 x3, orthogonal to the other four columns, each have the variance (1/16)(1/4 + 1/4 + 1/2 + 1/2) = 3/32 in units of σ². A coordinate exchange from 3,000 random starts finds no 12-run design with a larger |X'X| for this model than Table 2.11's 339,738,624, and that best design's VIFs are 1.125 too",
+      "found": "1.12",
       "cause": "source_error"
      }
     },
@@ -37187,6 +37242,7 @@
       "times_runs": true,
       "key": "coefficient_variances.x3",
       "disagreement": "Table 2.11's runs give 12 × 3/32 = 1.125: the runs at the four combinations of x2 and x3 number 4, 4, 2 and 2, and the intercept, x2, x3 and x2 x3, orthogonal to the other four columns, each have the variance (1/16)(1/4 + 1/4 + 1/2 + 1/2) = 3/32 in units of σ². A coordinate exchange from 3,000 random starts finds no 12-run design with a larger |X'X| for this model than Table 2.11's 339,738,624, and that best design's VIFs are 1.125 too",
+      "found": "1.12",
       "cause": "source_error"
      }
     },
@@ -37257,6 +37313,7 @@
       "times_runs": true,
       "key": "coefficient_variances.x2:x3",
       "disagreement": "Table 2.11's runs give 12 × 3/32 = 1.125: the runs at the four combinations of x2 and x3 number 4, 4, 2 and 2, and the intercept, x2, x3 and x2 x3, orthogonal to the other four columns, each have the variance (1/16)(1/4 + 1/4 + 1/2 + 1/2) = 3/32 in units of σ². A coordinate exchange from 3,000 random starts finds no 12-run design with a larger |X'X| for this model than Table 2.11's 339,738,624, and that best design's VIFs are 1.125 too",
+      "found": "1.12",
       "cause": "source_error"
      }
     },
@@ -37322,6 +37379,7 @@
        "key": "coefficient_variances.Intercept",
        "printed": "1.25",
        "disagreement": "Table 2.11's runs give 12 × 3/32 = 1.125: the runs at the four combinations of x2 and x3 number 4, 4, 2 and 2, and the intercept, x2, x3 and x2 x3, orthogonal to the other four columns, each have the variance (1/16)(1/4 + 1/4 + 1/2 + 1/2) = 3/32 in units of σ². A coordinate exchange from 3,000 random starts finds no 12-run design with a larger |X'X| for this model than Table 2.11's 339,738,624, and that best design's VIFs are 1.125 too",
+       "found": "1.12",
        "cause": "source_error"
       },
       {
@@ -37332,6 +37390,7 @@
        "key": "coefficient_variances.x2",
        "printed": "1.25",
        "disagreement": "Table 2.11's runs give 12 × 3/32 = 1.125: the runs at the four combinations of x2 and x3 number 4, 4, 2 and 2, and the intercept, x2, x3 and x2 x3, orthogonal to the other four columns, each have the variance (1/16)(1/4 + 1/4 + 1/2 + 1/2) = 3/32 in units of σ². A coordinate exchange from 3,000 random starts finds no 12-run design with a larger |X'X| for this model than Table 2.11's 339,738,624, and that best design's VIFs are 1.125 too",
+       "found": "1.12",
        "cause": "source_error"
       },
       {
@@ -37342,6 +37401,7 @@
        "key": "coefficient_variances.x3",
        "printed": "1.25",
        "disagreement": "Table 2.11's runs give 12 × 3/32 = 1.125: the runs at the four combinations of x2 and x3 number 4, 4, 2 and 2, and the intercept, x2, x3 and x2 x3, orthogonal to the other four columns, each have the variance (1/16)(1/4 + 1/4 + 1/2 + 1/2) = 3/32 in units of σ². A coordinate exchange from 3,000 random starts finds no 12-run design with a larger |X'X| for this model than Table 2.11's 339,738,624, and that best design's VIFs are 1.125 too",
+       "found": "1.12",
        "cause": "source_error"
       },
       {
@@ -37352,6 +37412,7 @@
        "key": "coefficient_variances.x2:x3",
        "printed": "1.25",
        "disagreement": "Table 2.11's runs give 12 × 3/32 = 1.125: the runs at the four combinations of x2 and x3 number 4, 4, 2 and 2, and the intercept, x2, x3 and x2 x3, orthogonal to the other four columns, each have the variance (1/16)(1/4 + 1/4 + 1/2 + 1/2) = 3/32 in units of σ². A coordinate exchange from 3,000 random starts finds no 12-run design with a larger |X'X| for this model than Table 2.11's 339,738,624, and that best design's VIFs are 1.125 too",
+       "found": "1.12",
        "cause": "source_error"
       }
      ]
@@ -38270,6 +38331,7 @@
       "key": "determinant",
       "printed": "1.5121e20",
       "disagreement": "the designs of Tables 4.2 and 4.3, whose relative variances Table 4.4 prints, have determinants in the ratio 0.4113 under any coding of the supplier (D-optimal 5.0672e18 and I-optimal 2.0843e18 with the supplier coded +1, 0 and -1 as here; 4.1045e20 and 1.6883e20 with JMP's orthonormal coding), so the relative D-efficiency is 0.952; the printed determinants are in the ratio 0.2828",
+      "found": "2.08E+18",
       "cause": "source_error"
      }
     },
@@ -38289,6 +38351,7 @@
       "versus": "goos-jones-peel-strength-d-optimal",
       "printed": "0.93",
       "disagreement": "the designs of Tables 4.2 and 4.3, whose relative variances Table 4.4 prints, have determinants in the ratio 0.4113 under any coding of the supplier (D-optimal 5.0672e18 and I-optimal 2.0843e18 with the supplier coded +1, 0 and -1 as here; 4.1045e20 and 1.6883e20 with JMP's orthonormal coding), so the relative D-efficiency is 0.952; the printed determinants are in the ratio 0.2828",
+      "found": "0.95",
       "cause": "source_error"
      }
     },
@@ -38307,6 +38370,7 @@
       "model": "temperature + pressure + speed + temperature:pressure + temperature:speed + pressure:speed + I(temperature ** 2) + I(pressure ** 2) + I(speed ** 2) + C(supplier, Sum) + C(supplier, Sum):temperature + C(supplier, Sum):pressure + C(supplier, Sum):speed",
       "versus": "goos-jones-peel-strength-d-optimal",
       "disagreement": "the designs of Tables 4.2 and 4.3, whose relative variances Table 4.4 prints, have determinants in the ratio 0.4113 under any coding of the supplier (D-optimal 5.0672e18 and I-optimal 2.0843e18 with the supplier coded +1, 0 and -1 as here; 4.1045e20 and 1.6883e20 with JMP's orthonormal coding), so the relative D-efficiency is 0.952; the printed determinants are in the ratio 0.2828",
+      "found": "0.95",
       "cause": "source_error"
      }
     },
@@ -38346,6 +38410,7 @@
       "key": ["curve", "prediction_variance", "35"],
       "printed": "0.40",
       "disagreement": "in the library's sample of the region (seed 1) the I-optimal design's prediction variance is 0.40 or less over 32% of the region, and its 35th percentile is 0.407; the book reads 'about 35%' off Figure 4.1",
+      "found": "0.41",
       "cause": "method"
      }
     },
@@ -38369,6 +38434,7 @@
       "key": ["quantiles", "0.5"],
       "printed": "0.42",
       "disagreement": "the library's sample of the region (seed 1) has the median 0.448; the book reads 'about 0.42' off Figure 4.1",
+      "found": "0.45",
       "cause": "method"
      }
     },
@@ -38929,6 +38995,7 @@
       "key": "determinant",
       "printed": "5.3467e20",
       "disagreement": "the designs of Tables 4.2 and 4.3, whose relative variances Table 4.4 prints, have determinants in the ratio 0.4113 under any coding of the supplier (D-optimal 5.0672e18 and I-optimal 2.0843e18 with the supplier coded +1, 0 and -1 as here; 4.1045e20 and 1.6883e20 with JMP's orthonormal coding), so the relative D-efficiency is 0.952; the printed determinants are in the ratio 0.2828",
+      "found": "5.07E+18",
       "cause": "source_error"
      }
     },
@@ -39006,6 +39073,7 @@
       },
       "key": ["quantiles", "0.5"],
       "disagreement": "the library's sample of the region (seed 1) has the median 0.636; the book reads 0.65 off Figure 4.1, at the dashed line it draws, while its average prediction variance, 0.66, agrees with the library's",
+      "found": "0.64",
       "cause": "method"
      }
     }
@@ -42275,6 +42343,7 @@
       "versus": "goos-jones-stability-replicated-half-fraction",
       "printed": "1.03",
       "disagreement": "the design printed as Table 8.7 holds the same 64 runs as Table 8.6, in another order: its blocks 1 to 8 confound x1 x2, x3 x4 and x5 x6 and its blocks 9 to 16 x1 x6, x2 x3 and x4 x5, as Peter's construction does, so the two have the same |X'X| and a relative D-efficiency of 1",
+      "found": "1.00",
       "cause": "source_error"
      }
     }
@@ -42833,6 +42902,7 @@
       "model": "epdm + ethylene + eva + flow + power + time + C(gas, Sum(omit=1))",
       "term": "Intercept",
       "disagreement": "every column of Table 9.3 is balanced (nine runs at each level, six with each gas), so the intercept is orthogonal to the other columns and its relative standard error is 1/sqrt(18) = 0.23570; no single changed setting of the printed runs gives the table's values",
+      "found": "0.2357",
       "cause": "unexplained"
      }
     },
@@ -42850,6 +42920,7 @@
       "model": "epdm + ethylene + eva + flow + power + time + C(gas, Sum(omit=1))",
       "term": "epdm",
       "disagreement": "the printed runs give 0.24091 for each of the six two-level factors; no single changed setting of the runs gives the table's 0.2408 and 0.2358 together",
+      "found": "0.2409",
       "cause": "unexplained"
      }
     },
@@ -42867,6 +42938,7 @@
       "model": "epdm + ethylene + eva + flow + power + time + C(gas, Sum(omit=1))",
       "term": "ethylene",
       "disagreement": "the printed runs give 0.24091 for each of the six two-level factors; no single changed setting of the runs gives the table's 0.2408 and 0.2358 together",
+      "found": "0.2409",
       "cause": "unexplained"
      }
     },
@@ -42884,6 +42956,7 @@
       "model": "epdm + ethylene + eva + flow + power + time + C(gas, Sum(omit=1))",
       "term": "eva",
       "disagreement": "the printed runs give 0.24091 for each of the six two-level factors; no single changed setting of the runs gives the table's 0.2408 and 0.2358 together",
+      "found": "0.2409",
       "cause": "unexplained"
      }
     },
@@ -42901,6 +42974,7 @@
       "model": "epdm + ethylene + eva + flow + power + time + C(gas, Sum(omit=1))",
       "term": "flow",
       "disagreement": "the printed runs give 0.24091 for each of the six two-level factors; no single changed setting of the runs gives the table's 0.2408 and 0.2358 together",
+      "found": "0.2409",
       "cause": "unexplained"
      }
     },
@@ -42918,6 +42992,7 @@
       "model": "epdm + ethylene + eva + flow + power + time + C(gas, Sum(omit=1))",
       "term": "power",
       "disagreement": "the printed runs give 0.24091 for each of the six two-level factors; no single changed setting of the runs gives the table's 0.2408 and 0.2358 together",
+      "found": "0.2409",
       "cause": "unexplained"
      }
     },
@@ -42935,6 +43010,7 @@
       "model": "epdm + ethylene + eva + flow + power + time + C(gas, Sum(omit=1))",
       "term": "time",
       "disagreement": "the printed runs give 0.24091 for each of the six two-level factors; no single changed setting of the runs gives the table's 0.2408 and 0.2358 together",
+      "found": "0.2409",
       "cause": "unexplained"
      }
     },
@@ -44234,6 +44310,7 @@
       "versus": "goos-jones-wind-tunnel",
       "percent": true,
       "disagreement": "the designs of Figure 10.2 and Table 10.2 give a relative D-efficiency of 91.4%, 9.4% more information for the I-optimal design; like Table 10.3's I-optimal column, the 89.2% belongs to an I-optimal design other than the one printed",
+      "found": "91.4",
       "cause": "source_error"
      }
     },

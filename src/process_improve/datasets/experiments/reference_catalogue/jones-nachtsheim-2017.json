@@ -198,6 +198,7 @@
       "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
       "term": "B",
       "disagreement": "the printed runs give 6.47, and Figure S3 of the supplementary material, the authors' own analysis of these runs, prints 6.4691 for B in each of its three stages: in the printed design a main effect is orthogonal to the other main effects and to every interaction and square, so its least-squares coefficient is the same in every model, and the 6.6 of the equation is a misprint",
+      "found": "6.5",
       "cause": "source_error"
      }
     },
@@ -232,6 +233,7 @@
       "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
       "term": "E",
       "disagreement": "the printed runs give -2.42, and Figure S3 of the supplementary material, the authors' own analysis of these runs, prints -2.423 for E in each of its three stages: the equation prints it with the other sign",
+      "found": "-2.4",
       "cause": "source_error"
      }
     },
@@ -266,6 +268,7 @@
       "model": "A + B + C + E + A:B + A:C + B:C + I(A ** 2)",
       "term": "A:C",
       "disagreement": "the printed runs give 3.93 in the model of the eight active effects, and Figure S3 of the supplementary material, the authors' own analysis of these runs, prints 3.9251 for A*C in that model: the 3.2 of the equation is a misprint, the coefficient of C",
+      "found": "3.9",
       "cause": "source_error"
      }
     },
@@ -373,6 +376,7 @@
         "interaction_heredity": "strong"
        },
        "disagreement": "the library's analysis of an OMARS design reports 0.0011 for A: the p-value of the test that decides whether the main effect is active, against the 2 degrees of freedom of the fake factors, before the inactive D and F are pooled; Figure S3 prints the active main effects again against the error pooled with D and F, on 4 degrees of freedom, which least squares reproduces (the other check of this number). Both find the same four main effects active",
+       "found": "0.0011",
        "cause": "method"
       }
      ]
@@ -449,6 +453,7 @@
         "interaction_heredity": "strong"
        },
        "disagreement": "the library's analysis of an OMARS design reports 0.0056 for B: the p-value of the test that decides whether the main effect is active, against the 2 degrees of freedom of the fake factors, before the inactive D and F are pooled; Figure S3 prints the active main effects again against the error pooled with D and F, on 4 degrees of freedom, which least squares reproduces (the other check of this number). Both find the same four main effects active",
+       "found": "0.0056",
        "cause": "method"
       }
      ]
@@ -525,6 +530,7 @@
         "interaction_heredity": "strong"
        },
        "disagreement": "the library's analysis of an OMARS design reports 0.022 for C: the p-value of the test that decides whether the main effect is active, against the 2 degrees of freedom of the fake factors, before the inactive D and F are pooled; Figure S3 prints the active main effects again against the error pooled with D and F, on 4 degrees of freedom, which least squares reproduces (the other check of this number). Both find the same four main effects active",
+       "found": "0.0222",
        "cause": "method"
       }
      ]
@@ -601,6 +607,7 @@
         "interaction_heredity": "strong"
        },
        "disagreement": "the library's analysis of an OMARS design reports 0.038 for E: the p-value of the test that decides whether the main effect is active, against the 2 degrees of freedom of the fake factors, before the inactive D and F are pooled; Figure S3 prints the active main effects again against the error pooled with D and F, on 4 degrees of freedom, which least squares reproduces (the other check of this number). Both find the same four main effects active",
+       "found": "0.0382",
        "cause": "method"
       }
      ]
@@ -1867,6 +1874,7 @@
        "C": -1
       },
       "disagreement": "The source works the prediction from the equation's coefficients, rounded to one decimal: 11.9 - 14.2 - 5.7 - 4.3 + 6.2 + 4.6 - 2.5 + 6.4 = 2.4. The unrounded coefficients give 2.347.",
+      "found": "2.3",
       "cause": "source_rounding"
      }
     },
@@ -1889,6 +1897,7 @@
        "C": 1
       },
       "disagreement": "The source works the prediction from the equation's coefficients, rounded to one decimal: 11.9 + 14.2 + 5.7 + 4.3 + 6.2 + 4.6 - 2.5 + 6.4 = 50.8. The unrounded coefficients give 50.66.",
+      "found": "50.7",
       "cause": "source_rounding"
      }
     }

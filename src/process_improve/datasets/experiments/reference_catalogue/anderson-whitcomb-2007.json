@@ -324,6 +324,7 @@
         }
        },
        "disagreement": "the library's smallest resolution IV fraction of seven factors is the 16-run 2^(7-3); the book recommends the 32-run 2^(7-2), whose two-factor interactions are mostly clear",
+       "found": "16",
        "cause": "method"
       }
      ]
@@ -3523,6 +3524,7 @@
      },
      "check": {
       "disagreement": "the library's power rounds to 100.0%; the book cuts powers above 99.9% to 99.9%",
+      "found": "100.0",
       "cause": "source_rounding",
       "kind": "design_metric",
       "design": {
@@ -3671,6 +3673,7 @@
      },
      "check": {
       "disagreement": "the library's power rounds to 100.0%; the book cuts powers above 99.9% to 99.9%",
+      "found": "100.0",
       "cause": "source_rounding",
       "kind": "design_metric",
       "design": {
@@ -5188,6 +5191,7 @@
       "kind": "mean",
       "model": null,
       "disagreement": "the book's 3.1625 is the average of its four rounded colour means; the 56 dice average 177/56 = 3.1607",
+      "found": "3.1607",
       "cause": "source_rounding"
      }
     },
@@ -5208,6 +5212,7 @@
       },
       "divisor": 14,
       "disagreement": "the book works the variance from the four colour means rounded to two decimals",
+      "found": "0.028",
       "cause": "source_rounding"
      }
     },
@@ -6356,6 +6361,7 @@
        4
       ],
       "disagreement": "each time is printed to a tenth of a second, the average of several trials; the book works from the times it does not print",
+      "found": "203.1",
       "cause": "source_rounding"
      }
     },
@@ -6378,6 +6384,7 @@
        8
       ],
       "disagreement": "each time is printed to a tenth of a second, the average of several trials; the book works from the times it does not print",
+      "found": "216.4",
       "cause": "source_rounding"
      }
     },
@@ -6400,6 +6407,7 @@
        12
       ],
       "disagreement": "each time is printed to a tenth of a second, the average of several trials; the book works from the times it does not print",
+      "found": "549.6",
       "cause": "source_rounding"
      }
     },
@@ -6422,6 +6430,7 @@
        16
       ],
       "disagreement": "each time is printed to a tenth of a second, the average of several trials; the book works from the times it does not print",
+      "found": "262.7",
       "cause": "source_rounding"
      }
     },
@@ -6444,6 +6453,7 @@
        20
       ],
       "disagreement": "each time is printed to a tenth of a second, the average of several trials; the book works from the times it does not print",
+      "found": "604.4",
       "cause": "source_rounding"
      }
     },
@@ -6623,6 +6633,7 @@
       "model": "C(child, Sum) + C(dots, Sum)",
       "term": "child[K4]",
       "disagreement": "the printed times give -0.471 for K4, the level the sum coding leaves out, whose check cannot carry the rounding of the times; the other three children agree once it is carried, and the book's -0.46 makes the four add to zero",
+      "found": "-0.47",
       "cause": "source_rounding"
      }
     },
@@ -6672,6 +6683,7 @@
       },
       "divisor": 4,
       "disagreement": "each time is printed to a tenth of a second, the average of several trials; the book works from the times it does not print: the printed times give 177.06",
+      "found": "177.1",
       "cause": "source_rounding"
      }
     },
@@ -6690,6 +6702,7 @@
       "model": "dots",
       "term": "dots",
       "disagreement": "each time is printed to a tenth of a second, the average of several trials; the book works from the times it does not print: the printed times give 1.925, which rounds to 1.93",
+      "found": "1.93",
       "cause": "source_rounding"
      }
     },
@@ -6928,6 +6941,7 @@
       "run": 11,
       "plus_mean": true,
       "disagreement": "each time is printed to a tenth of a second, the average of several trials; the book works from the times it does not print",
+      "found": "54.1",
       "cause": "source_rounding"
      }
     },
@@ -6998,6 +7012,7 @@
       "run": 15,
       "plus_mean": true,
       "disagreement": "each time is printed to a tenth of a second, the average of several trials; the book works from the times it does not print",
+      "found": "28.9",
       "cause": "source_rounding"
      }
     },
@@ -7197,6 +7212,7 @@
       ],
       "squared": true,
       "disagreement": "each time is printed to a tenth of a second, the average of several trials; the book works from the times it does not print",
+      "found": "17.2",
       "cause": "source_rounding"
      }
     },
@@ -7221,6 +7237,7 @@
       ],
       "squared": true,
       "disagreement": "each time is printed to a tenth of a second, the average of several trials; the book works from the times it does not print",
+      "found": "26.0",
       "cause": "source_rounding"
      }
     },
@@ -7267,6 +7284,7 @@
       ],
       "squared": true,
       "disagreement": "each time is printed to a tenth of a second, the average of several trials; the book works from the times it does not print",
+      "found": "37.9",
       "cause": "source_rounding"
      }
     },
@@ -9740,6 +9758,7 @@
       "model": "B * C",
       "response": "taste",
       "disagreement": "Table 3-9 is worked by hand, each mean square over the residual's rounded to 24.8; the residual mean square is 99/4 = 24.75",
+      "found": "31.6",
       "cause": "source_rounding"
      }
     },
@@ -9877,6 +9896,7 @@
       "response": "taste",
       "term": "C",
       "disagreement": "Table 3-9 is worked by hand, each mean square over the residual's rounded to 24.8; the residual mean square is 99/4 = 24.75",
+      "found": "23.4",
       "cause": "source_rounding"
      }
     },
@@ -9947,6 +9967,7 @@
       "response": "taste",
       "term": "B·C",
       "disagreement": "Table 3-9 is worked by hand, each mean square over the residual's rounded to 24.8; the residual mean square is 99/4 = 24.75",
+      "found": "37.4",
       "cause": "source_rounding"
      }
     },
@@ -10331,6 +10352,7 @@
       "response": "bullets",
       "term": "B·C",
       "disagreement": "F = 28.44 on 1 and 4 degrees of freedom has p = 0.0060; the 0.0006 printed is the model's",
+      "found": "0.0060",
       "cause": "source_error"
      }
     },
@@ -12030,6 +12052,7 @@
       "transform": "log",
       "log10": true,
       "disagreement": "the book prints 1.658 for log10(47.4) = 1.676",
+      "found": "1.676",
       "cause": "source_error"
      }
     },
@@ -12578,6 +12601,7 @@
       "transform": "log",
       "log10": true,
       "disagreement": "Table 4-3's log column swaps ACD and ABD: its -0.088 is the data's ABD",
+      "found": "-0.013",
       "cause": "source_error"
      }
     },
@@ -12598,6 +12622,7 @@
       "transform": "log",
       "log10": true,
       "disagreement": "Table 4-3's log column swaps ACD and ABD: its -0.013 is the data's ACD",
+      "found": "-0.088",
       "cause": "source_error"
      }
     },
@@ -20680,6 +20705,7 @@
        "B": 0.5
       },
       "disagreement": "the book works the prediction from its AB coefficient, -553.2; the fit to the six runs has AB = -553.0 and predicts 920.00, the mean of the two 50/50 runs",
+      "found": "920.00",
       "cause": "source_rounding"
      }
     },

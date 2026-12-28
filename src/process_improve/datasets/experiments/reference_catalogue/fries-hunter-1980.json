@@ -1266,6 +1266,7 @@
       "generators": ["H=ABC", "J=ABD", "K=ACD", "L=BCD", "M=ABE"],
       "printed": "V",
       "disagreement": "no 2^(12-5) reaches resolution V: an exhaustive search over every set of five generators (the base factors being interchangeable) finds none, and the binary [12, 5] codes have minimum distance at most 4. R_max is 4, which the design checked here reaches. The printed 5 is the paper's bound (3), which no design attains here, so the row should carry the asterisk",
+      "found": "4",
       "cause": "source_error"
      }
     },
@@ -1404,6 +1405,7 @@
       "generators": ["J=ABCD", "K=ABEF", "L=ACEG", "M=BDFG", "N=BCEH"],
       "printed": "IV",
       "disagreement": "a 2^(13-5) of resolution V exists (these generators; none reaches VI), so R_max is 5. The printed 4 also contradicts the table's own row for 2^(14-6), R_max = 5 in the same 256 runs: removing a factor from that design leaves a 2^(13-5) of at least resolution V",
+      "found": "5",
       "cause": "source_error"
      }
     },
@@ -1440,6 +1442,7 @@
       "generators": ["L=ABCDEF", "M=ABCGHJ", "N=ADEGHK"],
       "printed": "VI",
       "disagreement": "a 2^(13-3) of resolution VII exists (these generators), so R_max is 7. The paper's own equation (1) gives 7 here (13 = 1 x 7 + 6, so 4 x 1 + [6/2]), where the table prints 6 for bound (1) and bound (3) alike",
+      "found": "7",
       "cause": "source_error"
      }
     },
@@ -1561,6 +1564,7 @@
       "generators": ["K=ABCDE", "L=ABCFG", "M=ABDFH", "N=ACEGH", "O=ACDFJ"],
       "printed": "V",
       "disagreement": "a 2^(14-5) of resolution VI exists (these generators), so R_max is 6 and equals the bound (3) printed beside it; the asterisk, saying the bound is not attained, does not hold",
+      "found": "6",
       "cause": "source_error"
      }
     },
@@ -1580,6 +1584,7 @@
       "generators": ["L=ABCDEF", "M=ABCGHJ", "N=ADEGHK", "O=BDFGJK"],
       "printed": "VI",
       "disagreement": "a 2^(14-4) of resolution VII exists (these generators), so R_max is 7 and equals the bound (3) printed beside it; the asterisk, saying the bound is not attained, does not hold",
+      "found": "7",
       "cause": "source_error"
      }
     },
@@ -1599,6 +1604,7 @@
       "generators": ["M=ABCDEFG", "N=ABCDHJK", "O=ABEFHJL"],
       "printed": "VII",
       "disagreement": "a 2^(14-3) of resolution VIII exists: two factors in each of the seven cells of three generators, every word of length 8. R_max is 8, as the paper's own equation (1) gives (14 = 2 x 7, so 4 x 2), where the table prints 7 for bound (1), bound (3) and R_max alike",
+      "found": "8",
       "cause": "source_error"
      }
     },

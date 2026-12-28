@@ -423,6 +423,7 @@
       "printed": "0",
       "decimals": 6,
       "disagreement": "Two quadratic main effects are correlated in every definitive screening design of Table 1's structure, so the set is not uncorrelated as the property words it: only a linear main effect and a quadratic one are (the item before). A square is 0 in the three runs where its factor is at its center, its own fold-over pair and the center run, and 1 in the other 2m - 2; two squares are 0 together only in the center run. In n = 2m + 1 = 17 runs their correlation is ((2m - 4)/n - ((2m - 2)/n)^2) / (((2m - 2)/n)(3/n)) = 0.1905, not 0.",
+      "found": "0.190476",
       "cause": "source_error"
      }
     },
@@ -531,6 +532,7 @@
       "printed": "0",
       "decimals": 6,
       "disagreement": "Two quadratic main effects are correlated in every definitive screening design of Table 1's structure, so the set is not uncorrelated as the property words it: only a linear main effect and a quadratic one are (the item before). A square is 0 in the three runs where its factor is at its center, its own fold-over pair and the center run, and 1 in the other 2m - 2; two squares are 0 together only in the center run. In n = 2m + 1 = 21 runs their correlation is ((2m - 4)/n - ((2m - 2)/n)^2) / (((2m - 2)/n)(3/n)) = 0.2222, not 0.",
+      "found": "0.222222",
       "cause": "source_error"
      }
     },
@@ -639,6 +641,7 @@
       "printed": "0",
       "decimals": 6,
       "disagreement": "Two quadratic main effects are correlated in every definitive screening design of Table 1's structure, so the set is not uncorrelated as the property words it: only a linear main effect and a quadratic one are (the item before). A square is 0 in the three runs where its factor is at its center, its own fold-over pair and the center run, and 1 in the other 2m - 2; two squares are 0 together only in the center run. In n = 2m + 1 = 25 runs their correlation is ((2m - 4)/n - ((2m - 2)/n)^2) / (((2m - 2)/n)(3/n)) = 0.2424, not 0.",
+      "found": "0.242424",
       "cause": "source_error"
      }
     },

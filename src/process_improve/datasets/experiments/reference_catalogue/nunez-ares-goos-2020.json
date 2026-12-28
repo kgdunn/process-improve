@@ -2012,6 +2012,7 @@
       "metric": "a_efficiency",
       "model": "main_effects",
       "disagreement": "The exact value is 76.190476, which rounds to 76.190; the paper's 76.191 is what rounding first to four decimals (76.1905) and then to three gives. The paper's 76.191 (twice), 19.866, 45.635 and 29.715 all differ from the exact values this way, and its other efficiencies, which this double rounding does not change, agree.",
+      "found": "76.190",
       "cause": "source_rounding"
      }
     },
@@ -2048,6 +2049,7 @@
       "metric": "a_efficiency",
       "model": "interactions",
       "disagreement": "The exact value is 19.865494, which rounds to 19.865; the paper's 19.866 is what rounding first to four decimals (19.8655) and then to three gives. The paper's 76.191 (twice), 19.866, 45.635 and 29.715 all differ from the exact values this way, and its other efficiencies, which this double rounding does not change, agree.",
+      "found": "19.865",
       "cause": "source_rounding"
      }
     },
@@ -2192,6 +2194,7 @@
        "effect_size": 1
       },
       "disagreement": "evaluate_design gives 0.963: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.963",
       "cause": "method"
      }
     },
@@ -2257,6 +2260,7 @@
        "effect_size": 1
       },
       "disagreement": "evaluate_design gives 0.912: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.912",
       "cause": "method"
      }
     },
@@ -2322,6 +2326,7 @@
        "effect_size": 1
       },
       "disagreement": "evaluate_design gives 0.967: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.967",
       "cause": "method"
      }
     },
@@ -2387,6 +2392,7 @@
        "effect_size": 1
       },
       "disagreement": "evaluate_design gives 0.899: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.899",
       "cause": "method"
      }
     },
@@ -2452,6 +2458,7 @@
        "effect_size": 1
       },
       "disagreement": "evaluate_design gives 0.498: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.498",
       "cause": "method"
      }
     },
@@ -2475,6 +2482,7 @@
        "effect_size": 2
       },
       "disagreement": "evaluate_design gives 0.974: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.974",
       "cause": "method"
      }
     },
@@ -2535,6 +2543,7 @@
        "effect_size": 1
       },
       "disagreement": "evaluate_design gives 0.241: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.241",
       "cause": "method"
      }
     },
@@ -2590,6 +2599,7 @@
        "effect_size": 2
       },
       "disagreement": "evaluate_design gives 0.697: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.697",
       "cause": "method"
      }
     },
@@ -2645,6 +2655,7 @@
        "effect_size": 3
       },
       "disagreement": "evaluate_design gives 0.956: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.956",
       "cause": "method"
      }
     },
@@ -2890,6 +2901,7 @@
       "metric": "g_efficiency",
       "model": "main_effects",
       "disagreement": "The exact value is 76.190476, which rounds to 76.190; the paper's 76.191 is what rounding first to four decimals (76.1905) and then to three gives. The paper's 76.191 (twice), 19.866, 45.635 and 29.715 all differ from the exact values this way, and its other efficiencies, which this double rounding does not change, agree.",
+      "found": "76.190",
       "cause": "source_rounding"
      }
     },
@@ -2909,6 +2921,7 @@
       "metric": "average_prediction_variance",
       "model": "main_effects",
       "disagreement": "The library's average over 100,000 uniform points of the cube (seed 42) is 0.1496, and the exact average, 1/22 + 5/(3 x 16), is 0.1496. The paper's average comes from its own sample of the region, which it does not describe; its averages of the prediction variance differ from the library's by up to 0.04 (Tables 8, 11, 12 and 13), mostly above, while every exact D-, A- and G-efficiency agrees.",
+      "found": "0.150",
       "cause": "method"
      }
     },
@@ -2929,6 +2942,7 @@
       "key": "quantiles.0",
       "model": "main_effects",
       "disagreement": "The smallest prediction variance in the library's 100,000-point sample is 0.0463, near the exact minimum at the centre of the cube, 1/22 = 0.0455; the paper's 0.048 is the smallest value in its own, presumably smaller, sample.",
+      "found": "0.046",
       "cause": "method"
      }
     },
@@ -2983,6 +2997,7 @@
       "metric": "average_prediction_variance",
       "model": "interactions",
       "disagreement": "The library's average over 100,000 uniform points of the cube (seed 42) is 0.5149. The paper's average comes from its own sample of the region, which it does not describe; its averages of the prediction variance differ from the library's by up to 0.04 (Tables 8, 11, 12 and 13), mostly above, while every exact D-, A- and G-efficiency agrees.",
+      "found": "0.515",
       "cause": "method"
      }
     },
@@ -3003,6 +3018,7 @@
       "key": "quantiles.0",
       "model": "interactions",
       "disagreement": "The smallest prediction variance in the library's 100,000-point sample is 0.0463, near the exact minimum at the centre of the cube, 1/22 = 0.0455 (the intercept's variance; every column is orthogonal to the intercept's); the paper's 0.049 is the smallest value in its own, presumably smaller, sample.",
+      "found": "0.046",
       "cause": "method"
      }
     },
@@ -3652,6 +3668,7 @@
       "metric": "g_efficiency",
       "model": "(X1 + X3 + X4)**2",
       "disagreement": "The exact value is 45.634459, which rounds to 45.634; the paper's 45.635 is what rounding first to four decimals (45.6345) and then to three gives. The paper's 76.191 (twice), 19.866, 45.635 and 29.715 all differ from the exact values this way, and its other efficiencies, which this double rounding does not change, agree.",
+      "found": "45.634",
       "cause": "source_rounding"
      }
     },
@@ -3710,6 +3727,7 @@
       "metric": "average_prediction_variance",
       "model": "(X1 + X2 + X5)**2",
       "disagreement": "The library's average over 100,000 uniform points of the cube (seed 42) is 0.1370. The paper's average comes from its own sample of the region, which it does not describe; its averages of the prediction variance differ from the library's by up to 0.04 (Tables 8, 11, 12 and 13), mostly above, while every exact D-, A- and G-efficiency agrees.",
+      "found": "0.137",
       "cause": "method"
      }
     },
@@ -3729,6 +3747,7 @@
       "metric": "average_prediction_variance",
       "model": "(X1 + X3 + X4)**2",
       "disagreement": "The library's average over 100,000 uniform points of the cube (seed 42) is 0.1410. The paper's average comes from its own sample of the region, which it does not describe; its averages of the prediction variance differ from the library's by up to 0.04 (Tables 8, 11, 12 and 13), mostly above, while every exact D-, A- and G-efficiency agrees.",
+      "found": "0.141",
       "cause": "method"
      }
     },
@@ -3823,6 +3842,7 @@
       "metric": "average_prediction_variance",
       "model": "(X1 + X2 + X4)**2 + I(X1 ** 2) + I(X2 ** 2) + I(X4 ** 2)",
       "disagreement": "The library's average over 100,000 uniform points of the cube (seed 42) is 0.3037. The paper's average comes from its own sample of the region, which it does not describe; its averages of the prediction variance differ from the library's by up to 0.04 (Tables 8, 11, 12 and 13), mostly above, while every exact D-, A- and G-efficiency agrees.",
+      "found": "0.304",
       "cause": "method"
      }
     },
@@ -3842,6 +3862,7 @@
       "metric": "average_prediction_variance",
       "model": "(X2 + X4 + X5)**2 + I(X2 ** 2) + I(X4 ** 2) + I(X5 ** 2)",
       "disagreement": "The library's average over 100,000 uniform points of the cube (seed 42) is 0.3621. The paper's average comes from its own sample of the region, which it does not describe; its averages of the prediction variance differ from the library's by up to 0.04 (Tables 8, 11, 12 and 13), mostly above, while every exact D-, A- and G-efficiency agrees.",
+      "found": "0.362",
       "cause": "method"
      }
     },
@@ -3897,6 +3918,7 @@
       "metric": "g_efficiency",
       "model": "(X1 + X3 + X4 + X5)**2",
       "disagreement": "The exact value is 29.714453, which rounds to 29.714; the paper's 29.715 is what rounding first to four decimals (29.7145) and then to three gives. The paper's 76.191 (twice), 19.866, 45.635 and 29.715 all differ from the exact values this way, and its other efficiencies, which this double rounding does not change, agree.",
+      "found": "29.714",
       "cause": "source_rounding"
      }
     },
@@ -3921,6 +3943,7 @@
        "integration": "exact"
       },
       "disagreement": "the exact average over the cube, by quadrature, is 0.2234; the paper's averages of the prediction variance come from its own sample of the region, which it does not describe, and lie up to 0.016 above the exact ones",
+      "found": "0.223",
       "cause": "method"
      }
     },
@@ -3957,6 +3980,7 @@
       "metric": "average_prediction_variance",
       "model": "(X1 + X2 + X3 + X5)**2",
       "disagreement": "The library's average over 100,000 uniform points of the cube (seed 42) is 0.2655. The paper's average comes from its own sample of the region, which it does not describe; its averages of the prediction variance differ from the library's by up to 0.04 (Tables 8, 11, 12 and 13), mostly above, while every exact D-, A- and G-efficiency agrees.",
+      "found": "0.265",
       "cause": "method"
      }
     },
@@ -3978,6 +4002,7 @@
       "metric": ["g_efficiency"],
       "key": "averages.g_efficiency",
       "disagreement": "the library's sample of each four-factor cube gives an average of 10.282, and its searched maxima (max_search='optimize') 9.910: the largest prediction variance of a projection lies inside the cube, where a sample can miss it. The paper's 10.307 is a sample's value too; the library's sample of the five-factor cube, with the fifth factor out of the model, happens to give it",
+      "found": "10.282",
       "cause": "method"
      }
     },
@@ -4036,6 +4061,7 @@
        "integration": "exact"
       },
       "disagreement": "the exact average over the cube, by quadrature, is 0.8523; the paper's averages of the prediction variance come from its own sample of the region, which it does not describe, and lie up to 0.016 above the exact ones",
+      "found": "0.852",
       "cause": "method"
      }
     },
@@ -4055,6 +4081,7 @@
       "metric": "average_prediction_variance",
       "model": "(X1 + X2 + X3 + X5)**2 + I(X1 ** 2) + I(X2 ** 2) + I(X3 ** 2) + I(X5 ** 2)",
       "disagreement": "The library's average over 100,000 uniform points of the cube (seed 42) is 0.5364. The paper's average comes from its own sample of the region, which it does not describe; its averages of the prediction variance differ from the library's by up to 0.04 (Tables 8, 11, 12 and 13), mostly above, while every exact D-, A- and G-efficiency agrees.",
+      "found": "0.536",
       "cause": "method"
      }
     },
@@ -4074,6 +4101,7 @@
       "metric": "average_prediction_variance",
       "model": "(X1 + X3 + X4 + X5)**2 + I(X1 ** 2) + I(X3 ** 2) + I(X4 ** 2) + I(X5 ** 2)",
       "disagreement": "The library's average over 100,000 uniform points of the cube (seed 42) is 0.9308. The paper's average comes from its own sample of the region, which it does not describe; its averages of the prediction variance differ from the library's by up to 0.04 (Tables 8, 11, 12 and 13), mostly above, while every exact D-, A- and G-efficiency agrees.",
+      "found": "0.931",
       "cause": "method"
      }
     }
@@ -4260,6 +4288,7 @@
       "metric": "average_prediction_variance",
       "model": "main_effects",
       "disagreement": "The library's average over 100,000 uniform points of the cube (seed 42) is 0.3628, and the exact average, 1/14 + 7/(3 x 8), is 0.3631. The paper's average comes from its own sample of the region, which it does not describe; its averages of the prediction variance differ from the library's by up to 0.04 (Tables 8, 11, 12 and 13), mostly above, while every exact D-, A- and G-efficiency agrees.",
+      "found": "0.36",
       "cause": "method"
      }
     },
@@ -4283,6 +4312,7 @@
        "effect_size": 1
       },
       "disagreement": "evaluate_design gives 0.738: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.74",
       "cause": "method"
      }
     },
@@ -4306,6 +4336,7 @@
        "effect_size": 1
       },
       "disagreement": "evaluate_design gives 0.368: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.37",
       "cause": "method"
      }
     },
@@ -4329,6 +4360,7 @@
        "effect_size": 1
       },
       "disagreement": "evaluate_design gives 0.325: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.32",
       "cause": "method"
      }
     },
@@ -4391,6 +4423,7 @@
        "integration": "exact"
       },
       "disagreement": "the exact average over the cube, by quadrature, is 0.6238; the paper's averages of the prediction variance come from its own sample of the region, which it does not describe, and lie up to 0.016 above the exact ones",
+      "found": "0.62",
       "cause": "method"
      }
     },
@@ -4410,6 +4443,7 @@
       "metric": "average_prediction_variance",
       "model": "(A + E + F)**2 + I(A ** 2) + I(E ** 2) + I(F ** 2)",
       "disagreement": "The library's average over 100,000 uniform points of the cube (seed 42) is 0.6719. The paper's average comes from its own sample of the region, which it does not describe; its averages of the prediction variance differ from the library's by up to 0.04 (Tables 8, 11, 12 and 13), mostly above, while every exact D-, A- and G-efficiency agrees.",
+      "found": "0.67",
       "cause": "method"
      }
     },
@@ -4635,6 +4669,7 @@
       "metric": "average_prediction_variance",
       "model": "main_effects",
       "disagreement": "The library's average over 100,000 uniform points of the cube (seed 42) is 0.3580, and the exact average, 1/15 + 7/(3 x 8), is 0.3583. The paper's average comes from its own sample of the region, which it does not describe; its averages of the prediction variance differ from the library's by up to 0.04 (Tables 8, 11, 12 and 13), mostly above, while every exact D-, A- and G-efficiency agrees.",
+      "found": "0.36",
       "cause": "method"
      }
     },
@@ -4658,6 +4693,7 @@
        "effect_size": 1
       },
       "disagreement": "evaluate_design gives 0.744: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.74",
       "cause": "method"
      }
     },
@@ -4681,6 +4717,7 @@
        "effect_size": 1
       },
       "disagreement": "evaluate_design gives 0.391: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.39",
       "cause": "method"
      }
     },
@@ -4704,6 +4741,7 @@
        "effect_size": 1
       },
       "disagreement": "evaluate_design gives 0.370: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.37",
       "cause": "method"
      }
     },
@@ -4766,6 +4804,7 @@
        "integration": "exact"
       },
       "disagreement": "the exact average over the cube, by quadrature, is 0.5542; the paper's averages of the prediction variance come from its own sample of the region, which it does not describe, and lie up to 0.016 above the exact ones",
+      "found": "0.55",
       "cause": "method"
      }
     },
@@ -4785,6 +4824,7 @@
       "metric": "average_prediction_variance",
       "model": "(A + E + F)**2 + I(A ** 2) + I(E ** 2) + I(F ** 2)",
       "disagreement": "The library's average over 100,000 uniform points of the cube (seed 42) is 0.5981. The paper's average comes from its own sample of the region, which it does not describe; its averages of the prediction variance differ from the library's by up to 0.04 (Tables 8, 11, 12 and 13), mostly above, while every exact D-, A- and G-efficiency agrees.",
+      "found": "0.60",
       "cause": "method"
      }
     }
@@ -4974,6 +5014,7 @@
       "metric": "average_prediction_variance",
       "model": "main_effects",
       "disagreement": "The library's average over 100,000 uniform points of the cube (seed 42) is 0.3538, and the exact average, 1/16 + 7/(3 x 8), is 0.3542. The paper's average comes from its own sample of the region, which it does not describe; its averages of the prediction variance differ from the library's by up to 0.04 (Tables 8, 11, 12 and 13), mostly above, while every exact D-, A- and G-efficiency agrees.",
+      "found": "0.35",
       "cause": "method"
      }
     },
@@ -4997,6 +5038,7 @@
        "effect_size": 1
       },
       "disagreement": "evaluate_design gives 0.749: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.75",
       "cause": "method"
      }
     },
@@ -5020,6 +5062,7 @@
        "effect_size": 1
       },
       "disagreement": "evaluate_design gives 0.408: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.41",
       "cause": "method"
      }
     },
@@ -5043,6 +5086,7 @@
        "effect_size": 1
       },
       "disagreement": "evaluate_design gives 0.408: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.41",
       "cause": "method"
      }
     },
@@ -5105,6 +5149,7 @@
        "integration": "exact"
       },
       "disagreement": "the exact average over the cube, by quadrature, is 0.5226; the paper's averages of the prediction variance come from its own sample of the region, which it does not describe, and lie up to 0.016 above the exact ones",
+      "found": "0.52",
       "cause": "method"
      }
     },
@@ -5124,6 +5169,7 @@
       "metric": "average_prediction_variance",
       "model": "(A + E + F)**2 + I(A ** 2) + I(E ** 2) + I(F ** 2)",
       "disagreement": "The library's average over 100,000 uniform points of the cube (seed 42) is 0.5651. The paper's average comes from its own sample of the region, which it does not describe; its averages of the prediction variance differ from the library's by up to 0.04 (Tables 8, 11, 12 and 13), mostly above, while every exact D-, A- and G-efficiency agrees.",
+      "found": "0.57",
       "cause": "method"
      }
     },
@@ -5332,6 +5378,7 @@
       "metric": "average_prediction_variance",
       "model": "main_effects",
       "disagreement": "The library's average over 100,000 uniform points of the cube (seed 42) is 0.2290, and the exact average, 1/16 + 7/(3 x 14), is 0.2292. The paper's average comes from its own sample of the region, which it does not describe; its averages of the prediction variance differ from the library's by up to 0.04 (Tables 8, 11, 12 and 13), mostly above, while every exact D-, A- and G-efficiency agrees.",
+      "found": "0.23",
       "cause": "method"
      }
     },
@@ -5355,6 +5402,7 @@
        "effect_size": 1
       },
       "disagreement": "evaluate_design gives 0.935: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.94",
       "cause": "method"
      }
     },
@@ -5378,6 +5426,7 @@
        "effect_size": 1
       },
       "disagreement": "evaluate_design gives 0.842: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.84",
       "cause": "method"
      }
     },
@@ -5401,6 +5450,7 @@
        "effect_size": 1
       },
       "disagreement": "evaluate_design gives 0.209: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.21",
       "cause": "method"
      }
     },
@@ -5441,6 +5491,7 @@
       "metric": ["g_efficiency"],
       "key": "averages.g_efficiency",
       "disagreement": "the library's sample gives an average of 26.511 and its searched maxima 26.490; the paper's 26.56 implies smaller largest prediction variances than either finds",
+      "found": "26.51",
       "cause": "method"
      }
     },
@@ -5482,6 +5533,7 @@
       "metric": "average_prediction_variance",
       "model": "(D + E + G)**2 + I(D ** 2) + I(E ** 2) + I(G ** 2)",
       "disagreement": "The library's average over 100,000 uniform points of the cube (seed 42) is 1.2533. The paper's average comes from its own sample of the region, which it does not describe; its averages of the prediction variance differ from the library's by up to 0.04 (Tables 8, 11, 12 and 13), mostly above, while every exact D-, A- and G-efficiency agrees.",
+      "found": "1.25",
       "cause": "method"
      }
     },
@@ -5692,6 +5744,7 @@
        }
       },
       "disagreement": "evaluate_design gives 0.937: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.94",
       "cause": "method"
      }
     },
@@ -5722,6 +5775,7 @@
        }
       },
       "disagreement": "evaluate_design gives 0.857: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.86",
       "cause": "method"
      }
     },
@@ -5752,6 +5806,7 @@
        }
       },
       "disagreement": "evaluate_design gives 0.284: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.28",
       "cause": "method"
      }
     },
@@ -5806,6 +5861,7 @@
        }
       },
       "disagreement": "the library's sample gives an average of 63.433 and its searched maxima 62.575; the paper's 66.20 implies smaller largest prediction variances than the cube's vertices and centre already give (63.49 over the three-level grid)",
+      "found": "63.43",
       "cause": "method"
      }
     },
@@ -5861,6 +5917,7 @@
        }
       },
       "disagreement": "The library's average over 100,000 uniform points of the cube (seed 42) is 0.5332. The paper's average comes from its own sample of the region, which it does not describe; its averages of the prediction variance differ from the library's by up to 0.04 (Tables 8, 11, 12 and 13), mostly above, while every exact D-, A- and G-efficiency agrees.",
+      "found": "0.53",
       "cause": "method"
      }
     }
@@ -6007,6 +6064,7 @@
        }
       },
       "disagreement": "The library's average over 100,000 uniform points of the cube (seed 42) is 0.2220, and the exact average, 1/18 + 7/(3 x 14), is 0.2222. The paper's average comes from its own sample of the region, which it does not describe; its averages of the prediction variance differ from the library's by up to 0.04 (Tables 8, 11, 12 and 13), mostly above, while every exact D-, A- and G-efficiency agrees.",
+      "found": "0.22",
       "cause": "method"
      }
     },
@@ -6037,6 +6095,7 @@
        }
       },
       "disagreement": "evaluate_design gives 0.939: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.94",
       "cause": "method"
      }
     },
@@ -6067,6 +6126,7 @@
        }
       },
       "disagreement": "evaluate_design gives 0.868: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.87",
       "cause": "method"
      }
     },
@@ -6097,6 +6157,7 @@
        }
       },
       "disagreement": "evaluate_design gives 0.351: the exact power of the two-sided t-test of the coefficient at alpha 0.05 (noncentral F on 1 and n - p degrees of freedom, noncentrality (beta/sigma)^2 / c_jj with c = (X'X)^-1). The paper does not say how it computes power. Its values are mostly above these exact ones, but below them in most cells of Design 1's ME+IE model (0.878 against 0.912 for a main effect), so no single change of alpha, degrees of freedom or noncentrality reproduces them; a simulation, or a different test, would explain it.",
+      "found": "0.35",
       "cause": "method"
      }
     },
@@ -6151,6 +6212,7 @@
        }
       },
       "disagreement": "the library's sample gives an average of 61.469 and its searched maxima 60.625; the paper's 64.11 implies smaller largest prediction variances than the cube's vertices and centre already give (61.75 over the three-level grid)",
+      "found": "61.47",
       "cause": "method"
      }
     },
@@ -6658,6 +6720,7 @@
       "metric": "g_efficiency",
       "model": "quadratic",
       "disagreement": "evaluate_design gives 24.24 for the SOE model (p = 28 parameters), from a largest prediction variance of 3.122, the 3.12 the paper prints for this design; 100 x 28 / (37 x 3.12) = 24.3, so 'around 25%' is a rounded reading of Figure 7, where Design 4 is marked by an arrow.",
+      "found": "24",
       "cause": "source_rounding"
      }
     },
@@ -7122,6 +7185,7 @@
       "metric": "average_prediction_variance",
       "model": "interactions",
       "disagreement": "The library's average over 100,000 uniform points of the cube (seed 42) is 0.4922. The paper's average comes from its own sample of the region, which it does not describe; its averages of the prediction variance differ from the library's by up to 0.04 (Tables 8, 11, 12 and 13), mostly above, while every exact D-, A- and G-efficiency agrees.",
+      "found": "0.492",
       "cause": "method"
      }
     },
@@ -7184,6 +7248,7 @@
        "integration": "exact"
       },
       "disagreement": "the exact average over the cube, by quadrature, is 0.4909; the paper's averages of the prediction variance come from its own sample of the region, which it does not describe, and lie up to 0.016 above the exact ones",
+      "found": "0.491",
       "cause": "method"
      }
     }
@@ -7351,6 +7416,7 @@
       "metric": "average_prediction_variance",
       "model": "interactions",
       "disagreement": "The library's average over 100,000 uniform points of the cube (seed 42) is 0.4914. The paper's average comes from its own sample of the region, which it does not describe; its averages of the prediction variance differ from the library's by up to 0.04 (Tables 8, 11, 12 and 13), mostly above, while every exact D-, A- and G-efficiency agrees.",
+      "found": "0.491",
       "cause": "method"
      }
     },
@@ -7413,6 +7479,7 @@
        "integration": "exact"
       },
       "disagreement": "the exact average over the cube, by quadrature, is 0.4493; the paper's averages of the prediction variance come from its own sample of the region, which it does not describe, and lie up to 0.016 above the exact ones",
+      "found": "0.449",
       "cause": "method"
      }
     }

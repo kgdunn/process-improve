@@ -584,6 +584,7 @@
       },
       "relabel": "columns and signs",
       "disagreement": "The library builds the definitive screening design of an odd number of factors from a conference matrix of order m + 1 (Xiao, Lin and Bai, 2012): 13 runs, 2m + 3, orthogonal for main effects. Figure 1's has 2m + 1 runs, found by the paper's search, and two of its main effects are correlated by up to .25.",
+      "found": "no relabelling of the library's columns gives the printed runs",
       "cause": "method"
      }
     },
@@ -1155,6 +1156,7 @@
       "hypothesis": 1,
       "effect_size": 2,
       "disagreement": "The library's average power is 0.999912, which rounds to 1.000. The paper prints 0.999, and 1 only for powers of 0.99994 or more in the library's calculation.",
+      "found": "1.000",
       "cause": "source_rounding"
      }
     },
@@ -1415,6 +1417,7 @@
       },
       "design_columns": 6,
       "disagreement": "The library's average power is 0.981490, 0.00001 below the printed 0.982's rounding boundary; every other average power of Table 7 agrees to the printed digit, so the two calculations differ in the fifth decimal, not in the design or the model",
+      "found": "0.981",
       "cause": "source_rounding"
      }
     },
@@ -1473,6 +1476,7 @@
       "hypothesis": 4,
       "effect_size": 2,
       "disagreement": "The library's average power is 0.999618, which rounds to 1.000. The paper prints 0.999, and 1 only for powers of 0.99994 or more in the library's calculation.",
+      "found": "1.000",
       "cause": "source_rounding"
      }
     },
@@ -1533,6 +1537,7 @@
       "hypothesis": 5,
       "effect_size": 1,
       "disagreement": "The library's average power is 0.256477, 0.00002 below the printed 0.257's rounding boundary; every other average power of Table 7 agrees to the printed digit, so the two calculations differ in the fifth decimal, not in the design or the model",
+      "found": "0.256",
       "cause": "source_rounding"
      }
     },
@@ -1788,6 +1793,7 @@
       },
       "relabel": "columns and signs",
       "disagreement": "The library builds the definitive screening design of an odd number of factors from a conference matrix of order m + 1 (Xiao, Lin and Bai, 2012): 17 runs, 2m + 3, orthogonal for main effects. Figure 1's has 2m + 1 runs, found by the paper's search, and two of its main effects are correlated by up to .167.",
+      "found": "no relabelling of the library's columns gives the printed runs",
       "cause": "method"
      }
     },
@@ -2752,6 +2758,7 @@
       "hypothesis": 3,
       "effect_size": 1,
       "disagreement": "The library's average power is 0.842467, 0.00003 below the printed 0.843's rounding boundary; every other average power of Table 7 agrees to the printed digit, so the two calculations differ in the fifth decimal, not in the design or the model",
+      "found": "0.842",
       "cause": "source_rounding"
      }
     },
@@ -2902,6 +2909,7 @@
       "hypothesis": 5,
       "effect_size": 1,
       "disagreement": "The library's average power is 0.291472, 0.00003 below the printed 0.292's rounding boundary; every other average power of Table 7 agrees to the printed digit, so the two calculations differ in the fifth decimal, not in the design or the model",
+      "found": "0.291",
       "cause": "source_rounding"
      }
     },
@@ -3177,6 +3185,7 @@
       },
       "relabel": "columns and signs",
       "disagreement": "The library builds the definitive screening design of an odd number of factors from a conference matrix of order m + 1 (Xiao, Lin and Bai, 2012): 21 runs, 2m + 3, orthogonal for main effects. Figure 1's has 2m + 1 runs, found by the paper's search, and two of its main effects are correlated by up to .125.",
+      "found": "no relabelling of the library's columns gives the printed runs",
       "cause": "method"
      }
     },
@@ -3335,6 +3344,7 @@
       "key": "mean",
       "factors": ["x1", "x2", "x3"],
       "disagreement": "The projection onto x1, x2 and x3 gives other correlations. The printed row is that of another of the 84 projections onto three factors: 32 of them give its six numbers, the first x1, x2 and x8.",
+      "found": "0.109",
       "cause": "source_error"
      }
     },
@@ -3354,6 +3364,7 @@
       "key": "max",
       "factors": ["x1", "x2", "x3"],
       "disagreement": "The projection onto x1, x2 and x3 gives other correlations. The printed row is that of another of the 84 projections onto three factors: 32 of them give its six numbers, the first x1, x2 and x8.",
+      "found": "0.216",
       "cause": "source_error"
      }
     },
@@ -3373,6 +3384,7 @@
       "key": "mean",
       "factors": ["x1", "x2", "x3"],
       "disagreement": "The projection onto x1, x2 and x3 gives other correlations. The printed row is that of another of the 84 projections onto three factors: 32 of them give its six numbers, the first x1, x2 and x8.",
+      "found": "0.375",
       "cause": "source_error"
      }
     },
@@ -3392,6 +3404,7 @@
       "key": "max",
       "factors": ["x1", "x2", "x3"],
       "disagreement": "The projection onto x1, x2 and x3 gives other correlations. The printed row is that of another of the 84 projections onto three factors: 32 of them give its six numbers, the first x1, x2 and x8.",
+      "found": "0.393",
       "cause": "source_error"
      }
     },
@@ -3411,6 +3424,7 @@
       "key": "mean",
       "factors": ["x1", "x2", "x3"],
       "disagreement": "The projection onto x1, x2 and x3 gives other correlations. The printed row is that of another of the 84 projections onto three factors: 32 of them give its six numbers, the first x1, x2 and x8.",
+      "found": "0.140",
       "cause": "source_error"
      }
     },
@@ -3430,6 +3444,7 @@
       "key": "max",
       "factors": ["x1", "x2", "x3"],
       "disagreement": "The projection onto x1, x2 and x3 gives other correlations. The printed row is that of another of the 84 projections onto three factors: 32 of them give its six numbers, the first x1, x2 and x8.",
+      "found": "0.351",
       "cause": "source_error"
      }
     },
@@ -4660,6 +4675,7 @@
       },
       "relabel": "columns and signs",
       "disagreement": "The library builds the definitive screening design of an odd number of factors from a conference matrix of order m + 1 (Xiao, Lin and Bai, 2012): 25 runs, 2m + 3, orthogonal for main effects. Figure 1's has 2m + 1 runs, found by the paper's search, and two of its main effects are correlated by up to .3.",
+      "found": "no relabelling of the library's columns gives the printed runs",
       "cause": "method"
      }
     },
@@ -4818,6 +4834,7 @@
       "key": "mean",
       "factors": ["x1", "x2", "x3"],
       "disagreement": "The projection onto x1, x2 and x3 gives other correlations. The printed row is that of another of the 165 projections onto three factors: 54 of them give its six numbers, the first x1, x3 and x5.",
+      "found": "0.111",
       "cause": "source_error"
      }
     },
@@ -4837,6 +4854,7 @@
       "key": "max",
       "factors": ["x1", "x2", "x3"],
       "disagreement": "The projection onto x1, x2 and x3 gives other correlations. The printed row is that of another of the 165 projections onto three factors: 54 of them give its six numbers, the first x1, x3 and x5.",
+      "found": "0.180",
       "cause": "source_error"
      }
     },
@@ -4856,6 +4874,7 @@
       "key": "mean",
       "factors": ["x1", "x2", "x3"],
       "disagreement": "The projection onto x1, x2 and x3 gives other correlations. The printed row is that of another of the 165 projections onto three factors: 54 of them give its six numbers, the first x1, x3 and x5.",
+      "found": "0.352",
       "cause": "source_error"
      }
     },
@@ -4875,6 +4894,7 @@
       "key": "max",
       "factors": ["x1", "x2", "x3"],
       "disagreement": "The projection onto x1, x2 and x3 gives other correlations. The printed row is that of another of the 165 projections onto three factors: 54 of them give its six numbers, the first x1, x3 and x5.",
+      "found": "0.365",
       "cause": "source_error"
      }
     },
@@ -4894,6 +4914,7 @@
       "key": "mean",
       "factors": ["x1", "x2", "x3"],
       "disagreement": "The projection onto x1, x2 and x3 gives other correlations. The printed row is that of another of the 165 projections onto three factors: 54 of them give its six numbers, the first x1, x3 and x5.",
+      "found": "0.232",
       "cause": "source_error"
      }
     },
@@ -4913,6 +4934,7 @@
       "key": "max",
       "factors": ["x1", "x2", "x3"],
       "disagreement": "The projection onto x1, x2 and x3 gives other correlations. The printed row is that of another of the 165 projections onto three factors: 54 of them give its six numbers, the first x1, x3 and x5.",
+      "found": "0.298",
       "cause": "source_error"
      }
     },
@@ -5145,6 +5167,7 @@
       },
       "relabel": "columns and signs",
       "disagreement": "The library's 12-factor design comes from a conference matrix of order 12 and is orthogonal for main effects. Figure 1's, found by the paper's search, is not (two main effects are correlated by up to .182): 'we have not been able to find an orthogonal design for m = 12' (p. 5).",
+      "found": "no relabelling of the library's columns gives the printed runs",
       "cause": "method"
      }
     },
@@ -5678,6 +5701,7 @@
       "hypothesis": 3,
       "effect_size": 1,
       "disagreement": "The library's average power is 0.981484, 0.00002 below the printed 0.982's rounding boundary; every other average power of Table 7 agrees to the printed digit, so the two calculations differ in the fifth decimal, not in the design or the model",
+      "found": "0.981",
       "cause": "source_rounding"
      }
     },

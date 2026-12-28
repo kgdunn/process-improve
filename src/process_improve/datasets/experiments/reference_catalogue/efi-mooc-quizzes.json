@@ -254,6 +254,7 @@
       "model": "F*T",
       "printed": "-1",
       "disagreement": "the answer key marks this option incorrect: the rating is 1 point lower at 10 h than at 16 h, not higher; the effect of time, 10 to 16 h, is +1",
+      "found": "1",
       "cause": "incorrect_option"
      }
     },
@@ -278,6 +279,7 @@
       "model": "F*T",
       "printed": "3",
       "disagreement": "the answer key marks this option incorrect: the effect of time, 10 to 16 h, is +1 point, not 3",
+      "found": "1",
       "cause": "incorrect_option"
      }
     },
@@ -346,6 +348,7 @@
       "model": "F*T",
       "printed": "1",
       "disagreement": "the answer key marks this option incorrect: the effect of fat content, 0 to 2%, is +3 points",
+      "found": "3",
       "cause": "incorrect_option"
      }
     },
@@ -600,6 +603,7 @@
       "model": "A*B",
       "printed": "12",
       "disagreement": "the answer key marks this option incorrect: going from standing to sitting increases the time by 12 min; the effect of B, sitting to standing, is -12",
+      "found": "-12",
       "cause": "incorrect_option"
      }
     },
@@ -623,6 +627,7 @@
       "model": "A*B",
       "printed": "0",
       "disagreement": "the answer key marks this option incorrect: the effect of B, sitting to standing, is -12 min",
+      "found": "-12",
       "cause": "incorrect_option"
      }
     },
@@ -668,6 +673,7 @@
       "model": "A*B",
       "printed": "-6",
       "disagreement": "the answer key marks this option incorrect: going from a road racing bike to a mountain bike decreases the time by 6 min",
+      "found": "6",
       "cause": "incorrect_option"
      }
     },
@@ -779,6 +785,7 @@
       "model": "A*B*C",
       "printed": "7",
       "disagreement": "the answer key marks this option incorrect: the effect of C is 3.5 min",
+      "found": "4",
       "cause": "incorrect_option"
      }
     },
@@ -823,6 +830,7 @@
       "model": "A*B*C",
       "printed": "+3.5",
       "disagreement": "the answer key marks this option incorrect: the coefficient of C is 1.75; 3.5 is the effect",
+      "found": "1.8",
       "cause": "incorrect_option"
      }
     },
@@ -867,6 +875,7 @@
       "model": "A*B*C",
       "printed": "1.75",
       "disagreement": "the answer key marks this option incorrect: the effect of C is 3.5 min; 1.75 is the coefficient",
+      "found": "3.50",
       "cause": "incorrect_option"
      }
     },
@@ -1235,6 +1244,7 @@
       "term": "B",
       "model": "A*B",
       "disagreement": "the answer key marks this option incorrect; the fit gives -4",
+      "found": "-4",
       "cause": "incorrect_option"
      }
     },
@@ -1257,6 +1267,7 @@
       "term": "A·B",
       "model": "A*B",
       "disagreement": "the answer key marks this option incorrect; the fit gives 1",
+      "found": "1",
       "cause": "incorrect_option"
      }
     },
@@ -1302,6 +1313,7 @@
       "model": "A*B",
       "printed": "8",
       "disagreement": "the answer key marks this option incorrect: going from white to yellow corn increases the number popped by 8",
+      "found": "-8",
       "cause": "incorrect_option"
      }
     },
@@ -1376,6 +1388,7 @@
       },
       "printed": "63",
       "disagreement": "the answer key marks this option incorrect: the model predicts 71 for yellow corn at 180 s; 63 is its prediction for white corn",
+      "found": "71",
       "cause": "incorrect_option"
      }
     }
@@ -1530,6 +1543,7 @@
       },
       "printed": "4",
       "disagreement": "the answer key marks this option incorrect: the model predicts 5.75 cm at 300 g and 75 mL; 4 cm is run 1, at 200 g and 50 mL",
+      "found": "6",
       "cause": "incorrect_option"
      }
     },
@@ -1582,6 +1596,7 @@
       },
       "printed": "3.75",
       "disagreement": "the answer key marks this option incorrect: the model predicts 5.75 cm at 300 g and 75 mL; 3.75 is the main effects' prediction at 200 g and 50 mL",
+      "found": "5.75",
       "cause": "incorrect_option"
      }
     },
@@ -1609,6 +1624,7 @@
       },
       "printed": "0",
       "disagreement": "the answer key marks this option incorrect: the model predicts 5.75 cm at 300 g and 75 mL; 0 is the coded value of each setting",
+      "found": "6",
       "cause": "incorrect_option"
      }
     },
@@ -1725,6 +1741,7 @@
       "term": "T·D",
       "model": "T*D",
       "disagreement": "the answer key marks this option incorrect: b_TD is 1.5",
+      "found": "1.5",
       "cause": "incorrect_option"
      }
     },
@@ -1788,6 +1805,7 @@
       "term": "T·D",
       "model": "T*D",
       "disagreement": "the answer key marks this option incorrect: b_TD is 1.5; 3 is the interaction effect, twice b_TD",
+      "found": "2",
       "cause": "incorrect_option"
      }
     },
@@ -2244,6 +2262,7 @@
       "model": "C*K*S",
       "printed": "-4.5",
       "disagreement": "the answer key marks this option incorrect: the effect of C is -9 min; -4.5 is its coefficient",
+      "found": "-9.0",
       "cause": "incorrect_option"
      }
     },
@@ -2714,6 +2733,7 @@
       "runs": [1, 2],
       "printed": "+1",
       "disagreement": "the answer key marks this option incorrect: the effect of W at P = 10 L is 16 - 11 = +5",
+      "found": "5",
       "cause": "incorrect_option"
      }
     },
@@ -2760,6 +2780,7 @@
       "model": "W*P",
       "printed": "10",
       "disagreement": "the answer key marks this option incorrect: the fit's intercept is 10.75, and a Pareto plot does not show the intercept",
+      "found": "11",
       "cause": "incorrect_option"
      }
     },
@@ -3369,6 +3390,7 @@
       "model": "A*B*C",
       "runs": [1, 2, 3, 4, 5, 6, 7, 8],
       "disagreement": "the answer key marks this option incorrect; the fit gives -0.5",
+      "found": "-0.50",
       "cause": "incorrect_option"
      }
     },
@@ -3416,6 +3438,7 @@
       "model": "A*B*C",
       "runs": [1, 2, 3, 4, 5, 6, 7, 8],
       "disagreement": "the answer key marks this option incorrect; the fit gives 0.75",
+      "found": "0.75",
       "cause": "incorrect_option"
      }
     },
@@ -4177,6 +4200,7 @@
       "term": "H",
       "model": "H*I*S",
       "disagreement": "the answer key marks this option incorrect; the fit gives -7",
+      "found": "-7",
       "cause": "incorrect_option"
      }
     },
@@ -4199,6 +4223,7 @@
       "term": "I",
       "model": "H*I*S",
       "disagreement": "the answer key marks this option incorrect; the fit gives 1.5",
+      "found": "1.5",
       "cause": "incorrect_option"
      }
     },
@@ -4221,6 +4246,7 @@
       "term": "S",
       "model": "H*I*S",
       "disagreement": "the answer key marks this option incorrect; the fit gives -2.5",
+      "found": "-2.5",
       "cause": "incorrect_option"
      }
     },
@@ -4390,6 +4416,7 @@
       "term": "H·I",
       "model": "H*I*S",
       "disagreement": "the answer key marks this option incorrect; the fit gives 0.25",
+      "found": "0.25",
       "cause": "incorrect_option"
      }
     },
@@ -4412,6 +4439,7 @@
       "term": "H·S",
       "model": "H*I*S",
       "disagreement": "the answer key marks this option incorrect; the fit gives 0.25",
+      "found": "0.25",
       "cause": "incorrect_option"
      }
     },
@@ -4434,6 +4462,7 @@
       "term": "I·S",
       "model": "H*I*S",
       "disagreement": "the answer key marks this option incorrect; the fit gives 0.25",
+      "found": "0.25",
       "cause": "incorrect_option"
      }
     },
@@ -4540,6 +4569,7 @@
       "term": "H·I",
       "model": "H*I*S",
       "disagreement": "the answer key marks this option incorrect; the fit gives 0.25",
+      "found": "0.25",
       "cause": "incorrect_option"
      }
     },
@@ -5437,6 +5467,7 @@
       "kind": "fraction_runs",
       "generator": "P=DR",
       "disagreement": "the answer key marks this option incorrect: its table holds runs 1, 2, 7 and 8, where P = R; the fraction P = DR is runs 2, 3, 5 and 8",
+      "found": "2, 3, 5, 8",
       "cause": "incorrect_option"
      }
     },
@@ -5869,6 +5900,7 @@
       "term": "Intercept",
       "model": "A + B + C + D + A:B + A:C + A:D",
       "disagreement": "the answer key marks this option incorrect; the fit gives 29.75",
+      "found": "30",
       "cause": "incorrect_option"
      }
     },
@@ -5891,6 +5923,7 @@
       "term": "A",
       "model": "A + B + C + D + A:B + A:C + A:D",
       "disagreement": "the answer key marks this option incorrect; the fit gives 1",
+      "found": "1",
       "cause": "incorrect_option"
      }
     },
@@ -5913,6 +5946,7 @@
       "term": "B",
       "model": "A + B + C + D + A:B + A:C + A:D",
       "disagreement": "the answer key marks this option incorrect; the fit gives -1",
+      "found": "-1.0",
       "cause": "incorrect_option"
      }
     },
@@ -5977,6 +6011,7 @@
       "term": "A·B",
       "model": "A + B + C + D + A:B + A:C + A:D",
       "disagreement": "the answer key marks this option incorrect; the fit gives -0.25",
+      "found": "-0.2",
       "cause": "incorrect_option"
      }
     },
@@ -5999,6 +6034,7 @@
       "term": "A·C",
       "model": "A + B + C + D + A:B + A:C + A:D",
       "disagreement": "the answer key marks this option incorrect; the fit gives 0.25",
+      "found": "0.25",
       "cause": "incorrect_option"
      }
     },
@@ -6248,6 +6284,7 @@
       "term": "R",
       "model": "R + F + P",
       "disagreement": "the answer key marks this option incorrect; the fit gives -0.25",
+      "found": "-0.25",
       "cause": "incorrect_option"
      }
     },
@@ -6270,6 +6307,7 @@
       "term": "F",
       "model": "R + F + P",
       "disagreement": "the answer key marks this option incorrect; the fit gives 0.375",
+      "found": "0.38",
       "cause": "incorrect_option"
      }
     },
@@ -6292,6 +6330,7 @@
       "term": "P",
       "model": "R + F + P",
       "disagreement": "the answer key marks this option incorrect; the fit gives -0.125",
+      "found": "-0.1",
       "cause": "incorrect_option"
      }
     },
@@ -6580,6 +6619,7 @@
       "generator": "S=TF",
       "printed": "5, 6, 7, 8",
       "disagreement": "blocking on the sign of FTS puts runs 2, 3, 5 and 8 in one block and 1, 4, 6 and 7 in the other; experiments 5 to 8 of the table are the runs at high S, so the explanation's claim holds only in a run order the quiz does not give",
+      "found": "2, 3, 5, 8",
       "cause": "incorrect_option"
      }
     }
@@ -6755,6 +6795,7 @@
       "terms": ["A", "C", "F", "D"],
       "margin": "ME",
       "disagreement": "the quiz reads significance off the Pareto plot of a saturated fit, which leaves no error estimate; by Lenth's method (PSE 18.4 s, margin of error 69.2 s on the effects) no effect is active. A, C, D and F are the four largest: effects C -42.25, F 16.75, A -13.25 and D -12.25 s",
+      "found": "",
       "cause": "method"
      }
     },
@@ -6778,6 +6819,7 @@
       "terms": ["A", "B", "D", "E", "F"],
       "margin": "ME",
       "disagreement": "the answer key marks this option incorrect; by Lenth's method no effect is active, and B and E are among the smallest",
+      "found": "",
       "cause": "incorrect_option"
      }
     },
@@ -6822,6 +6864,7 @@
       "generators": ["D=AB", "E=AC", "F=BC"],
       "printed": "I = ABC = ADE = ABCFE = ABCDE = ABCDEF",
       "disagreement": "the answer key marks this option incorrect: the relation of D = AB, E = AC, F = BC has the seven words ABD, ACE, BCF, DEF, BCDE, ACDF and ABEF",
+      "found": "ABD, ABEF, ACDF, ACE, BCDE, BCF, DEF",
       "cause": "incorrect_option"
      }
     },
@@ -6953,6 +6996,7 @@
       "kind": "fraction_runs",
       "generator": "C=AB",
       "disagreement": "the answer key marks this option incorrect: the fraction C = AB is runs 2, 3, 5 and 8",
+      "found": "2, 3, 5, 8",
       "cause": "incorrect_option"
      }
     },
@@ -6993,6 +7037,7 @@
       "kind": "fraction_runs",
       "generator": "C=-AB",
       "disagreement": "the answer key marks this option incorrect: the fraction C = -AB is runs 1, 4, 6 and 7",
+      "found": "1, 4, 6, 7",
       "cause": "incorrect_option"
      }
     },
@@ -7278,6 +7323,7 @@
       "generators": ["C=AB"],
       "printed": "AC",
       "disagreement": "the answer key marks this option incorrect: A is aliased with BC",
+      "found": "BC",
       "cause": "incorrect_option"
      }
     },
@@ -7380,6 +7426,7 @@
       "term": "Intercept",
       "model": "A + B + C",
       "disagreement": "the answer key marks this option incorrect; the fit gives 30.25",
+      "found": "30",
       "cause": "incorrect_option"
      }
     },
@@ -7402,6 +7449,7 @@
       "term": "A",
       "model": "A + B + C",
       "disagreement": "the answer key marks this option incorrect; the fit gives 3.25",
+      "found": "3.2",
       "cause": "incorrect_option"
      }
     },
@@ -7424,6 +7472,7 @@
       "term": "B",
       "model": "A + B + C",
       "disagreement": "the answer key marks this option incorrect; the fit gives 1.75",
+      "found": "1.8",
       "cause": "incorrect_option"
      }
     },
@@ -7446,6 +7495,7 @@
       "term": "C",
       "model": "A + B + C",
       "disagreement": "the answer key marks this option incorrect; the fit gives -0.25",
+      "found": "-0.2",
       "cause": "incorrect_option"
      }
     }
@@ -7730,6 +7780,7 @@
       "k": 3,
       "generators": ["C=AB"],
       "disagreement": "the answer key marks this option incorrect: the intercept is aliased with ABC",
+      "found": "ABC",
       "cause": "incorrect_option"
      }
     }
@@ -8005,6 +8056,7 @@
       "term": "A",
       "model": "A*B",
       "disagreement": "the answer key marks this option incorrect; the fit gives -3.605",
+      "found": "-3.6",
       "cause": "incorrect_option"
      }
     },
@@ -8050,6 +8102,7 @@
       "term": "A·B",
       "model": "A*B",
       "disagreement": "the answer key marks this option incorrect; the fit gives 0.6055",
+      "found": "0.61",
       "cause": "incorrect_option"
      }
     },
@@ -8073,6 +8126,7 @@
       "term": "Intercept",
       "model": "A + I(A**2)",
       "disagreement": "the answer key marks this option incorrect; the fit gives 35.02",
+      "found": "35.0",
       "cause": "incorrect_option"
      }
     },
@@ -8096,6 +8150,7 @@
       "term": "A",
       "model": "A + I(A**2)",
       "disagreement": "the answer key marks this option incorrect; the fit gives -3.581",
+      "found": "-3.58",
       "cause": "incorrect_option"
      }
     },
@@ -8119,6 +8174,7 @@
       "term": "A²",
       "model": "A + I(A**2)",
       "disagreement": "the answer key marks this option incorrect; the fit gives -0.2752",
+      "found": "-0.28",
       "cause": "incorrect_option"
      }
     },
@@ -8402,6 +8458,7 @@
       "term": "D",
       "model": "P*S*D",
       "disagreement": "the answer key marks this option incorrect; the fit gives 0.2",
+      "found": "0.2",
       "cause": "incorrect_option"
      }
     },
@@ -8425,6 +8482,7 @@
       "term": "P·S",
       "model": "P*S*D",
       "disagreement": "the answer key marks this option incorrect; the fit gives -0.5",
+      "found": "-0.5",
       "cause": "incorrect_option"
      }
     },
@@ -8511,6 +8569,7 @@
       "term": "Intercept",
       "model": "P + I(P**2)",
       "disagreement": "the answer key marks this option incorrect; the fit gives 12",
+      "found": "12",
       "cause": "incorrect_option"
      }
     },
@@ -8576,6 +8635,7 @@
       "term": "Intercept",
       "model": "P + I(P**2)",
       "disagreement": "the explanation's code predicts with 17.75 - 6x - 3x^2, which is not the quadratic fit of these runs (12 - 5.5x - 2x^2, the option keyed correct); it reads as left over from another version of the question; the fit gives 12",
+      "found": "12.00",
       "cause": "source_error"
      }
     },
@@ -8617,6 +8677,7 @@
       "term": "P²",
       "model": "P + I(P**2)",
       "disagreement": "the explanation's code predicts with 17.75 - 6x - 3x^2, which is not the quadratic fit of these runs (12 - 5.5x - 2x^2, the option keyed correct); it reads as left over from another version of the question; the fit gives -2",
+      "found": "-2",
       "cause": "source_error"
      }
     }
@@ -8785,6 +8846,7 @@
       "term": "Intercept",
       "model": "V",
       "disagreement": "the answer key marks this option incorrect; the fit gives 8.727",
+      "found": "9",
       "cause": "incorrect_option"
      }
     },
@@ -8872,6 +8934,7 @@
       "term": "Intercept",
       "model": "V + I(V**2)",
       "disagreement": "the answer key marks this option incorrect; the fit gives 7.6",
+      "found": "7.60",
       "cause": "incorrect_option"
      }
     },
@@ -8895,6 +8958,7 @@
       "term": "V",
       "model": "V + I(V**2)",
       "disagreement": "the answer key marks this option incorrect; the fit gives 4.067",
+      "found": "4",
       "cause": "incorrect_option"
      }
     },
@@ -9264,6 +9328,7 @@
       "runs": [1, 2, 3, 4, 5],
       "goal": "minimize",
       "disagreement": "the answer key marks this option incorrect: a step of -1 in x_A along the line of steepest ascent goes down it, and moves x_B by 1.25/3.25 x -1 = -0.38, not -1",
+      "found": "-0.385",
       "cause": "incorrect_option"
      }
     },
@@ -9403,6 +9468,7 @@
       "term": "A",
       "model": "A*B",
       "disagreement": "the answer key marks this option incorrect; the fit gives -4",
+      "found": "-4",
       "cause": "incorrect_option"
      }
     },
@@ -9426,6 +9492,7 @@
       "term": "B",
       "model": "A*B",
       "disagreement": "the answer key marks this option incorrect; the fit gives -3",
+      "found": "-3.0",
       "cause": "incorrect_option"
      }
     },
@@ -9940,6 +10007,7 @@
        "key": "stationary_point.stationary_point_actual.T",
        "printed": "-0.7",
        "disagreement": "the answer key marks this option incorrect: the stationary point of the quadratic fit, a maximum of about 64.9 kW, is at x_T = +0.68, not -0.7",
+       "found": "0.7",
        "cause": "incorrect_option"
       }
      ]
@@ -9966,6 +10034,7 @@
        "key": "stationary_point.stationary_point_actual.D",
        "printed": "+0.6",
        "disagreement": "the answer key marks this option incorrect: the stationary point of the quadratic fit, a maximum of about 64.9 kW, is at x_D = -0.56, not +0.6",
+       "found": "-0.6",
        "cause": "incorrect_option"
       },
       {
@@ -9975,6 +10044,7 @@
        "key": "stationary_point.stationary_point_actual.T",
        "printed": "-0.7",
        "disagreement": "the answer key marks this option incorrect: the stationary point of the quadratic fit, a maximum of about 64.9 kW, is at x_T = +0.68, not -0.7",
+       "found": "0.7",
        "cause": "incorrect_option"
       }
      ]
@@ -10001,6 +10071,7 @@
        "key": "stationary_point.stationary_point_actual.D",
        "printed": "+0.6",
        "disagreement": "the answer key marks this option incorrect: the stationary point of the quadratic fit, a maximum of about 64.9 kW, is at x_D = -0.56, not +0.6",
+       "found": "-0.6",
        "cause": "incorrect_option"
       },
       {
@@ -10335,6 +10406,7 @@
        "model": "M + H + M:H + I(M**2) + I(H**2)",
        "printed": "-2.76",
        "disagreement": "the explanation differentiates the printed model, whose -1.38 is the fit's -1.375 rounded: twice -1.38 is -2.76, where twice the fit's coefficient is -2.75",
+       "found": "-2.75",
        "cause": "source_rounding"
       }
      ]
@@ -10373,6 +10445,7 @@
        "model": "M + H + M:H + I(M**2) + I(H**2)",
        "printed": "-1.76",
        "disagreement": "the explanation differentiates the printed model, whose -0.88 is the fit's -0.875 rounded: twice -0.88 is -1.76, where twice the fit's coefficient is -1.75",
+       "found": "-1.75",
        "cause": "source_rounding"
       }
      ]
@@ -10399,6 +10472,7 @@
        "key": "stationary_point.stationary_point_coded.M",
        "printed": "1.38",
        "disagreement": "the explanation solves the two equations of the derivatives with coefficients it has rounded, to x_M = 1.377 and x_H = -1.591; the unrounded fit's stationary point is at x_M = 1.391 and x_H = -1.612",
+       "found": "1.39",
        "cause": "source_rounding"
       },
       {
@@ -10408,6 +10482,7 @@
        "key": "stationary_point.stationary_point_actual.M",
        "printed": "1038",
        "disagreement": "the explanation solves the two equations of the derivatives with coefficients it has rounded, to x_M = 1.377 and x_H = -1.591; the unrounded fit's stationary point is at x_M = 1.391 and x_H = -1.612: 1037.7 g and 1039.1 g of malt",
+       "found": "1039",
        "cause": "source_rounding"
       }
      ]
@@ -10434,6 +10509,7 @@
        "key": "stationary_point.stationary_point_coded.H",
        "printed": "-1.59",
        "disagreement": "the explanation solves the two equations of the derivatives with coefficients it has rounded, to x_M = 1.377 and x_H = -1.591; the unrounded fit's stationary point is at x_M = 1.391 and x_H = -1.612",
+       "found": "-1.61",
        "cause": "source_rounding"
       },
       {
@@ -10443,6 +10519,7 @@
        "key": "stationary_point.stationary_point_actual.H",
        "printed": "4.82",
        "disagreement": "the explanation solves the two equations of the derivatives with coefficients it has rounded, to x_M = 1.377 and x_H = -1.591; the unrounded fit's stationary point is at x_M = 1.391 and x_H = -1.612: 4.82 g and 4.78 g of hops",
+       "found": "4.78",
        "cause": "source_rounding"
       }
      ]
@@ -10668,6 +10745,7 @@
       "model": "P*T",
       "runs": [1, 2, 3, 4],
       "disagreement": "the answer key marks this option incorrect; the fit gives 9",
+      "found": "9",
       "cause": "incorrect_option"
      }
     },
@@ -10692,6 +10770,7 @@
       "model": "P*T",
       "runs": [1, 2, 3, 4],
       "disagreement": "the answer key marks this option incorrect; the fit gives -3.5",
+      "found": "-4",
       "cause": "incorrect_option"
      }
     },
@@ -10716,6 +10795,7 @@
       "model": "P*T",
       "runs": [1, 2, 3, 4],
       "disagreement": "the answer key marks this option incorrect; the fit gives 0.5",
+      "found": "0.500",
       "cause": "incorrect_option"
      }
     },
@@ -10740,6 +10820,7 @@
       "model": "P*T",
       "runs": [1, 2, 3, 4],
       "disagreement": "the answer key marks this option incorrect; the fit gives 0",
+      "found": "0",
       "cause": "incorrect_option"
      }
     },
@@ -10853,6 +10934,7 @@
       "model": "P + I(P**2)",
       "runs": [1, 2, 3, 4, 5],
       "disagreement": "the answer key marks this option incorrect; the fit gives -3.5",
+      "found": "-4",
       "cause": "incorrect_option"
      }
     },
@@ -11199,6 +11281,7 @@
       "runs": [1, 2, 3, 4],
       "response": "followers",
       "disagreement": "the answer key marks this option incorrect; the fit gives 127.5",
+      "found": "127.50",
       "cause": "incorrect_option"
      }
     },
@@ -11248,6 +11331,7 @@
       "runs": [1, 2, 3, 4],
       "response": "followers",
       "disagreement": "the answer key marks this option incorrect; the fit gives 0",
+      "found": "0.0",
       "cause": "incorrect_option"
      }
     },
@@ -11273,6 +11357,7 @@
       "runs": [1, 2, 3, 4],
       "response": "followers",
       "disagreement": "the answer key marks this option incorrect; the fit gives 2.5",
+      "found": "2.50",
       "cause": "incorrect_option"
      }
     },
@@ -11298,6 +11383,7 @@
       "runs": [1, 2, 3, 4],
       "response": "reposts",
       "disagreement": "the answer key marks this option incorrect; the fit gives 89",
+      "found": "89",
       "cause": "incorrect_option"
      }
     },
@@ -11347,6 +11433,7 @@
       "runs": [1, 2, 3, 4],
       "response": "reposts",
       "disagreement": "the answer key marks this option incorrect; the fit gives 1.5",
+      "found": "2",
       "cause": "incorrect_option"
      }
     },
@@ -11646,6 +11733,7 @@
       "term": "Intercept",
       "model": "H*S",
       "disagreement": "the answer key marks this option incorrect; the fit gives 142.5",
+      "found": "142",
       "cause": "incorrect_option"
      }
     },
@@ -11878,6 +11966,7 @@
       "model": "L*N",
       "runs": [1, 2, 3, 4],
       "disagreement": "the answer key marks this option incorrect; the fit gives 61.25",
+      "found": "61",
       "cause": "incorrect_option"
      }
     },
@@ -11902,6 +11991,7 @@
       "model": "L*N",
       "runs": [1, 2, 3, 4],
       "disagreement": "the answer key marks this option incorrect; the fit gives -6.25",
+      "found": "-6.2",
       "cause": "incorrect_option"
      }
     },
@@ -11926,6 +12016,7 @@
       "model": "L*N",
       "runs": [1, 2, 3, 4],
       "disagreement": "the answer key marks this option incorrect; the fit gives -16.25",
+      "found": "-16",
       "cause": "incorrect_option"
      }
     },
@@ -11950,6 +12041,7 @@
       "model": "L*N",
       "runs": [1, 2, 3, 4],
       "disagreement": "the answer key marks this option incorrect; the fit gives 1.25",
+      "found": "1",
       "cause": "incorrect_option"
      }
     },
@@ -12248,6 +12340,7 @@
       "term": "Intercept",
       "model": "A + I(A**2)",
       "disagreement": "the answer key marks this option incorrect; the fit gives 6.375",
+      "found": "6.4",
       "cause": "incorrect_option"
      }
     },
@@ -12271,6 +12364,7 @@
       "term": "A",
       "model": "A + I(A**2)",
       "disagreement": "the answer key marks this option incorrect; the fit gives -2.25",
+      "found": "-2",
       "cause": "incorrect_option"
      }
     },
@@ -12294,6 +12388,7 @@
       "term": "A²",
       "model": "A + I(A**2)",
       "disagreement": "the answer key marks this option incorrect; the fit gives -0.625",
+      "found": "-0.62",
       "cause": "incorrect_option"
      }
     },
@@ -12348,6 +12443,7 @@
       },
       "printed": "0.5",
       "disagreement": "the answer key marks this option incorrect: the quadratic model predicts -0.625 at 600 W",
+      "found": "-0.6",
       "cause": "incorrect_option"
      }
     }
@@ -12512,6 +12608,7 @@
       "goal": "minimize",
       "expression": true,
       "disagreement": "the step is 14/9 = 1.56 in x_B per unit of x_A (run 6, at 556 mL, is at x_B = +1.56, on the path); the option's +2 is that step rounded to a whole unit, which the quiz keys incorrect",
+      "found": "1.55556",
       "cause": "incorrect_option"
      }
     },
@@ -13024,6 +13121,7 @@
       "property": "n_runs",
       "printed": "6",
       "disagreement": "the answer key marks this option incorrect: the full factorial in three two-level factors has 2^3 = 8 runs; 2 + 2 + 2 adds the levels",
+      "found": "8",
       "cause": "incorrect_option"
      }
     },
@@ -14005,6 +14103,7 @@
       "factors": ["T", "S", "C"],
       "generators": ["C=TS"],
       "disagreement": "the answer key marks this option incorrect: C is aliased with TS, and TSC with the intercept",
+      "found": "ST",
       "cause": "incorrect_option"
      }
     },
@@ -14174,6 +14273,7 @@
       "factors": ["A", "R", "T", "E"],
       "generators": ["E=ART"],
       "disagreement": "the answer key marks this option incorrect: the intercept is aliased with AERT",
+      "found": "AERT",
       "cause": "incorrect_option"
      }
     },
@@ -14326,6 +14426,7 @@
       },
       "property": "n_runs",
       "disagreement": "the answer key marks this option incorrect: the full factorial has 2^7 = 128 runs",
+      "found": "128",
       "cause": "incorrect_option"
      }
     },
@@ -14418,6 +14519,7 @@
       "resolution": 7,
       "printed": "G = ABC",
       "disagreement": "the answer key marks this option incorrect: G = ABC makes a half fraction of resolution IV, where G = ABCDEF makes one of resolution VII",
+      "found": "ABCDEFG",
       "cause": "incorrect_option"
      }
     }
@@ -14620,6 +14722,7 @@
       "generators": ["R=PQ"],
       "printed": "P = -QR",
       "disagreement": "the answer key marks this option incorrect: P = -QR makes the other half fraction, I = -PQR",
+      "found": "PQR",
       "cause": "incorrect_option"
      }
     }
@@ -14732,6 +14835,7 @@
       "generators": ["T=AR"],
       "printed": "ART",
       "disagreement": "the answer key marks this option incorrect: T is aliased with AR",
+      "found": "AR",
       "cause": "incorrect_option"
      }
     }
@@ -15066,6 +15170,7 @@
       "kind": "standard_order",
       "factors": ["M", "L", "W"],
       "disagreement": "a typo in the explanation: the last run (carbon fibre, short, no) is row 1 of the standard order, so the list is 8, 3, 5, 2, 6, 7, 4, 1; row 3 is already the second run",
+      "found": "8, 3, 5, 2, 6, 7, 4, 1",
       "cause": "source_error"
      }
     }
@@ -15130,6 +15235,7 @@
       "resolution": 3,
       "printed": "I = ABD = ACE = BCDE",
       "disagreement": "the answer key marks this option incorrect: that is the relation of the five-factor quarter fraction D = AB, E = AC, with no F",
+      "found": "ABD, ABEF, ACDF, ACE, BCDE, BCF, DEF",
       "cause": "incorrect_option"
      }
     },
@@ -15214,6 +15320,7 @@
       "property": "n_runs",
       "printed": "32",
       "disagreement": "the answer key marks this option incorrect: the full factorial has 2^6 = 64 runs",
+      "found": "64",
       "cause": "incorrect_option"
      }
     },
@@ -15272,6 +15379,7 @@
       "property": "resolution",
       "printed": "III",
       "disagreement": "the answer key marks this option incorrect: the fraction of six factors in 16 runs has resolution IV",
+      "found": "4",
       "cause": "incorrect_option"
      }
     },
