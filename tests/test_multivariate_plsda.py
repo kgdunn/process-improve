@@ -11,6 +11,7 @@ import inspect
 import itertools
 import pathlib
 import warnings
+from collections.abc import Callable
 from fractions import Fraction
 
 import numpy as np
@@ -313,6 +314,34 @@ def test_plsda_weights_the_decision_layer_by_hand() -> None:
             assert model.class_statistics_.loc[klass, f"sd_{side}"] == pytest.approx(np.sqrt(unbiased), rel=1e-12)
     scaled = PLSDA(n_components=2, decision_rule="bayes").fit(X, labels, sample_weight=7.0 * weights)
     pd.testing.assert_frame_equal(scaled.class_statistics_, model.class_statistics_, rtol=1e-6)
+
+
+@pytest.mark.parametrize(
+    "give",
+    [
+        np.ndarray.tolist,
+        pd.Series,
+        lambda counts: counts.reshape(-1, 1),
+        lambda counts: counts.astype(np.int8),
+        lambda counts: (counts / 7).astype(np.float32),
+    ],
+    ids=["list", "series", "column", "int8", "float32"],
+)
+def test_plsda_reads_the_weights_as_floats_however_they_are_held(give: Callable[[np.ndarray], object]) -> None:
+    """The same weights give the same model, bit for bit, as a list, a Series, a column or a narrow type.
+
+    The square of a count of 12 does not fit in ``int8``, so the classes' spreads would come out wrong, and the
+    priors of ``float32`` weights would hold seven digits.
+    """
+    X, labels = _three_classes()
+    weights = give(np.arange(len(labels)) % 25 + 1)
+    model = PLSDA(n_components=2, decision_rule="bayes").fit(X, labels, sample_weight=weights)
+    as_floats = np.asarray(weights, dtype=np.float64).ravel()
+    reference = PLSDA(n_components=2, decision_rule="bayes").fit(X, labels, sample_weight=as_floats)
+    assert model.priors_.dtype == np.float64
+    for name in (*_DECISION_LAYER, "predictions_"):
+        np.testing.assert_array_equal(getattr(model, name), getattr(reference, name), err_msg=name)
+    np.testing.assert_array_equal(model.predict_proba(X), reference.predict_proba(X))
 
 
 def test_plsda_of_two_weighted_classes_reads_one_weighted_gaussian_each() -> None:

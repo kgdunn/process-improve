@@ -589,6 +589,23 @@ class TestPRMRejectsWhatItCannotHandle:
             with pytest.raises(NotEnoughVarianceError, match=r"^There is no variance in X: every column is constant"):
                 PRM(n_components=2, scale=scale).fit(X * 0.0 + 2.0, y)
 
+    def test_an_x_too_small_to_square_is_refused_in_the_familys_words(self) -> None:
+        """An X in units of 1e-307 is refused as PLS refuses it, with no warning first.
+
+        The L1 median weighs each row by the inverse of its distance, and the 200 inverses add up to more than the
+        largest float in such units: the center is found in units of X's spread. Every cell is 1, 2 or 3 units
+        from 0, so none is below the smallest normal number (2.2e-308), which a machine may round to 0.
+        """
+        rng = np.random.default_rng(0)
+        cells = rng.integers(1, 4, size=(200, 3)) * rng.choice([-1.0, 1.0], size=(200, 3))
+        y = pd.DataFrame({"y": cells[:, 0] + rng.normal(scale=0.1, size=200)})
+        X = pd.DataFrame(cells * 1e-307)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            for model in (PLS(n_components=2, scale=False, warn_on_uncentered=False), PRM(n_components=2, scale=False)):
+                with pytest.raises(NotEnoughVarianceError, match=r"^There is no variance left in the data array for X"):
+                    model.fit(X, y)
+
 
 class TestRobustScalingByHand:
     """The center and spread PRM fixes once, worked by hand."""
