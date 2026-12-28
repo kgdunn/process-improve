@@ -182,6 +182,18 @@ def test_the_result_says_which_t2_limit_it_holds() -> None:
     assert "for the rows the model was fitted to" in _description("fit_pca")
 
 
+def test_fit_pca_says_that_an_outlier_can_lie_inside_both_limits() -> None:
+    """The ESD test flags rows too, so the limits alone do not say why a row is listed."""
+    inside = []
+    for seed in range(20):
+        rows = np.random.default_rng(seed).standard_normal((25, 5)).tolist()
+        for entry in execute_tool_call("fit_pca", {"data": rows, "n_components": 2})["outlier_details"]:
+            within = entry["spe"] <= entry["spe_limit"] and entry["hotellings_t2"] <= entry["hotellings_t2_limit"]
+            inside.append(within)
+    assert any(inside)
+    assert "generalized ESD test finds, which can lie inside both limits" in _description("fit_pca")
+
+
 # ---------------------------------------------------------------------------
 # mva_predict: the limits at the level mva_fit was given (INF-18)
 # ---------------------------------------------------------------------------

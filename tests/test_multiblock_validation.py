@@ -490,6 +490,7 @@ def test_a_block_score_that_adds_no_direction_adds_nothing_to_the_joint_t2() -> 
         np.testing.assert_allclose(joint, expected[:, [0, 1, 1, 1]], rtol=1e-9)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("cls", [MBPCA, MBPLS])
 def test_the_joint_t2_of_a_block_holds_the_level_of_the_limit(cls: type[MultiblockModel]) -> None:
     """1% of rows in control lie beyond the 99% limit of a T2; 1.5% do with ``block_hotellings_t2_``.

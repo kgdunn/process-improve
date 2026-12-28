@@ -769,8 +769,12 @@ def spe_plot(
     # The limit must be computed from the SPE values at the SAME component
     # count as is being plotted. model.spe_limit() is hard-wired to the last
     # component, so for n_components < fitted it previously drew a limit that
-    # is far too low and flagged nearly everything as an outlier.
-    _draw_limit(fig, setdict, lambda: spe_calculation(model.spe_[column], conf_level=setdict["conf_level"]))
+    # is far too low and flagged nearly everything as an outlier. A weighted fit's rows count in
+    # their weights, as in model.spe_limit(): unweighted, the rows a robust fit had set aside drew the line.
+    weights = getattr(model, "_row_weights", None)
+    _draw_limit(
+        fig, setdict, lambda: spe_calculation(model.spe_[column], conf_level=setdict["conf_level"], weights=weights)
+    )
     fig.add_hline(y=0, line_color=REFERENCE_LINE_COLOR)
     fig.update_layout(
         template=setdict["template"],

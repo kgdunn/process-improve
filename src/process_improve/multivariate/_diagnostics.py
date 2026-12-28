@@ -776,7 +776,10 @@ def block_joint_t2(model: BaseEstimator, block: str) -> pd.DataFrame:
         T^2_i = t_i^\top S^{-1} t_i, \qquad S = \frac{1}{N - 1} \sum_i t_i t_i^\top,
 
     with :math:`t_i` the first :math:`a` block scores of row :math:`i`. For a row that the model was
-    fitted to, compare it with ``model.hotellings_t2_limit(conf_level, judged_rows="fitted")``. In
+    fitted to, compare it with ``model.hotellings_t2_limit(conf_level, judged_rows="fitted")``
+    when every row is observed in the block; otherwise with
+    ``hotellings_t2_limit(conf_level, n_components, n_rows, judged_rows="fitted")``, where ``n_rows`` is
+    the ``N`` of the formula, the rows with a score in the block. In
     simulations of rows in control (3 components, blocks of 3 to 15 variables), 5% of the rows lie
     beyond that limit at 95% and 1% at 99%, where 5% to 6% and 1.1% to 1.7% do with
     ``block_hotellings_t2_``.

@@ -151,9 +151,10 @@ def _rows_not_judged(new_data: np.ndarray, t2: np.ndarray, spe: np.ndarray) -> l
 
 
 def _judge_training_rows(model: PCA, conf_level: float) -> dict[str, Any]:
-    """Return the outliers among the rows a PCA was fitted to, with the limits they are judged by (#1971).
+    """Return the outliers among the rows a PCA was fitted to, with the limits for those rows (#1971).
 
-    The limits are the ones for those rows, not for new rows (#978), and the result says so.
+    They are not the limits for new rows (#978), and the result says so. A row that the generalized ESD
+    test finds is an outlier too, and can lie inside both limits.
     """
     note = (
         f"{100 * conf_level:.10g}% limit for the rows the model was fitted to, from the beta distribution; "
@@ -209,9 +210,9 @@ class FitPcaInput(BaseModel):
         "The data is automatically mean-centered and scaled to unit variance (MCUV) before fitting. "
         "Returns explained variance, R-squared statistics, detected outliers, and serialized "
         "model parameters that can be passed to pca_predict for scoring new observations. "
-        "The outliers are among the rows given, judged at the 95% limits (t2_limit, spe_limit) for the rows the "
-        "model was fitted to, as in detect_multivariate_outliers; pca_predict judges new rows by another T-squared "
-        "limit. "
+        "The outliers are among the rows given: those beyond the 95% limits (t2_limit, spe_limit) for the rows the "
+        "model was fitted to, and those the generalized ESD test finds, which can lie inside both limits, as in "
+        "detect_multivariate_outliers. pca_predict judges new rows by another T-squared limit. "
         "Use this when you want to reduce dimensionality, identify patterns, or detect outliers "
         "in a multivariate dataset."
     ),

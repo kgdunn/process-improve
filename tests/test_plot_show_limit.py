@@ -142,6 +142,37 @@ def test_the_title_and_the_line_name_the_level_drawn(level: float, as_text: str)
         assert fig.layout.shapes[0].y0 == pytest.approx(line, rel=1e-9)
 
 
+def _with_wild_rows() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return the 30 rows with the last four moved out of the plane the others lie in."""
+    wild = X.copy()
+    wild.iloc[-4:] += 5.0 * np.array([1.0, -1.0, 1.0, -1.0, 1.0])
+    return wild, Y
+
+
+@pytest.mark.parametrize("level", [0.95, 0.99])
+@pytest.mark.parametrize("robust", [False, True])
+def test_the_spe_line_of_a_weighted_fit_is_the_limit_of_its_weighted_rows(robust: bool, level: float) -> None:
+    """Rows a fit gave no weight, or a robust fit set aside, drew the line: 5.13 where the limit is 0.39 (#1971).
+
+    The line is the chi-square matched to the weighted mean and variance of the squared SPE, written out here.
+    """
+    wild, y = _with_wild_rows()
+    weights = np.r_[np.ones(26), np.zeros(4)]
+    model = PRM(n_components=2).fit(wild, y) if robust else PLS(n_components=2).fit(wild, y, sample_weight=weights)
+    used = model._row_weights  # the weights the fit ended with
+    squared = model.spe_.iloc[:, -1].to_numpy() ** 2
+    mean = used @ squared / used.sum()
+    variance = used @ (squared - mean) ** 2 / (used.sum() - used @ used / used.sum())
+    by_hand = np.sqrt(chi2.ppf(level, 2 * mean**2 / variance) * variance / (2 * mean))
+
+    drawn = model.spe_plot(settings={"conf_level": level}).layout.shapes[0].y0
+    assert drawn == pytest.approx(by_hand, rel=1e-9)
+    assert drawn == pytest.approx(model.spe_limit(level), rel=1e-12)
+    plain_mean, plain_variance = squared.mean(), squared.var(ddof=1)
+    unweighted = np.sqrt(chi2.ppf(level, 2 * plain_mean**2 / plain_variance) * plain_variance / (2 * plain_mean))
+    assert unweighted > 1.1 * drawn  # the two are told apart
+
+
 def test_the_title_names_the_rows_the_t2_limit_judges_and_a_title_given_is_kept() -> None:
     """``judged_rows`` picks the limit, so the title says which; none is named when no limit is drawn (#1971)."""
     model = FITTED["PCA"]()

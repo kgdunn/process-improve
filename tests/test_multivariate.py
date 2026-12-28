@@ -3782,7 +3782,7 @@ def fixture_pls_ldpe_example() -> dict[str, pd.DataFrame | np.ndarray | float | 
 def _check_t2_limits_of_the_ldpe_reference(
     model: PLS, data: dict[str, pd.DataFrame | np.ndarray | float | int]
 ) -> None:
-    """Compare the T2 limits with the reference's, to its four decimals.
+    """Compare the T2 limits with the reference's, to 1e-4: it prints four decimals.
 
     The reference takes ``A (N - 1) / (N - A) * F(A, N - A)``. The package's limit for a new row,
     ``A (N^2 - 1) / (N (N - A)) * F(A, N - A)``, is that times ``(N + 1) / N``: 1.85% more with these 54 rows.
