@@ -92,7 +92,6 @@ def _counted_phrases() -> list[tuple[str, str]]:
     pb11, dsd6 = _runs("plackett_burman", 11, **bare), _runs("dsd", 6)
     minimal = _runs("dsd", 4, budget=9)
     default = _runs("dsd", 4)
-    half5 = _runs("fractional_factorial", 5, resolution=5, **bare)
     six_to_eight = {_runs("fractional_factorial", k, resolution=4, **bare) for k in (6, 7, 8)}
     (fraction,) = six_to_eight
     supersaturated = _runs("supersaturated", 10)
@@ -114,13 +113,17 @@ def _counted_phrases() -> list[tuple[str, str]]:
             f"the budget holds {fraction} runs, a resolution IV fraction of six to",
         ),
         ("screening_few_factors", f"A 2^3 takes {_runs('full_factorial', 3, **bare)} runs"),
-        ("screening_moderate_factors", f"A half fraction of {half5} runs"),
-        ("screening_moderate_factors", f"takes {half5} runs and has resolution V"),
-        ("screening_moderate_factors", f"effects saturate the {half5} runs"),
-        ("screening_moderate_factors", f"A DSD in {_runs('dsd', 5)} runs"),
+        (
+            "screening_moderate_factors",
+            (
+                f"{_runs('fractional_factorial', 4, resolution=4, **bare)} runs for four factors and "
+                f"{_runs('fractional_factorial', 6, resolution=4, **bare)} runs for five or six"
+            ),
+        ),
         ("rsm_few_factors_fresh", f"BBD needs {_runs('box_behnken', 3)} runs against {_ccd(3)} for a CCD at k=3"),
         ("rsm_few_factors_fresh", f"{_ccd(6)} runs at k=6, against {_runs('box_behnken', 6)} for the BBD"),
-        ("two_factor_study", f"A 2^2 takes {_runs('full_factorial', 2, **bare)} runs"),
+        ("two_factor_optimization", f"A 2^2 takes {_runs('full_factorial', 2, **bare)} runs"),
+        ("two_factor_study", f"Only {_runs('full_factorial', 2, **bare)} runs for a 2^2"),
     ]
 
 

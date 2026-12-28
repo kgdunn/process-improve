@@ -406,10 +406,24 @@ def _rule_result(rule: DecisionRuleNode, detail_level: str, n_factors: int = 0, 
     }
 
 
-def _planned_result(plan: dict[str, Any], goal: str, n_factors: int, budget: int | None) -> dict[str, Any]:
-    """Return the design a plan has for the goal as a result, or no design when it needs more runs than ``budget``."""
+def _stage_for(plan: dict[str, Any], goal: str) -> dict[str, Any]:
+    """Return the stage of a plan that answers the goal."""
     stages = [s for s in plan["stages"] if s["stage_name"] != "Confirmation"]
-    stage = stages[-1] if goal == "optimization" else stages[0]
+    return stages[-1] if goal == "optimization" else stages[0]
+
+
+def _budget_that_holds(context: dict[str, Any], n_factors: int, runs: int) -> int:
+    """Return a budget, from ``runs`` on, that holds the design planned for that budget."""
+    while (needed := _stage_for(_strategy_for(context, n_factors, runs), context["goal"])["estimated_runs"]) > runs:
+        runs = needed  # a larger budget can bring a larger design: 13 runs, and then 21, for nine factors
+    return runs
+
+
+def _planned_result(
+    plan: dict[str, Any], context: dict[str, Any], n_factors: int, budget: int | None
+) -> dict[str, Any]:
+    """Return the design a plan has for the goal as a result, or no design when it needs more runs than ``budget``."""
+    stage = _stage_for(plan, context["goal"])
     runs, total = stage["estimated_runs"], plan["total_estimated_runs"]
     whole = ", ".join(
         f"{s['stage_name'].lower()} {s['design_type']} ({s['estimated_runs']} runs)" for s in plan["stages"]
@@ -418,8 +432,8 @@ def _planned_result(plan: dict[str, Any], goal: str, n_factors: int, budget: int
     if budget is not None and runs > budget:
         recommendation["primary"] = None
         recommendation["rationale"] = (
-            f"No design of the plan for this study fits {budget} runs: the smallest one planned needs {runs}. Raise "
-            "the budget or study fewer factors."
+            f"The plan for this study has no design that fits {budget} runs: a budget of "
+            f"{_budget_that_holds(context, n_factors, runs)} runs holds one. Raise the budget or study fewer factors."
         )
     else:
         kept = len(stage["factors"])
@@ -441,10 +455,11 @@ def _planned_result(plan: dict[str, Any], goal: str, n_factors: int, budget: int
 
 
 def _select_for_context(graph: KnowledgeGraph, context: dict[str, Any], detail_level: str) -> list[dict[str, Any]]:
-    """Return the design ``recommend_strategy`` plans for a context, after the rules that name the same design.
+    """Return the rules a context meets whose design fits the budget, and the design ``recommend_strategy`` plans.
 
     Without a number of factors and a goal there is nothing to plan, and every rule the context meets is returned.
-    A rule that asks for :data:`_CURVATURE` replaces the plan, which cannot, when its design fits the budget.
+    The plan is left out where a rule that fits names another design: that rule answers. It answers alone when no
+    rule fits, and for a hard-to-change factor, which no rule but its own allows for.
     """
     context = {key: value for key, value in context.items() if value is not None}
     n_factors = _whole(context, "n_factors")
@@ -453,28 +468,27 @@ def _select_for_context(graph: KnowledgeGraph, context: dict[str, Any], detail_l
     rules = [rule for rule in graph.decision_rules if _match_all_conditions(rule.conditions, context)]
     if n_factors is None or goal not in ("screening", "optimization"):
         return [_rule_result(rule, detail_level) for rule in rules]
-    if n_factors > _MOST_FACTORS:
-        raise ValueError(f"A design is chosen here for up to {_MOST_FACTORS} factors; got {n_factors}.")
-
     limit = float("inf") if budget is None else budget
-    curvature = [
-        rule
-        for rule in rules
-        if any(c["key"] == _CURVATURE for c in rule.conditions)
-        and not context.get("has_hard_to_change")
-        and _runs_needed(rule.recommend["primary"], n_factors) <= limit
-    ]
-    if curvature:
-        return [_rule_result(rule, detail_level, n_factors, budget) for rule in curvature]
+    if n_factors > _MOST_FACTORS:  # no plan: planning builds the designs
+        rules = [rule for rule in rules if _runs_needed(rule.recommend["primary"], n_factors) <= limit]
+        return [_rule_result(rule, detail_level, n_factors, budget) for rule in rules]
 
-    planned = _planned_result(_strategy_for(context, n_factors, budget), goal, n_factors, budget)
+    split_plot = bool(context.get("has_hard_to_change"))
+    fitting = [rule for rule in rules if not split_plot and _runs_needed(rule.recommend["primary"], n_factors) <= limit]
+    # The planner has no input for a wish to see curvature, so a rule that asks for it goes before the others.
+    fitting = [rule for rule in fitting if any(c["key"] == _CURVATURE for c in rule.conditions)] or fitting
+    planned = _planned_result(_strategy_for(context, n_factors, budget), context, n_factors, budget)
     primary = planned["recommendation"]["primary"]
+    if fitting:
+        same = all(rule.recommend["primary"] == primary for rule in fitting)
+        return [
+            *(_rule_result(rule, detail_level, n_factors, budget) for rule in fitting),
+            *([planned] if same else []),
+        ]
     if primary is None:
-        named = [option for rule in rules for option in (rule.recommend, *rule.recommend.get("alternatives", []))]
+        named = [option for rule in rules for option in rule.recommend.get("alternatives", [])]
         planned["recommendation"]["alternatives"] = [
-            {"design": design, "rationale": option["rationale"]}
-            for option in named
-            if _runs_needed(design := option.get("design") or option["primary"], n_factors) <= limit
+            option for option in named if _runs_needed(option["design"], n_factors) <= limit
         ]
     agreeing = [rule for rule in rules if rule.recommend["primary"] == primary]
     return [*(_rule_result(rule, detail_level, n_factors, budget) for rule in agreeing), planned]
@@ -488,8 +502,8 @@ def query_design_selection(
 ) -> list[dict[str, Any]]:
     """Return the design for a context, as ``recommend_strategy`` plans it, or else the design types a query finds.
 
-    With ``n_factors`` and a ``goal`` in *context*, the last result is the design of that stage of the plan, and
-    never one that needs more runs than the ``budget``: its ``recommendation["primary"]`` is None when none fits.
+    With ``n_factors`` and a ``goal`` in *context*, no result has a design that needs more runs than the ``budget``:
+    the rules that fit answer, and the plan where there is none. ``recommendation["primary"]`` is None when none fits.
     """
     results = _select_for_context(graph, context, detail_level) if context else []
 

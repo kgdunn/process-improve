@@ -153,8 +153,8 @@ class TestDesignSelection:
         )
         assert result["n_results"] >= 1
         rule = result["results"][0]
-        # A CCD, as recommend_strategy plans; the 2^2 factorial it holds is the alternative.
-        assert rule["id"] == "two_factor_study"
+        # A CCD, as recommend_strategy plans: the four runs of a 2^2 do not fit a quadratic model.
+        assert rule["id"] == "two_factor_optimization"
         assert rule["recommendation"]["primary"] == "ccd"
         assert [option["design"] for option in rule["recommendation"]["alternatives"]] == ["full_factorial"]
 

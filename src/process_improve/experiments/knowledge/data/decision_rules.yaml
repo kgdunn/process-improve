@@ -1,7 +1,7 @@
 # Decision Rules for DOE Design Selection
 # Each rule maps a set of experimental conditions to a recommended design. With a number of factors and a
-# goal, query_design_selection takes the design from recommend_strategy, and serves a rule beside it only
-# when the rule names the same design.
+# goal, query_design_selection serves a rule only when its design fits the budget, and takes the design from
+# recommend_strategy when no rule does.
 
 - id: screening_many_factors_tight_budget
   topic: design_selection
@@ -34,57 +34,55 @@
 
 - id: screening_few_factors
   topic: design_selection
-  description: "Screening three or four factors"
+  description: "Screening three factors"
   conditions:
-    - {key: n_factors, op: ">=", value: 3}
-    - {key: n_factors, op: "<=", value: 4}
+    - {key: n_factors, op: "==", value: 3}
     - {key: goal, op: "==", value: screening}
   recommend:
     primary: full_factorial
     rationale: "All combinations are few enough to run, and no effect is aliased with another"
-    alternatives:
-      - design: fractional_factorial
-        rationale: "For four factors, a half fraction of resolution IV keeps main effects clear of two-factor interactions"
+    alternatives: []
   explanation:
     novice: >
-      With three or four factors, run every combination of their low and high
+      With three factors, run every combination of their low and high
       settings, and add a few center points to check for curvature.
     intermediate: >
-      A 2^3 takes 8 runs and a 2^4 takes 16, before center points. Every main
-      effect and interaction is estimated. For four factors a half fraction
-      halves the runs, with two-factor interactions aliased in pairs.
+      A 2^3 takes 8 runs, before center points. Every main effect and
+      interaction is estimated.
     expert: >
-      The full factorial has infinite resolution, so its interactions of three
-      and four factors are free to judge the noise by, in a half-normal plot
-      or with Lenth's method. The 2^(4-1) fraction with D=ABC has resolution IV.
+      The full factorial has infinite resolution. Its half fraction, with
+      C=AB, has resolution III.
 
 - id: screening_moderate_factors
   topic: design_selection
-  description: "Screening five factors"
+  description: "Screening 4–6 factors with moderate budget"
   conditions:
-    - {key: n_factors, op: "==", value: 5}
+    - {key: n_factors, op: ">=", value: 4}
+    - {key: n_factors, op: "<=", value: 6}
     - {key: goal, op: "==", value: screening}
   recommend:
     primary: fractional_factorial
-    rationale: "A half fraction of 16 runs keeps main effects and two-factor interactions clear of each other"
+    rationale: "A fraction of resolution IV or higher keeps main effects clear of two-factor interactions"
     alternatives:
       - design: dsd
-        rationale: "A DSD also detects curvature, in 2k+3 runs for an odd number of factors"
-      - design: plackett_burman
-        rationale: "Fewest runs, with two-factor interactions aliased with main effects"
+        rationale: "A DSD also detects curvature, in 2k+1 runs for an even number of factors and 2k+3 for an odd one"
+      - design: full_factorial
+        rationale: "Every interaction is estimated too, which is feasible for four factors if the budget allows"
   explanation:
     novice: >
-      For five factors, run half of the combinations. Main effects and
-      two-factor interactions are still not mixed up with each other.
+      For 4–6 factors, a fractional factorial is the standard choice. Pick a
+      resolution IV fraction so main effects are not mixed up with interactions.
     intermediate: >
-      The 2^(5-1) half fraction with E=ABCD takes 16 runs and has resolution V:
-      a main effect is aliased with a four-factor interaction only, and a
-      two-factor interaction with a three-factor one. A DSD in 13 runs adds
+      A half fraction of four or five factors, or a quarter fraction of six,
+      keeps main effects clear of two-factor interactions: 8 runs for four
+      factors and 16 runs for five or six, before center points. A DSD adds
       curvature detection if that is a concern.
     expert: >
-      The 2^(5-1) with I=ABCDE is the minimum-aberration half fraction. Its 15
-      effects saturate the 16 runs, so center points or Lenth's method give the
-      estimate of noise.
+      Resolution IV fractions (e.g. 2^(4-1)_IV, 2^(6-2)_IV) keep main effects
+      free of 2FI aliases. The 2^(5-1) with E=ABCD has resolution V, so its
+      two-factor interactions are also clear of each other. For k=6, the
+      2^(6-2) with generators E=ABC, F=BCD gives resolution IV with minimum
+      aberration.
 
 - id: rsm_few_factors_sequential
   topic: design_selection
@@ -148,10 +146,35 @@
 
 - id: two_factor_study
   topic: design_selection
-  description: "Only 2 factors to study"
+  description: "Only 2 factors to screen"
   conditions:
     - {key: n_factors, op: "==", value: 2}
-    - {key: goal, op: "in", value: [screening, optimization]}
+    - {key: goal, op: "==", value: screening}
+  recommend:
+    primary: full_factorial
+    rationale: "Only 4 runs for a 2^2; add center points for curvature check"
+    alternatives:
+      - design: ccd
+        rationale: "If quadratic model is needed, augment the 2^2 to a CCD"
+  explanation:
+    novice: >
+      With just 2 factors, run all 4 combinations. Add a few center point
+      replicates to check for curvature and estimate variability.
+    intermediate: >
+      A 2^2 + center points is the standard starting point for 2 factors.
+      If curvature is detected, augment to a face-centered CCD by adding
+      axial points at the face centers (alpha=1).
+    expert: >
+      For k=2, a CCD with alpha=sqrt(2) has 13 points (4 factorial + 4 axial
+      + 5 center). A BBD does not exist for k=2. If the experimental region
+      is irregular, consider a D-optimal design.
+
+- id: two_factor_optimization
+  topic: design_selection
+  description: "Only 2 factors to optimize"
+  conditions:
+    - {key: n_factors, op: "==", value: 2}
+    - {key: goal, op: "==", value: optimization}
   recommend:
     primary: ccd
     rationale: "Two factors need no screening: a CCD fits the full quadratic model at once"

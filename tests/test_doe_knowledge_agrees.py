@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import re
 from typing import Any
 
 import pytest
@@ -40,6 +41,9 @@ def _disagreement(k: int, budget: int | None, goal: str) -> str:
     fits = budget is None or stage["estimated_runs"] <= budget
     expected = stage["design_type"] if fits else None
     primaries = {r["recommendation"]["primary"] for r in results}
+    if results[-1]["id"] != "recommend_strategy":  # a rule that fits the budget answers in place of the plan
+        runs = {design: _smallest(design, k) for design in primaries}
+        return "" if primaries != {expected} and max(runs.values()) <= (budget or 1000) else f"{runs}, {expected}"
     if primaries != {expected}:
         return f"{primaries} against {expected}"
     planned = results[-1]["recommendation"]
@@ -126,12 +130,41 @@ def test_a_hard_to_change_factor_reaches_the_plan() -> None:
     assert planned["recommendation"]["design_params"]["hard_to_change"] == ["X1"]
 
 
+@pytest.mark.parametrize(
+    ("k", "budget", "design"),
+    [
+        (2, None, "full_factorial"),
+        (2, 8, "full_factorial"),
+        (4, None, "fractional_factorial"),
+        (4, 8, "fractional_factorial"),
+        (5, 16, "fractional_factorial"),
+        (6, None, "fractional_factorial"),
+    ],
+)
+def test_a_rule_whose_design_fits_the_budget_answers_a_screening(k: int, budget: int | None, design: str) -> None:
+    """The plan has a CCD for two factors, and a DSD or a full factorial for the others."""
+    assert _ask(n_factors=k, goal="screening", budget=budget)[0]["recommendation"]["primary"] == design
+
+
+def test_two_factors_to_optimize_get_a_design_that_fits_the_quadratic_model() -> None:
+    assert [r["recommendation"]["primary"] for r in _ask(n_factors=2, goal="optimization")] == ["ccd", "ccd"]
+
+
+@pytest.mark.parametrize(("k", "budget"), [(9, 8), (9, 12), (12, 8), (3, 8), (7, 16)])
+def test_the_budget_named_when_nothing_fits_holds_a_design(k: int, budget: int) -> None:
+    """The plan for 8 runs has a 13-run stage for nine factors, and the plan for 13 runs a 21-run one."""
+    (none,) = _ask(n_factors=k, goal="optimization", budget=budget)
+    named = re.search(r"a budget of (\d+) runs holds one", none["recommendation"]["rationale"])
+    assert named is not None
+    assert _ask(n_factors=k, goal="optimization", budget=int(named[1]))[-1]["recommendation"]["primary"]
+
+
 def test_a_budget_that_holds_no_planned_design_says_so_and_names_what_does_fit() -> None:
-    (none,) = _ask(n_factors=2, goal="screening", budget=8)
+    (none,) = _ask(n_factors=5, goal="screening", budget=8)
     assert none["recommendation"]["primary"] is None
     assert "runs" not in none["recommendation"]
-    assert "needs 9" in none["recommendation"]["rationale"]
-    assert [option["design"] for option in none["recommendation"]["alternatives"]] == ["full_factorial"]
+    assert "a budget of 13 runs holds one" in none["recommendation"]["rationale"]
+    assert none["recommendation"]["alternatives"] == []
     (none,) = _ask(n_factors=8, goal="optimization", budget=8, sequential=True)
     assert (none["recommendation"]["primary"], none["recommendation"]["alternatives"]) == (None, [])
 
@@ -158,7 +191,9 @@ def test_a_count_as_json_gives_it_is_read() -> None:
     assert _ask(n_factors=7, budget=None, goal="screening") == _ask(n_factors=7, goal="screening")
 
 
-def test_more_factors_than_it_plans_for_are_refused() -> None:
+def test_more_factors_than_it_plans_for_get_no_plan() -> None:
     assert _ask(n_factors=47, goal="screening", budget=48)[-1]["recommendation"]["runs"] == 48
-    with pytest.raises(ValueError, match="up to 47 factors; got 48"):
-        _ask(n_factors=48, goal="screening")
+    assert _ask(n_factors=48, goal="screening", budget=20) == []  # the rule's Plackett-Burman design has 52 runs
+    context = {"n_factors": 60, "goal": "screening"}
+    found = doe_knowledge(query="supersaturated", topic="design_selection", context=context)
+    assert [r["id"] for r in found["results"]] == ["supersaturated"]

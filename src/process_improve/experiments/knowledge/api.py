@@ -51,9 +51,10 @@ def doe_knowledge(
         * ``curvature_important`` (bool)
         * ``has_hard_to_change`` (bool)
 
-        With ``n_factors`` (47 at most) and ``goal``, the design is the one
+        With ``n_factors`` and ``goal``, no design needs more runs than
+        ``budget``. A rule that fits it answers; without one the design is what
         :func:`~process_improve.experiments.strategy.recommend_strategy` plans
-        for that stage, and never needs more runs than ``budget``:
+        for that stage (47 factors at most), and
         ``result["recommendation"]["primary"]`` is None when none fits.
     detail_level : str, default ``"intermediate"``
         One of ``"novice"``, ``"intermediate"``, ``"expert"``.  Controls the

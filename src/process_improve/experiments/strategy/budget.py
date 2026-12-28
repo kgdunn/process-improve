@@ -239,7 +239,10 @@ def allocate_budget(  # noqa: PLR0913
     warning that says by how many runs it passes the budget. The smallest plan has, for the screening
     stage, the smallest design that estimates every main effect, a Plackett-Burman design (a
     supersaturated design keeps its own, smaller size); for the optimization stage, one run more than the
-    quadratic model has coefficients, as an optimal design can have; and three confirmation runs.
+    quadratic model has coefficients, as an optimal design can have; and three confirmation runs. A
+    screening at that size is saturated when the factors number one less than a multiple of 4 (7 factors:
+    8 runs for 8 coefficients): it leaves no degree of freedom for error, so no effect can be tested
+    without more runs.
 
     Parameters
     ----------

@@ -638,6 +638,11 @@ def _rsm_factor_names(spec: DOEProblemSpec, has_screening: bool) -> list[str]:
     return ordered[: min(spec.n_factors, 3)]
 
 
+#: Most factors one CCD is planned for. Its run count is read off the design built, and the half-fraction cube
+#: of 18 factors has 2^17 runs; each factor more doubles the time and the memory.
+_MOST_CCD_FACTORS = 18
+
+
 def _optimal_rsm_design(spec: DOEProblemSpec, factors: list[Factor]) -> tuple[str, dict[str, Any], str]:
     """D-optimal quadratic design: for constraints, categorical factors or a single factor."""
     params: dict[str, Any] = {"model_type": "quadratic", "budget": _optimal_runs(factors, "quadratic")}
@@ -697,6 +702,12 @@ def _rsm_design(
         return "box_behnken", params, _box_behnken_reason(n_rsm)
     else:
         reason = "Face-centered CCD keeps every run within the factor ranges."
+    if n_rsm > _MOST_CCD_FACTORS:
+        raise ValueError(
+            f"prior_knowledge skips the screening and leaves {n_rsm} factors for one response surface design; at most "
+            f'{_MOST_CCD_FACTORS} can be planned. Name the factors known to be significant ("A and B are '
+            'significant"), or leave prior_knowledge out to plan a screening first.'
+        )
     params["alpha"] = "face_centered"
     if n_rsm >= CCD_HALF_FRACTION_FROM:
         params["cube"] = "fractional"  # a resolution V half fraction, not the full 2^k cube
