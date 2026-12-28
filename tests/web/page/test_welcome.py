@@ -32,7 +32,7 @@ COUNT = '<span class="welcome__count">{}</span> {}</h4>'
 OVER = COUNT.format("<small>over</small> {}", "{}")
 
 
-def tests_said() -> str:
+def _tests_said() -> str:
     """Return the number of automated tests the welcome gives."""
     return re.search(r"About ([\d,]+) automated tests of the app pass before a new version is published\.", WELCOME)[1]
 
@@ -72,7 +72,7 @@ def test_the_day_of_the_last_check_is_the_day_of_the_record():
 
 
 def test_the_tests_it_counts_are_the_number_the_features_give():
-    assert f"Every change is checked by about {tests_said()} automated tests of the app" in TEXT
+    assert f"Every change is checked by about {_tests_said()} automated tests of the app" in TEXT
 
 
 @pytest.mark.slow
@@ -99,7 +99,10 @@ def test_the_tests_it_counts_are_those_of_the_app_to_the_nearest_thousand():
         for path in (ROOT / "tests" / "web" / "js").glob("*.test.mjs")
     )
     total = int(collected[1]) + in_javascript
-    assert tests_said() == f"{round(total, -3):,}", f"the app has {total:,} tests"
+    assert _tests_said() == f"{round(total, -3):,}", (
+        f"the app has {total:,} tests: write the nearest thousand in web/index.html, web/FEATURES.md and "
+        "web/technical-details-how-factorial-works.html"
+    )
 
 
 def test_the_features_name_the_browsers_the_automated_tests_run_in():

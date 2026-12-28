@@ -129,9 +129,10 @@ Against other software: how a design is built
 ---------------------------------------------
 
 A printed number says what a design should be. Another package says what a second,
-independent construction gives. Of the catalog's numbers, 3,377 depend on how a design is
-built: run counts, generators, defining relations, alias chains, resolutions, word length
-patterns, axial distances and block arrangements.
+independent construction gives. When the comparison was last run, from 22 to 25 November 2026,
+3,377 of the catalog's numbers depended on how a design is built: run counts, generators,
+defining relations, alias chains, resolutions, word length patterns, axial distances and block
+arrangements.
 
 ``scripts/design_crosscheck/compare.py`` checks each of them twice with the catalog's own
 checker: on the design process-improve builds, and on the design the other package builds.

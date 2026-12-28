@@ -114,7 +114,7 @@ def test_the_pareto_plot_ranks_coefficients_where_the_library_s_ranks_effects(no
     halves = {term: size / (1 if term.endswith("²") else 2) for term, size in effects.items()}
     assert {term: size for term, (size, _) in bars.items()} == pytest.approx(halves, rel=1e-9)
     assert list(bars) == sorted(halves, key=halves.get, reverse=True)
-    assert (list(bars)[0], list(effects)[0]) == ("T²", "T")  # noqa: RUF015 - no next() inside an assert
+    assert (list(bars)[0], list(effects)[0]) == ("T²", "T")  # noqa: RUF015 - a call to next is refused here
 
 
 def test_the_pareto_plot_of_a_fit_that_uses_every_run_is_the_library_s_at_half_its_scale(api, node):
