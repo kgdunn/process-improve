@@ -1061,6 +1061,7 @@
       "term": "Batch·Sample",
       "model": "Batch + Batch:Sample",
       "disagreement": "the book gets 25.32 by subtraction from a total of 838.37 (Table 4-11); its own Appendix 4C gives the total as 838.35, and the sum of squares between samples is then 25.30, as the library finds",
+      "found": "25.30",
       "cause": "source_error"
      }
     },
@@ -1137,6 +1138,7 @@
       "kind": "ss_total",
       "model": "Batch + Batch:Sample",
       "disagreement": "Table 4-11 prints 838.37; Appendix 4C (p. 133) works the same total out as 838.35, which the library agrees with",
+      "found": "838.35",
       "cause": "source_error"
      }
     },
@@ -1751,6 +1753,7 @@
       "term": "Chalk·Laboratory",
       "model": "Chalk + Laboratory + Chalk:Laboratory",
       "disagreement": "the book gets the interaction by subtraction from rounded sums of squares; the data give 0.0004788, which rounds to 0.000479",
+      "found": "0.000479",
       "cause": "source_rounding"
      }
     },
@@ -2232,6 +2235,7 @@
       "term": "Chalk·Laboratory",
       "model": "Chalk + Laboratory + Chalk:Laboratory",
       "disagreement": "the book divides mean squares rounded to one significant figure, 0.000048 / 0.000008 = 6.0; the unrounded ratio is 5.81",
+      "found": "5.8",
       "cause": "source_rounding"
      }
     },
@@ -2959,6 +2963,7 @@
       "kind": "ss_residual",
       "model": "Batch + Laboratory + Batch:Laboratory",
       "disagreement": "the book adds the within-batch sums of squares after rounding each to two decimals and rounds 29.875 and 17.875 down (Table 4E-2): 214.91 + 134.07 = 348.98; unrounded they are 214.917 + 134.083 = 349.00",
+      "found": "349.00",
       "cause": "source_rounding"
      }
     },
@@ -3096,6 +3101,7 @@
       "kind": "ss_total",
       "model": "Batch + Laboratory + Batch:Laboratory",
       "disagreement": "the sum of the rows as the book rounds them (see the residual); the data give 1197.94",
+      "found": "1197.94",
       "cause": "source_rounding"
      }
     }
@@ -4546,6 +4552,7 @@
        "term": "Blend",
        "key": "sum_sq",
        "disagreement": "the table completed with the two estimates, 17.34 and 17.28, gives 10.92 for blends; the book's 10.94 and 2.28 would need 17.40 and 17.30",
+       "found": "10.91",
        "cause": "unexplained"
       },
       {
@@ -4568,6 +4575,7 @@
         14
        ],
        "disagreement": "the book analyses the table completed with the two estimated values (5.31), which overstates the sum of squares for blends; the least-squares sum of squares adjusted for blocks is 10.29",
+       "found": "10.29",
        "cause": "method"
       }
      ]
@@ -4614,6 +4622,7 @@
        "term": "Block",
        "key": "sum_sq",
        "disagreement": "the table completed with the two estimates gives 2.33 for blocks, as for blends",
+       "found": "2.33",
        "cause": "unexplained"
       },
       {
@@ -4636,6 +4645,7 @@
         14
        ],
        "disagreement": "from the table completed with the two estimated values, as for blends; the least-squares sum of squares adjusted for blends is 1.66",
+       "found": "1.66",
        "cause": "method"
       }
      ]
@@ -5513,6 +5523,7 @@
       "term": "Diluent",
       "model": "Method + Ingredient + Diluent",
       "disagreement": "the book divides the sum of squares rounded to 5,487 by 6, 914.5, and rounds up; unrounded the mean square is 914.45",
+      "found": "914",
       "cause": "source_rounding"
      }
     },
@@ -6215,6 +6226,7 @@
       "term": "Lot",
       "model": "Row + Column + Lot + Number",
       "disagreement": "4,831.7 / 7 = 690.24; the book prints 690.3",
+      "found": "690.2",
       "cause": "unexplained"
      }
     },
@@ -7014,6 +7026,7 @@
       "term": "Square",
       "model": "Square + Time + Day + Twist + Draw",
       "disagreement": "every time and every day lies in one square, so adjusted for the times and days the squares have no degrees of freedom left: the library's Type II analysis cannot test them, and its note points to multistratum_anova with strata Square/Time + Square/Day, which gives 0.356075. The book's sequential split, squares first, is right",
+      "found": "0.0000",
       "cause": "library"
      }
     },
@@ -7031,6 +7044,7 @@
       "term": "Time",
       "model": "Square + Time + Day + Twist + Draw",
       "disagreement": "the data give 6.79396 for the times within squares (6.7939556 in exact arithmetic), which rounds to 6.7940; the book prints 6.7939",
+      "found": "6.7940",
       "cause": "source_rounding"
      }
     },
@@ -8279,6 +8293,7 @@
       "term": "Row",
       "model": "Row + Column",
       "disagreement": "the book subtracts rounded sums of squares, 104.60 - 29.09 = 75.51; unrounded it is 75.5015",
+      "found": "75.50",
       "cause": "source_rounding"
      }
     },
@@ -8313,6 +8328,7 @@
       "term": "Column",
       "model": "Row + Column",
       "disagreement": "the book subtracts rounded sums of squares, 76.09 - 29.09 = 47.00; unrounded it is 46.992",
+      "found": "46.99",
       "cause": "source_rounding"
      }
     },
@@ -10824,6 +10840,7 @@
       "kind": "ss_residual",
       "model": "(A + B + C + D)**2",
       "disagreement": "the book adds the five three- and four-factor sums of squares as rounded in Table 7-71; unrounded they come to 0.19226",
+      "found": "0.1923",
       "cause": "source_rounding"
      }
     },
@@ -11693,6 +11710,7 @@
       "term": "A",
       "model": "A + B + C + A:B + A:C + B:C",
       "disagreement": "the book subtracts a correction rounded to 6,069,348 from a crude sum of squares rounded to 6,547,811 (8.21); unrounded the sum of squares is 478,462.4",
+      "found": "478462",
       "cause": "source_rounding"
      }
     },
@@ -11886,6 +11904,7 @@
       "kind": "ss_residual",
       "model": "A + B + C + A:B + A:C + B:C",
       "disagreement": "the remainder by subtraction from the rounded sums of squares above; unrounded it is 7,686.9",
+      "found": "7687",
       "cause": "source_rounding"
      }
     },
@@ -14195,6 +14214,7 @@
       "term": "A",
       "model": "A + B",
       "disagreement": "(183.3^2 + 139.9^2 + 81.7^2 + 51.8^2)/5 - 456.7^2/20 = 2,077.06; the book prints 2,077.07",
+      "found": "2077.06",
       "cause": "unexplained"
      }
     },
@@ -14212,6 +14232,7 @@
       "term": "A",
       "model": "A + B",
       "disagreement": "from the sum of squares as the book prints it, 2,077.07 / 3; from the data, 692.35",
+      "found": "692.35",
       "cause": "unexplained"
      }
     },
@@ -14278,6 +14299,7 @@
       "term": "I(B ** 4)",
       "model": "A + B + I(B**2) + I(B**3) + I(B**4)",
       "disagreement": "the book gets the quartic component by subtracting the rounded components 127.09, 0.39 and 4.62 from 132.25; unrounded it is 0.137",
+      "found": "0.14",
       "cause": "source_rounding"
      }
     },
@@ -14311,6 +14333,7 @@
       "kind": "ss_residual",
       "model": "A + B + I(B**2) + I(B**3) + I(B**4)",
       "disagreement": "by subtraction from rounded sums of squares; unrounded it is 407.656, which rounds to 407.66",
+      "found": "407.66",
       "cause": "source_rounding"
      }
     },
@@ -14407,6 +14430,7 @@
       "kind": "ss_residual",
       "model": "A*B + A*I(B**2) + A*I(B**3) + I(B**4)",
       "disagreement": "by subtraction from rounded sums of squares; unrounded it is 33.380",
+      "found": "33.38",
       "cause": "source_rounding"
      }
     },
@@ -14424,6 +14448,7 @@
       "kind": "ms_residual",
       "model": "A*B + A*I(B**2) + A*I(B**3) + I(B**4)",
       "disagreement": "33.37 / 3 from the rounded remainder; unrounded 11.127",
+      "found": "11.13",
       "cause": "source_rounding"
      }
     },
@@ -14750,6 +14775,7 @@
       "kind": "ss_residual",
       "model": "Sugar + Conc + I(Conc**2) + I(Conc**3)",
       "disagreement": "Table 8-371 prints 0.0545; Table 8-39 adds the three interaction components to 0.0544, which the library agrees with (0.05438)",
+      "found": "0.0544",
       "cause": "source_rounding"
      }
     },
@@ -15470,6 +15496,7 @@
       "term": "C",
       "model": "C + I(C**2) + V + I(V**2) + N + I(N**2) + C:V + C:I(V**2) + C:N + C:I(N**2) + I(C**2):V + I(C**2):I(V**2) + I(C**2):N + I(C**2):I(N**2) + V:N + V:I(N**2) + I(V**2):N + I(V**2):I(N**2) + C:V:N + C:V:I(N**2) + C:I(V**2):N + C:I(V**2):I(N**2) + I(C**2):V:N + I(C**2):V:I(N**2) + I(C**2):I(V**2):N + I(C**2):I(V**2):I(N**2)",
       "disagreement": "the linear contrast of the C totals, (2,123 - 1,407)^2 / 36 = 14,240.4; the book prints 14,241",
+      "found": "14240",
       "cause": "unexplained"
      }
     },
@@ -15488,6 +15515,7 @@
       "term": "C",
       "model": "C + I(C**2) + V + I(V**2) + N + I(N**2) + C:V + C:I(V**2) + C:N + C:I(N**2) + I(C**2):V + I(C**2):I(V**2) + I(C**2):N + I(C**2):I(N**2) + V:N + V:I(N**2) + I(V**2):N + I(V**2):I(N**2) + C:V:N + C:V:I(N**2) + C:I(V**2):N + C:I(V**2):I(N**2) + I(C**2):V:N + I(C**2):V:I(N**2) + I(C**2):I(V**2):N + I(C**2):I(V**2):I(N**2)",
       "disagreement": "the linear contrast of the C totals, (2,123 - 1,407)^2 / 36 = 14,240.4; the book prints 14,241",
+      "found": "14240",
       "cause": "unexplained"
      }
     },
@@ -15602,6 +15630,7 @@
       "term": "N",
       "model": "C + I(C**2) + V + I(V**2) + N + I(N**2) + C:V + C:I(V**2) + C:N + C:I(N**2) + I(C**2):V + I(C**2):I(V**2) + I(C**2):N + I(C**2):I(N**2) + V:N + V:I(N**2) + I(V**2):N + I(V**2):I(N**2) + C:V:N + C:V:I(N**2) + C:I(V**2):N + C:I(V**2):I(N**2) + I(C**2):V:N + I(C**2):V:I(N**2) + I(C**2):I(V**2):N + I(C**2):I(V**2):I(N**2)",
       "disagreement": "the linear contrast of the N totals, (2,408 - 2,159)^2 / 36 = 1,722.25, as the book's own mean square, 1,722, has it; it prints the sum of squares as 1,723",
+      "found": "1722",
       "cause": "source_error"
      }
     },
@@ -15883,6 +15912,7 @@
       "kind": "ss_residual",
       "model": "C + I(C**2) + V + I(V**2) + N + I(N**2) + C:V + C:I(V**2) + C:N + C:I(N**2) + I(C**2):V + I(C**2):I(V**2) + I(C**2):N + I(C**2):I(N**2) + V:N + V:I(N**2) + I(V**2):N + I(V**2):I(N**2) + C:V:N + C:V:I(N**2) + C:I(V**2):N + C:I(V**2):I(N**2) + I(C**2):V:N + I(C**2):V:I(N**2) + I(C**2):I(V**2):N + I(C**2):I(V**2):I(N**2)",
       "disagreement": "the remainder by subtraction from the rounded sums of squares above; from the replicate differences it is 21,038.5",
+      "found": "21039",
       "cause": "source_rounding"
      }
     },
@@ -16620,6 +16650,7 @@
       "kind": "ss_residual",
       "model": "Group + C + I(C**2) + V + I(V**2) + N + I(N**2) + C:V + C:I(V**2) + C:N + C:I(N**2) + I(C**2):V + I(C**2):I(V**2) + I(C**2):N + I(C**2):I(N**2) + V:N + V:I(N**2) + I(V**2):N + I(V**2):I(N**2)",
       "disagreement": "by subtraction from the rounded sums of squares of Table 8-62 and the blocks; unrounded it is 29,805.7",
+      "found": "29806",
       "cause": "source_rounding"
      }
     },
@@ -16637,6 +16668,7 @@
       "kind": "ms_residual",
       "model": "Group + C + I(C**2) + V + I(V**2) + N + I(N**2) + C:V + C:I(V**2) + C:N + C:I(N**2) + I(C**2):V + I(C**2):I(V**2) + I(C**2):N + I(C**2):I(N**2) + V:N + V:I(N**2) + I(V**2):N + I(V**2):I(N**2)",
       "disagreement": "29,803 / 30 from the remainder as the book rounds it; unrounded 29,805.7 / 30 = 993.5",
+      "found": "994",
       "cause": "source_rounding"
      }
     },
@@ -16670,6 +16702,7 @@
       "kind": "ss_residual",
       "model": "Group + C + I(C**2) + V + I(V**2) + N + I(N**2) + C:V + C:I(V**2) + C:N + C:I(N**2) + I(C**2):V + I(C**2):I(V**2) + I(C**2):N + I(C**2):I(N**2) + V:N + V:I(N**2) + I(V**2):N + I(V**2):I(N**2) + C:V:N + C:V:I(N**2) + C:I(V**2):N + C:I(V**2):I(N**2) + I(C**2):V:N + I(C**2):V:I(N**2) + I(C**2):I(V**2):N + I(C**2):I(V**2):I(N**2)",
       "disagreement": "by subtraction from the rounded sums of squares above; unrounded it is 19,010.9",
+      "found": "19011",
       "cause": "source_rounding"
      }
     },
@@ -17432,6 +17465,7 @@
       "kind": "ss_residual",
       "model": "A*B*C",
       "disagreement": "by subtraction from sums of squares rounded to two decimals; the replicate differences give 685/2 = 342.50 exactly, as the book notes (9A.4)",
+      "found": "342.50",
       "cause": "source_rounding"
      }
     },
@@ -17449,6 +17483,7 @@
       "kind": "ms_residual",
       "model": "A*B*C",
       "disagreement": "342.52 / 8 from the rounded remainder; unrounded 42.8125",
+      "found": "42.81",
       "cause": "source_rounding"
      }
     },
@@ -17527,6 +17562,7 @@
       "kind": "ss_residual",
       "model": "Lot + A + B + C + A:B + A:C + B:C",
       "disagreement": "by subtraction from sums of squares rounded to two decimals; unrounded it is 44.375, which rounds to 44.38",
+      "found": "44.38",
       "cause": "source_rounding"
      }
     },
@@ -18836,6 +18872,7 @@
       "model": "Set + A + B + C + D + E",
       "response": "LogYield",
       "disagreement": "the sum of the rows of Table 9-47 as rounded; the corrected sum of squares of the 32 log yields is 0.48489, which rounds to 0.4849",
+      "found": "0.4849",
       "cause": "source_rounding"
      }
     },
@@ -19867,6 +19904,7 @@
       "kind": "ss_total",
       "model": "A + B + C + D + E + B:C",
       "disagreement": "the sum of the seven mean squares as rounded; the corrected sum of squares of the eight yields is 509.849, as the book notes (agrees within rounding-off errors)",
+      "found": "509.85",
       "cause": "source_rounding"
      }
     },
@@ -20907,6 +20945,7 @@
       "kind": "ss_total",
       "model": "A + B + C + D + E + A:B + A:C + A:D + A:E + B:C + B:D + B:E + C:D + C:E",
       "disagreement": "the sum of the fifteen mean squares as rounded; the corrected sum of squares of the sixteen results is 21,622.73",
+      "found": "21622.73",
       "cause": "source_rounding"
      }
     },
@@ -22238,6 +22277,7 @@
       "key": "x3",
       "from_centre": true,
       "disagreement": "the change in x3 per 10 c.c. is 0.4552 from the fitted slopes; the book's 0.456 = 10 x 9.0/197.5 is worked from the slopes rounded to 6.0 and 7.9",
+      "found": "0.455",
       "cause": "source_rounding"
      }
     },
@@ -22260,6 +22300,7 @@
       "key": "x4",
       "from_centre": true,
       "disagreement": "the change in x4 per 10 c.c. is 0.0108 from the fitted slopes; the book's 0.010 = 10 x 0.2/197.5 is worked from the slopes rounded to 0.4 and 7.9",
+      "found": "0.011",
       "cause": "source_rounding"
      }
     },
@@ -22377,6 +22418,7 @@
       "steps": 5,
       "key": "x5",
       "disagreement": "x5 at trial (9) is 3.2754 from the fitted slopes; the book adds its rounded step of 0.005 per 10 c.c. (the book sets the path out from slopes rounded to one decimal)",
+      "found": "3.28",
       "cause": "source_rounding"
      }
     },
@@ -22474,6 +22516,7 @@
       "steps": 7,
       "key": "x5",
       "disagreement": "x5 at trial (10) is 3.2856 from the fitted slopes; the book adds its rounded step of 0.005 per 10 c.c. (the book sets the path out from slopes rounded to one decimal)",
+      "found": "3.29",
       "cause": "source_rounding"
      }
     },
@@ -23714,6 +23757,7 @@
       "model": "x1 + x2 + x1:x2 + I(x1**2) + I(x2**2)",
       "key": "stationary_point.stationary_point_coded.x1",
       "disagreement": "x1S is 0.2949 from the fitted coefficients; the book solves (11-6) with the coefficients rounded to two decimals, which gives 0.2952",
+      "found": "0.29",
       "cause": "source_rounding"
      }
     },
@@ -23750,6 +23794,7 @@
       "model": "x1 + x2 + x1:x2 + I(x1**2) + I(x2**2)",
       "key": "stationary_point.predicted_response",
       "disagreement": "Ys is 81.4950 from the fitted coefficients; the book substitutes its S, rounded to (0.30, -0.16), in the equation with rounded coefficients, which gives 81.4934",
+      "found": "81.50",
       "cause": "source_rounding"
      }
     },
@@ -23786,6 +23831,7 @@
       "model": "x1 + x2 + x1:x2 + I(x1**2) + I(x2**2)",
       "key": "stationary_point.eigenvalues.1",
       "disagreement": "the root is -0.9662 from the fitted coefficients; the book's -0.96 (-0.9645) solves the characteristic equation written with the coefficients rounded to two decimals",
+      "found": "-0.97",
       "cause": "source_rounding"
      }
     },
@@ -23840,6 +23886,7 @@
       "abs": true,
       "printed": "0.352",
       "disagreement": "the eigenvector's x2 element is 0.3511 from the fitted coefficients; the book's 0.352 normalises its ratio 0.376, the mean of 0.378 and 0.374 worked from rounded coefficients",
+      "found": "0.351",
       "cause": "source_rounding"
      }
     },
@@ -23861,6 +23908,7 @@
       "abs": true,
       "printed": "0.352",
       "disagreement": "the eigenvector's x1 element is 0.3511 from the fitted coefficients; the book's 0.352 normalises its ratio 0.376, the mean of 0.378 and 0.374 worked from rounded coefficients",
+      "found": "0.351",
       "cause": "source_rounding"
      }
     },
@@ -24558,6 +24606,7 @@
       "model": "(T + c + t)**2 + I(T**2) + I(c**2) + I(t**2)",
       "key": "stationary_point.stationary_point_coded.T",
       "disagreement": "S is worked from the coefficients rounded to three decimals, which move it in the third decimal: from the fitted coefficients x1S = 0.0615",
+      "found": "0.061",
       "cause": "source_rounding"
      }
     },
@@ -24577,6 +24626,7 @@
       "model": "(T + c + t)**2 + I(T**2) + I(c**2) + I(t**2)",
       "key": "stationary_point.stationary_point_coded.c",
       "disagreement": "S is worked from the coefficients rounded to three decimals, which move it in the third decimal: from the fitted coefficients x2S = 0.2163",
+      "found": "0.216",
       "cause": "source_rounding"
      }
     },
@@ -24596,6 +24646,7 @@
       "model": "(T + c + t)**2 + I(T**2) + I(c**2) + I(t**2)",
       "key": "stationary_point.stationary_point_coded.t",
       "disagreement": "S is worked from the coefficients rounded to three decimals, which move it in the third decimal: from the fitted coefficients x3S = 0.4968",
+      "found": "0.497",
       "cause": "source_rounding"
      }
     },
@@ -24614,6 +24665,7 @@
       "model": "(T + c + t)**2 + I(T**2) + I(c**2) + I(t**2)",
       "key": "stationary_point.predicted_response",
       "disagreement": "Ys is 68.134 from the fitted coefficients, and 68.1345 by the book's formula (11-92) from its own rounded S; the book rounds up",
+      "found": "68.13",
       "cause": "source_rounding"
      }
     },
@@ -24737,6 +24789,7 @@
       "abs": true,
       "printed": "0.7511",
       "disagreement": "the element is 0.7510 from the fitted coefficients; the book's 0.7511 comes from its proportional solution 1.6906, 1.0992, 1.0000, worked with B11 rounded to -3.190",
+      "found": "0.7510",
       "cause": "source_rounding"
      }
     },
@@ -24758,6 +24811,7 @@
       "abs": true,
       "printed": "0.4884",
       "disagreement": "the element is 0.4883 from the fitted coefficients; the book's 0.4884 comes from its proportional solution 1.6906, 1.0992, 1.0000, worked with B11 rounded to -3.190",
+      "found": "0.4883",
       "cause": "source_rounding"
      }
     },
@@ -24779,6 +24833,7 @@
       "abs": true,
       "printed": "0.4443",
       "disagreement": "the element is 0.4445 from the fitted coefficients; the book's 0.4443 comes from its proportional solution 1.6906, 1.0992, 1.0000, worked with B11 rounded to -3.190",
+      "found": "0.4445",
       "cause": "source_rounding"
      }
     },

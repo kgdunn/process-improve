@@ -3,18 +3,21 @@
 ``process_improve.experiments.reference_catalogue`` holds worked examples, exercises and case studies of
 published sources, each with its runs as printed and every number the source prints for it, with
 where it is printed. ``reproduce_reference_catalogue`` recomputes every number that carries a check; here
-each one must agree with the printed text to within the source's own rounding. A number that is
-not recomputed must say why. A change to the library that contradicts a published source fails
-here, and so does a number copied wrongly into the catalog.
+each one must agree with the printed text to within the source's own rounding. One that is known to
+differ is held to the value recorded beside it. A number that is not recomputed must say why. A change
+to the library that contradicts a published source fails here, and so does a number copied wrongly into
+the catalog.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import itertools
 import json
 import math
 import re
 from pathlib import Path
+from types import ModuleType
 
 import numpy as np
 import pandas as pd
@@ -34,8 +37,9 @@ from process_improve.multivariate import FPCA
 
 CHECKS = list(reference_catalogue._each_check())
 FITS = reference_catalogue._Fits()
+ROOT = Path(__file__).resolve().parents[1]
 #: The plain name the reproduction pages of factori.al give each quantity they show a number of.
-QUANTITIES = Path(__file__).resolve().parents[1] / "web" / "quantities.json"
+QUANTITIES = ROOT / "web" / "quantities.json"
 SEARCHED = {"omars_ilp"}  # designs built by search take seconds each: check what they would show more cheaply
 
 
@@ -44,14 +48,81 @@ def _case(key: str, entry: dict, expected: dict, check: dict) -> pytest.param:
     return pytest.param(entry, expected, check, id=name)
 
 
+def _load_script(file: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(Path(file).stem, ROOT / "scripts" / file)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+catalogue_found = _load_script("catalogue_found.py")
+
+
+def _flat(value: str | list) -> list[str]:
+    return [part for item in value for part in _flat(item)] if isinstance(value, list) else [value]
+
+
+def _not_as_recorded(expected: dict, check: dict, text: str, numbers: list) -> str | None:
+    """Say how the library's value differs from the ``found`` of a check that differs from its source, if it does."""
+    recorded, today = check["found"], _flat(check["found"])
+    if numbers:
+        values = [number for number, *_ in numbers]
+        held = len(values) == len(today) and all(map(reference_catalogue._agrees, values, today))
+        now = f"{values if isinstance(recorded, list) else values[0]}"
+    else:
+        held, now = text == recorded, repr(text)
+    if held:
+        return None
+    return (
+        f"it differs from its source (printed {check.get('printed', expected['value'])}) and the catalog records that "
+        f"the library finds {recorded!r}, but it finds {now} now. If the new value is right, look at the words and "
+        "the cause of the disagreement, and run scripts/catalogue_found.py to record it."
+    )
+
+
 @pytest.mark.parametrize(("entry", "expected", "check"), [_case(*c) for c in CHECKS if "kind" in c[3]])
 def test_every_printed_number_is_reproduced(entry, expected, check):
-    found, agrees = reference_catalogue._reproduce(entry, expected, check, FITS)
-    printed = check.get("printed", expected["value"])
-    if check.get("disagreement"):
-        assert not agrees, f"{entry['name']}: it reproduces now ({found}); take away the disagreement it records"
+    """A number agrees with its source or, where the catalog says why it differs, with the value recorded beside it."""
+    name = f"{entry['name']}: {expected['what']} {expected.get('term')}"
+    if not check.get("disagreement"):
+        found, agrees = reference_catalogue._reproduce(entry, expected, check, FITS)
+        assert agrees, f"{name}: printed {check.get('printed', expected['value'])}, found {found}"
         return
-    assert agrees, f"{entry['name']}: {expected['what']} {expected.get('term')}: printed {printed}, found {found}"
+    found, agrees, numbers = catalogue_found.compared(entry, expected, check, FITS)
+    assert not agrees, f"{name}: it reproduces now ({found}); take away the disagreement it records"
+    moved = _not_as_recorded(expected, check, found, numbers)
+    assert moved is None, f"{name}: {moved}"
+
+
+def test_a_value_that_moves_away_from_the_recorded_one_is_told_apart():
+    expected, number = {"value": "0.30"}, (0.284, "0.30", {})
+    assert _not_as_recorded(expected, {"found": "0.28"}, "0.284", [number]) is None
+    moved = _not_as_recorded(expected, {"found": "0.27"}, "0.284", [number])
+    assert "printed 0.30" in moved
+    assert "the library finds '0.27', but it finds 0.284 now" in moved
+    # An expression of the source has no digits, so six figures are kept; a matrix is held entry by entry; words whole.
+    assert catalogue_found.recorded({"value": "2/3"}, {}, "", [(0.5, "2/3", {"expression": True})]) == "0.5"
+    matrix = {"value": [["1.0", "2.0"], ["3.0", "4.0"]]}
+    entries = [(1.04, "1.0", {}), (2.26, "2.0", {}), (-0.01, "3.0", {}), (4.0, "4.0", {})]
+    rows = catalogue_found.recorded(matrix, {}, "", entries)
+    assert rows == [["1.0", "2.3"], ["0.0", "4.0"]]
+    assert _not_as_recorded(matrix, {"found": rows}, "", entries) is None
+    assert "2.26" in _not_as_recorded(matrix, {"found": [["1.0", "2.2"], ["0.0", "4.0"]]}, "", entries)
+    assert "finds 'AB' now" in _not_as_recorded({"value": "AC"}, {"found": "AD"}, "AB", [])
+    with pytest.raises(ValueError, match="no number to compare with the printed"):
+        catalogue_found.recorded({"value": "1.0"}, {}, "", [(math.nan, "1.0", {})])
+
+
+def test_the_script_that_records_the_values_found_changes_no_other_line():
+    path = reference_catalogue._CATALOGUE_DIR / "lenth-1989.json"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    values = [check["found"] for check in catalogue_found.differing(json.loads("\n".join(lines)))]
+    assert len(values) == 3
+    assert catalogue_found.with_found(lines, values) == lines
+    without = [line for line in lines if '"found": ' not in line]
+    assert catalogue_found.with_found(without, values) == lines
+    with pytest.raises(ValueError, match="a line of its own"):
+        catalogue_found.with_found([], values)
 
 
 def test_a_journal_s_society_is_named_as_it_was_in_the_year_of_the_article():
@@ -85,8 +156,10 @@ def test_every_number_that_differs_or_is_not_recomputed_names_its_cause():
             assert check.get("cause") in reference_catalogue.UNCHECKED_CAUSES, name
         elif check.get("disagreement"):
             assert check.get("cause") in reference_catalogue.DISAGREEMENT_CAUSES, name
+            assert "found" in check, f"{name}: run scripts/catalogue_found.py to record the library's value"
         else:
             assert "cause" not in check, f"{name}: a number that agrees with its source has no cause"
+        assert ("found" in check) == bool(check.get("disagreement")), f"{name}: only a number that differs has a found"
 
 
 def test_a_difference_is_an_incorrect_option_exactly_where_the_answer_key_marks_it_so():

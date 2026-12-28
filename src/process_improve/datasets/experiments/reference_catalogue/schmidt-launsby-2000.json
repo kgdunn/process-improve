@@ -198,6 +198,7 @@
        7
       ],
       "disagreement": "the seven strengths printed for agent A sum to 18.7, whose mean is 2.671; the book prints 2.670",
+      "found": "2.671",
       "cause": "source_rounding"
      }
     },
@@ -850,6 +851,7 @@
        "statistic": "mean"
       },
       "disagreement": "the three readings, 17.35, 18.60 and 17.97, average 17.973; the book prints 17.98. Both of run 5's printed values would follow from a first reading of 17.37 (average 17.98, standard deviation 0.615), which suggests a misprint of one digit, but the page prints 17.35",
+      "found": "17.97",
       "cause": "source_error"
      }
     },
@@ -1028,6 +1030,7 @@
        "statistic": "std_dev"
       },
       "disagreement": "the standard deviation of the three readings is 0.6250; the book prints .62. Both of run 5's printed values would follow from a first reading of 17.37 (average 17.98, standard deviation 0.615), which suggests a misprint of one digit, but the page prints 17.35",
+      "found": "0.63",
       "cause": "source_error"
      }
     },
@@ -3359,6 +3362,7 @@
        "B": -1
       },
       "disagreement": "the book predicts with its rounded coefficients; the fitted model, which passes through the run averages, predicts run 3's average of the readings, 106.74",
+      "found": "106.74",
       "cause": "source_rounding"
      }
     },
@@ -3389,6 +3393,7 @@
        "B": 1
       },
       "disagreement": "the book predicts with its rounded coefficients; the fitted model, which passes through the run averages, predicts run 4's average of the readings, 124.30",
+      "found": "124.30",
       "cause": "source_rounding"
      }
     },
@@ -4155,6 +4160,7 @@
        "statistic": "std_dev"
       },
       "disagreement": "the four readings, .549, .457, .604 and .386, have a standard deviation of 0.0967; the book prints .096 and works with it in Table 2.17",
+      "found": "0.097",
       "cause": "source_rounding"
      }
     },
@@ -5460,6 +5466,7 @@
        "A": -1
       },
       "disagreement": "the book solves with its rounded coefficients, .5 = .546 + .026B; unrounded they give .5 = .54575 + .02625B and B = -1.743. The slope is a small difference of two coefficients, so their rounding moves the extrapolated setting",
+      "found": "-1.74",
       "cause": "source_rounding"
      }
     },
@@ -5483,6 +5490,7 @@
       },
       "units": "actual",
       "disagreement": "follows from the coded setting of -1.77 above; from -1.743 the setting is 9.428",
+      "found": "9.429",
       "cause": "source_rounding"
      }
     },
@@ -5506,6 +5514,7 @@
       },
       "units": "actual",
       "disagreement": "follows from the coded setting of -1.77 above; from -1.743 the setting is 9.428",
+      "found": "9.43",
       "cause": "source_rounding"
      }
     },
@@ -6032,6 +6041,7 @@
        "statistic": "mean"
       },
       "disagreement": "the four readings of run 1 average 535.030; the book prints 535.094 and works with it in Table 2.20",
+      "found": "535.030",
       "cause": "source_error"
      }
     },
@@ -6402,6 +6412,7 @@
        "statistic": "std_dev"
       },
       "disagreement": "the four readings of run 5 have a standard deviation of 89.87, which Table 2.20 works with; Table 2.19 prints 88.87, a misprint of one digit",
+      "found": "89.87",
       "cause": "source_error"
      }
     },
@@ -9273,6 +9284,7 @@
        "statistic": "mean"
       },
       "disagreement": "the four readings average 103.050; the book prints 103.00. Twelve of Table 2.22's eighteen ȳ differ from the averages of their printed readings, by up to 0.125, while every s agrees with its readings and Table 2.23 averages the readings",
+      "found": "103.05",
       "cause": "source_error"
      }
     },
@@ -9321,6 +9333,7 @@
        "statistic": "mean"
       },
       "disagreement": "the four readings average 104.125; the book prints 104.00. Twelve of Table 2.22's eighteen ȳ differ from the averages of their printed readings, by up to 0.125, while every s agrees with its readings and Table 2.23 averages the readings",
+      "found": "104.12",
       "cause": "source_error"
      }
     },
@@ -9346,6 +9359,7 @@
        "statistic": "mean"
       },
       "disagreement": "the four readings average 101.050; the book prints 101.00. Twelve of Table 2.22's eighteen ȳ differ from the averages of their printed readings, by up to 0.125, while every s agrees with its readings and Table 2.23 averages the readings",
+      "found": "101.05",
       "cause": "source_error"
      }
     },
@@ -9371,6 +9385,7 @@
        "statistic": "mean"
       },
       "disagreement": "the four readings average 103.325; the book prints 103.30. Twelve of Table 2.22's eighteen ȳ differ from the averages of their printed readings, by up to 0.125, while every s agrees with its readings and Table 2.23 averages the readings",
+      "found": "103.32",
       "cause": "source_error"
      }
     },
@@ -9442,6 +9457,7 @@
        "statistic": "mean"
       },
       "disagreement": "the four readings average 103.075; the book prints 103.10. Twelve of Table 2.22's eighteen ȳ differ from the averages of their printed readings, by up to 0.125, while every s agrees with its readings and Table 2.23 averages the readings",
+      "found": "103.08",
       "cause": "source_error"
      }
     },
@@ -9467,6 +9483,7 @@
        "statistic": "mean"
       },
       "disagreement": "the four readings average 103.150; the book prints 103.10. Twelve of Table 2.22's eighteen ȳ differ from the averages of their printed readings, by up to 0.125, while every s agrees with its readings and Table 2.23 averages the readings",
+      "found": "103.15",
       "cause": "source_error"
      }
     },
@@ -9515,6 +9532,7 @@
        "statistic": "mean"
       },
       "disagreement": "the four readings average 103.825; the book prints 103.80. Twelve of Table 2.22's eighteen ȳ differ from the averages of their printed readings, by up to 0.125, while every s agrees with its readings and Table 2.23 averages the readings",
+      "found": "103.82",
       "cause": "source_error"
      }
     },
@@ -9563,6 +9581,7 @@
        "statistic": "mean"
       },
       "disagreement": "the four readings average 99.775; the book prints 99.80. Twelve of Table 2.22's eighteen ȳ differ from the averages of their printed readings, by up to 0.125, while every s agrees with its readings and Table 2.23 averages the readings",
+      "found": "99.78",
       "cause": "source_error"
      }
     },
@@ -9611,6 +9630,7 @@
        "statistic": "mean"
       },
       "disagreement": "the four readings average 102.125; the book prints 102.10. Twelve of Table 2.22's eighteen ȳ differ from the averages of their printed readings, by up to 0.125, while every s agrees with its readings and Table 2.23 averages the readings",
+      "found": "102.12",
       "cause": "source_error"
      }
     },
@@ -9636,6 +9656,7 @@
        "statistic": "mean"
       },
       "disagreement": "the four readings average 103.250; the book prints 103.20. Twelve of Table 2.22's eighteen ȳ differ from the averages of their printed readings, by up to 0.125, while every s agrees with its readings and Table 2.23 averages the readings",
+      "found": "103.25",
       "cause": "source_error"
      }
     },
@@ -9661,6 +9682,7 @@
        "statistic": "mean"
       },
       "disagreement": "the four readings average 102.875; the book prints 102.90. Twelve of Table 2.22's eighteen ȳ differ from the averages of their printed readings, by up to 0.125, while every s agrees with its readings and Table 2.23 averages the readings",
+      "found": "102.88",
       "cause": "source_error"
      }
     },
@@ -9686,6 +9708,7 @@
        "statistic": "mean"
       },
       "disagreement": "the four readings average 101.025; the book prints 101.00. Twelve of Table 2.22's eighteen ȳ differ from the averages of their printed readings, by up to 0.125, while every s agrees with its readings and Table 2.23 averages the readings",
+      "found": "101.02",
       "cause": "source_error"
      }
     },
@@ -10125,6 +10148,7 @@
        "statistic": "mean"
       },
       "disagreement": "the 72 readings average 101.208 (the printed ȳ column averages 101.188); the book prints 101.20",
+      "found": "101.21",
       "cause": "source_rounding"
      }
     },
@@ -10141,6 +10165,7 @@
       "kind": "mean",
       "response": "s",
       "disagreement": "the eighteen standard deviations average 0.443, whether as printed or from the readings; the book prints 0.433",
+      "found": "0.443",
       "cause": "source_error"
      }
     },
@@ -11435,6 +11460,7 @@
        17
       ],
       "disagreement": "the largest average of Table 2.23 is x4's at -1, printed 102.7 (102.68 from the readings); the text prints 102.6",
+      "found": "102.7",
       "cause": "source_rounding"
      }
     },
@@ -14757,6 +14783,7 @@
       "kind": "anova_f",
       "model": "A",
       "disagreement": "the book divides by its rounded mean square error, .312; the unrounded .31167 gives an F of 32.49",
+      "found": "32.487",
       "cause": "source_rounding",
       "term": "A"
      }
@@ -15112,6 +15139,7 @@
       "kind": "anova_mean_sq",
       "model": "A",
       "disagreement": "the book squares its rounded effect, 1.1778; the unrounded 1.17778 gives 6.2422",
+      "found": "6.2422",
       "cause": "source_rounding",
       "term": "A"
      }
@@ -15143,6 +15171,7 @@
       "kind": "anova_f",
       "model": "A",
       "disagreement": "follows from the mean square above, worked from the rounded effect; unrounded, F = 4.9275",
+      "found": "4.9275",
       "cause": "source_rounding",
       "term": "A"
      }
@@ -15181,6 +15210,7 @@
       "kind": "t_value",
       "model": "A",
       "disagreement": "the book divides its rounded averages and mean square error; unrounded, t = 2.2198",
+      "found": "2.2198",
       "cause": "source_rounding",
       "term": "A"
      }
@@ -15566,6 +15596,7 @@
       "kind": "anova_f",
       "model": "A + B + A:B",
       "disagreement": "10.125/.105 is 96.4286, which rounds to 96.429; the book cuts it to 96.428",
+      "found": "96.429",
       "cause": "source_rounding",
       "term": "A"
      }
@@ -16454,6 +16485,7 @@
       "kind": "anova_mean_sq",
       "model": "A * B * C",
       "disagreement": "the book squares its rounded effect, .34; the unrounded effect gives .6667",
+      "found": "0.6667",
       "cause": "source_rounding",
       "term": "A"
      }
@@ -16471,6 +16503,7 @@
       "kind": "anova_f",
       "model": "A * B * C",
       "disagreement": "follows from the mean square worked from the rounded effect, and the rounded mean square error; unrounded, F = .25",
+      "found": "0.250",
       "cause": "source_rounding",
       "term": "A"
      }
@@ -16658,6 +16691,7 @@
       "kind": "anova_mean_sq",
       "model": "A * B * C",
       "disagreement": "the book squares its rounded effect, 1.16; the unrounded effect gives 8.1667",
+      "found": "8.1667",
       "cause": "source_rounding",
       "term": "A·B"
      }
@@ -16675,6 +16709,7 @@
       "kind": "anova_f",
       "model": "A * B * C",
       "disagreement": "follows from the mean square worked from the rounded effect, and the rounded mean square error; unrounded, F = 3.0625",
+      "found": "3.062",
       "cause": "source_rounding",
       "term": "A·B"
      }
@@ -16862,6 +16897,7 @@
       "kind": "anova_mean_sq",
       "model": "A * B * C",
       "disagreement": "the book squares its rounded effect, -15.16; the unrounded effect gives 1380.17",
+      "found": "1380.17",
       "cause": "source_rounding",
       "term": "A·C"
      }
@@ -16879,6 +16915,7 @@
       "kind": "anova_f",
       "model": "A * B * C",
       "disagreement": "follows from the mean square worked from the rounded effect, and the rounded mean square error; unrounded, F = 517.56",
+      "found": "517.56",
       "cause": "source_rounding",
       "term": "A·C"
      }
@@ -16909,6 +16946,7 @@
        21
       ],
       "disagreement": "the average is 13.1667, which rounds to 13.17; the book cuts it to 13.16",
+      "found": "13.17",
       "cause": "source_rounding"
      }
     },
@@ -16968,6 +17006,7 @@
       "kind": "anova_mean_sq",
       "model": "A * B * C",
       "disagreement": "the book squares its rounded effect, .17; the unrounded effect gives .1667",
+      "found": "0.1667",
       "cause": "source_rounding",
       "term": "B·C"
      }
@@ -16985,6 +17024,7 @@
       "kind": "anova_f",
       "model": "A * B * C",
       "disagreement": "follows from the mean square worked from the rounded effect, and the rounded mean square error; unrounded, F = .0625",
+      "found": "0.063",
       "cause": "source_rounding",
       "term": "B·C"
      }
@@ -17072,6 +17112,7 @@
       "kind": "anova_mean_sq",
       "model": "A * B * C",
       "disagreement": "the book squares its rounded effect, .34; the unrounded effect gives .6667",
+      "found": "0.6667",
       "cause": "source_rounding",
       "term": "A·B·C"
      }
@@ -17089,6 +17130,7 @@
       "kind": "anova_f",
       "model": "A * B * C",
       "disagreement": "follows from the mean square worked from the rounded effect, and the rounded mean square error; unrounded, F = .25",
+      "found": "0.250",
       "cause": "source_rounding",
       "term": "A·B·C"
      }
@@ -17119,6 +17161,7 @@
       "kind": "ms_residual",
       "model": "A * B * C",
       "disagreement": "the book sums the run variances rounded to two decimals (2.33, .33, 6.33); unrounded the sum is 42.667 and the mean square 2.6667",
+      "found": "2.667",
       "cause": "source_rounding"
      }
     },
@@ -17136,6 +17179,7 @@
       "kind": "ss_residual",
       "model": "A * B * C",
       "disagreement": "the sum of twice the run variances rounded to two decimals; unrounded, 42.667",
+      "found": "42.67",
       "cause": "source_rounding"
      }
     },
@@ -17231,6 +17275,7 @@
       "kind": "coefficient",
       "model": "A + C + A:C",
       "disagreement": "half the book's rounded effect, -15.16; the unrounded effect is -15.167, a coefficient of -7.5833",
+      "found": "-7.583",
       "cause": "source_rounding",
       "term": "A·C"
      }
@@ -17253,6 +17298,7 @@
        "C": -1
       },
       "disagreement": "the book predicts with its rounded coefficients; the fitted model gives 5.5",
+      "found": "5.500",
       "cause": "source_rounding"
      }
     },
@@ -17308,6 +17354,7 @@
       },
       "units": "actual",
       "disagreement": "from the coded setting .385 the book rounds to three digits; the unrounded .38462 gives 307.69",
+      "found": "307.69",
       "cause": "source_rounding"
      }
     }
@@ -17505,6 +17552,7 @@
       "kind": "coefficient",
       "model": "x",
       "disagreement": "the book works with the slope rounded to .032 and the mean to 2.79; the exact slope, .031667, gives an intercept of 0.1000",
+      "found": "0.10",
       "cause": "source_rounding",
       "term": "Intercept"
      }
@@ -17522,6 +17570,7 @@
       "kind": "multiple_r",
       "model": "x",
       "disagreement": "the book squares the mean rounded to 2.792 in Σy² - nȳ², which loses .022 of the total sum of squares (1.927 against the exact 1.949); every number worked from it follows",
+      "found": "0.878",
       "cause": "source_rounding"
      }
     },
@@ -17538,6 +17587,7 @@
       "kind": "r_squared",
       "model": "x",
       "disagreement": "the book squares the mean rounded to 2.792 in Σy² - nȳ², which loses .022 of the total sum of squares (1.927 against the exact 1.949); every number worked from it follows",
+      "found": "0.772",
       "cause": "source_rounding"
      }
     },
@@ -17553,6 +17603,7 @@
      "check": {
       "kind": "variance",
       "disagreement": "the book squares the mean rounded to 2.792 in Σy² - nȳ², which loses .022 of the total sum of squares (1.927 against the exact 1.949); every number worked from it follows",
+      "found": "0.1772",
       "cause": "source_rounding"
      }
     },
@@ -17569,6 +17620,7 @@
       "kind": "ss_total",
       "model": "x",
       "disagreement": "the book squares the mean rounded to 2.792 in Σy² - nȳ², which loses .022 of the total sum of squares (1.927 against the exact 1.949); every number worked from it follows",
+      "found": "1.949",
       "cause": "source_rounding"
      }
     },
@@ -17585,6 +17637,7 @@
       "kind": "ss_regression",
       "model": "x",
       "disagreement": "the book squares the mean rounded to 2.792 in Σy² - nȳ², which loses .022 of the total sum of squares (1.927 against the exact 1.949); every number worked from it follows",
+      "found": "1.504",
       "cause": "source_rounding"
      }
     },
@@ -17601,6 +17654,7 @@
       "kind": "ss_residual",
       "model": "x",
       "disagreement": "the book squares the mean rounded to 2.792 in Σy² - nȳ², which loses .022 of the total sum of squares (1.927 against the exact 1.949); every number worked from it follows",
+      "found": "0.445",
       "cause": "source_rounding"
      }
     },
@@ -17617,6 +17671,7 @@
       "kind": "ss_regression",
       "model": "x",
       "disagreement": "the book squares the mean rounded to 2.792 in Σy² - nȳ², which loses .022 of the total sum of squares (1.927 against the exact 1.949); every number worked from it follows",
+      "found": "1.504",
       "cause": "source_rounding"
      }
     },
@@ -17647,6 +17702,7 @@
       "kind": "f_regression",
       "model": "x",
       "disagreement": "the book squares the mean rounded to 2.792 in Σy² - nȳ², which loses .022 of the total sum of squares (1.927 against the exact 1.949); every number worked from it follows",
+      "found": "33.801",
       "cause": "source_rounding"
      }
     },
@@ -17663,6 +17719,7 @@
       "kind": "ss_residual",
       "model": "x",
       "disagreement": "the book squares the mean rounded to 2.792 in Σy² - nȳ², which loses .022 of the total sum of squares (1.927 against the exact 1.949); every number worked from it follows",
+      "found": "0.445",
       "cause": "source_rounding"
      }
     },
@@ -17693,6 +17750,7 @@
       "kind": "ms_residual",
       "model": "x",
       "disagreement": "the book squares the mean rounded to 2.792 in Σy² - nȳ², which loses .022 of the total sum of squares (1.927 against the exact 1.949); every number worked from it follows",
+      "found": "0.0445",
       "cause": "source_rounding"
      }
     },
@@ -17709,6 +17767,7 @@
       "kind": "ss_total",
       "model": "x",
       "disagreement": "the book squares the mean rounded to 2.792 in Σy² - nȳ², which loses .022 of the total sum of squares (1.927 against the exact 1.949); every number worked from it follows",
+      "found": "1.949",
       "cause": "source_rounding"
      }
     },
@@ -17777,6 +17836,7 @@
        "x": 70
       },
       "disagreement": "the book's .07 + .032(70) = 2.31; the least squares line, 0.1 + .031667(70), gives 2.3167",
+      "found": "2.32",
       "cause": "source_rounding"
      }
     },
@@ -17797,6 +17857,7 @@
       },
       "bound": "pi_low",
       "disagreement": "the book's interval uses its rounded coefficients and its mean square error of .0424, which is low (see the total sum of squares); the exact fit's residual mean square is .0445",
+      "found": "1.79",
       "cause": "source_rounding"
      }
     },
@@ -17817,6 +17878,7 @@
       },
       "bound": "pi_high",
       "disagreement": "the book's interval uses its rounded coefficients and its mean square error of .0424, which is low (see the total sum of squares); the exact fit's residual mean square is .0445",
+      "found": "2.84",
       "cause": "source_rounding"
      }
     },
@@ -17868,6 +17930,7 @@
       },
       "bound": "pi_low",
       "disagreement": "the book's interval uses its rounded coefficients and its mean square error of .0424, which is low (see the total sum of squares); the exact fit's residual mean square is .0445",
+      "found": "2.14",
       "cause": "source_rounding"
      }
     },
@@ -17888,6 +17951,7 @@
       },
       "bound": "pi_high",
       "disagreement": "the book's interval uses its rounded coefficients and its mean square error of .0424, which is low (see the total sum of squares); the exact fit's residual mean square is .0445",
+      "found": "3.13",
       "cause": "source_rounding"
      }
     },
@@ -17939,6 +18003,7 @@
       },
       "bound": "pi_low",
       "disagreement": "the book's interval uses its rounded coefficients and its mean square error of .0424, which is low (see the total sum of squares); the exact fit's residual mean square is .0445",
+      "found": "2.46",
       "cause": "source_rounding"
      }
     },
@@ -17959,6 +18024,7 @@
       },
       "bound": "pi_high",
       "disagreement": "the book's interval uses its rounded coefficients and its mean square error of .0424, which is low (see the total sum of squares); the exact fit's residual mean square is .0445",
+      "found": "3.44",
       "cause": "source_rounding"
      }
     },
@@ -18010,6 +18076,7 @@
       },
       "bound": "pi_low",
       "disagreement": "the book's interval uses its rounded coefficients and its mean square error of .0424, which is low (see the total sum of squares); the exact fit's residual mean square is .0445",
+      "found": "2.74",
       "cause": "source_rounding"
      }
     },
@@ -18030,6 +18097,7 @@
       },
       "bound": "pi_high",
       "disagreement": "the book's interval uses its rounded coefficients and its mean square error of .0424, which is low (see the total sum of squares); the exact fit's residual mean square is .0445",
+      "found": "3.79",
       "cause": "source_rounding"
      }
     },
@@ -18243,6 +18311,7 @@
       "kind": "coefficient",
       "model": "I(x ** 2)",
       "disagreement": "the coefficient is 0.0000566, which rounds to 0.000057; the book cuts it to 0.000056",
+      "found": "0.000057",
       "cause": "source_rounding",
       "term": "x²"
      }
@@ -18319,6 +18388,7 @@
       "kind": "p_value",
       "model": "x + I(x ** 2)",
       "disagreement": "the p-value is 0.000038; the software prints .0001, apparently its smallest",
+      "found": "0.0000",
       "cause": "method",
       "term": "Intercept"
      }
@@ -18873,6 +18943,7 @@
       "kind": "r_squared_adj",
       "model": "x1 + x2",
       "disagreement": "MYSTAT prints a negative adjusted R² as zero; it is -0.104",
+      "found": "-0.105",
       "cause": "method"
      }
     },
@@ -19085,6 +19156,7 @@
       "kind": "lack_of_fit_f",
       "model": "x1 + x2",
       "disagreement": "the book divides its rounded mean squares; unrounded, F = 20.030",
+      "found": "20.030",
       "cause": "source_rounding"
      }
     },
@@ -19585,6 +19657,7 @@
       "kind": "r_squared_adj",
       "model": "x1 + x2 + x1:x2 + I(x1 ** 2)",
       "disagreement": "MYSTAT prints a negative adjusted R² as zero",
+      "found": "-0.250",
       "cause": "method"
      }
     },
@@ -19601,6 +19674,7 @@
       "kind": "residual_std_error",
       "model": "x1 + x2 + x1:x2 + I(x1 ** 2)",
       "disagreement": "printed .0436; the square root of the residual mean square, .190, is .436, so the printed value has lost a digit",
+      "found": "0.4359",
       "cause": "source_error"
      }
     },
@@ -20163,6 +20237,7 @@
       "key": "I(x1 ** 2)",
       "reciprocal": true,
       "disagreement": "the book prints .0006840, the next row's tolerance (x1²·x2); x1²'s is .0011019, the same as x1's",
+      "found": "0.0011019",
       "cause": "source_error"
      }
     },
@@ -20331,6 +20406,7 @@
       "kind": "residual_std_error",
       "model": "x1 + x2 + x1:x2 + I(x1 ** 2) + I(x1 ** 2):x2",
       "disagreement": "printed .0143; the square root of the residual mean square, .020, is .143, so the printed value has lost a digit",
+      "found": "0.1429",
       "cause": "source_error"
      }
     },
@@ -23308,6 +23384,7 @@
       },
       "bound": "pi_low",
       "disagreement": "the book uses t = 2.179 and σ̂ = 11.864, rounded; the exact half width is 28.585, so the limits are 1368.015 and 1425.185",
+      "found": "1368.015",
       "cause": "source_rounding"
      }
     },
@@ -23333,6 +23410,7 @@
       },
       "bound": "pi_high",
       "disagreement": "the book uses t = 2.179 and σ̂ = 11.864, rounded; the exact half width is 28.585, so the limits are 1368.015 and 1425.185",
+      "found": "1425.185",
       "cause": "source_rounding"
      }
     },
@@ -23470,6 +23548,7 @@
       "reciprocal": true,
       "complement": true,
       "disagreement": "the squared correlation is 0.97959, which rounds to 0.980; the book cuts it to 0.979",
+      "found": "0.980",
       "cause": "source_rounding"
      }
     },
@@ -23689,6 +23768,7 @@
       "model": "A",
       "scale": "effect",
       "disagreement": "the book multiplies t and the standard error rounded to 2.447 and 3.366 and cuts the result; the exact limits are -4.2375 and 12.2375",
+      "found": "-4.238",
       "cause": "source_rounding",
       "term": "A"
      }
@@ -23708,6 +23788,7 @@
       "model": "A",
       "scale": "effect",
       "disagreement": "the book multiplies t and the standard error rounded to 2.447 and 3.366 and cuts the result; the exact limits are -4.2375 and 12.2375",
+      "found": "12.238",
       "cause": "source_rounding",
       "term": "A"
      }
@@ -23726,6 +23807,7 @@
       "kind": "effect_std_error",
       "model": "A",
       "disagreement": "√(22.667 × 0.5) is 3.36650, which rounds to 3.367; the book cuts it to 3.366",
+      "found": "3.367",
       "cause": "source_rounding",
       "term": "A"
      }
@@ -23913,6 +23995,7 @@
       "kind": "r_squared",
       "model": "A",
       "disagreement": "R² is 32/168 = 0.190476, which rounds to .1905; the book cuts it to .1904",
+      "found": "0.1905",
       "cause": "source_rounding"
      }
     },
@@ -24110,6 +24193,7 @@
       "term": "bake",
       "model": "bake",
       "disagreement": "t is 1.8628; the answer cuts it to 1.862",
+      "found": "1.863",
       "cause": "source_rounding"
      }
     },
@@ -24502,6 +24586,7 @@
       "term": "bias",
       "model": "bias",
       "disagreement": "the 35 readings, checked against the page, give a mean square of 17651.8 (70607 on 4 degrees of freedom) and F = 348.6; the answer's 17843 does not follow from them",
+      "found": "17652",
       "cause": "source_error"
      }
     },
@@ -24533,6 +24618,7 @@
       "term": "bias",
       "model": "bias",
       "disagreement": "the 35 readings, checked against the page, give a mean square of 17651.8 (70607 on 4 degrees of freedom) and F = 348.6; the answer's 352.3 is 17843/50.64",
+      "found": "348.6",
       "cause": "source_error"
      }
     },
@@ -24718,6 +24804,7 @@
       "kind": "multiple_r",
       "model": "CA",
       "disagreement": "R is 0.9686; the answer cuts it to .968",
+      "found": "0.969",
       "cause": "source_rounding"
      }
     },
@@ -24895,6 +24982,7 @@
        "statistic": "each"
       },
       "disagreement": "the readings give 1.4395; the answer's sums of squares are worked with rounded intermediate values, though their total, 1.669, and the error's agree",
+      "found": "1.440",
       "cause": "source_rounding"
      }
     },
@@ -24919,6 +25007,7 @@
        "statistic": "each"
       },
       "disagreement": "the readings give 0.71976; the answer's sums of squares are worked with rounded intermediate values, though their total, 1.669, and the error's agree",
+      "found": "0.7198",
       "cause": "source_rounding"
      }
     },
@@ -24943,6 +25032,7 @@
        "statistic": "each"
       },
       "disagreement": "F is the mean square over the error mean square, 0.0000990; the answer divides by .0001, so the readings give 7271",
+      "found": "7271",
       "cause": "source_rounding"
      }
     },
@@ -24967,6 +25057,7 @@
        "statistic": "each"
       },
       "disagreement": "the readings give 0.03425; the answer's sums of squares are worked with rounded intermediate values, though their total, 1.669, and the error's agree",
+      "found": "0.0342",
       "cause": "source_rounding"
      }
     },
@@ -24991,6 +25082,7 @@
        "statistic": "each"
       },
       "disagreement": "the readings give 0.01712; the answer's sums of squares are worked with rounded intermediate values, though their total, 1.669, and the error's agree",
+      "found": "0.0171",
       "cause": "source_rounding"
      }
     },
@@ -25037,6 +25129,7 @@
        "statistic": "each"
       },
       "disagreement": "the readings give 0.19446; the answer's sums of squares are worked with rounded intermediate values, though their total, 1.669, and the error's agree",
+      "found": "0.1945",
       "cause": "source_rounding"
      }
     },
@@ -25061,6 +25154,7 @@
        "statistic": "each"
       },
       "disagreement": "the readings give 0.04861; the answer's sums of squares are worked with rounded intermediate values, though their total, 1.669, and the error's agree",
+      "found": "0.0486",
       "cause": "source_rounding"
      }
     },
@@ -25085,6 +25179,7 @@
        "statistic": "each"
       },
       "disagreement": "F is the mean square over the error mean square, 0.0000990; the answer divides by .0001, so the readings give 491.1",
+      "found": "491",
       "cause": "source_rounding"
      }
     },
@@ -28051,6 +28146,7 @@
        "statistic": "each"
       },
       "disagreement": "the sixteen readings sum to 259, an average of 16.1875; the book prints 16.1873",
+      "found": "16.1875",
       "cause": "source_rounding"
      }
     },
@@ -30890,6 +30986,7 @@
        "statistic": "ln_std_dev"
       },
       "disagreement": "the coefficient of D for ln s is +0.036 (ln s averages .504 at D = -1 and .576 at D = +1); the book prints -0.036",
+      "found": "0.036",
       "cause": "source_error"
      }
     },
@@ -32699,6 +32796,7 @@
        "statistic": "ln_std_dev"
       },
       "disagreement": "ln 7.071 is 1.956, which rounds to 1.96; the book prints 1.95",
+      "found": "1.96",
       "cause": "source_rounding"
      }
     },
@@ -33129,6 +33227,7 @@
        "statistic": "std_dev"
       },
       "disagreement": "the three readings have a standard deviation of 0.255, which the averages of s at each level use; the book prints 0.225",
+      "found": "0.255",
       "cause": "source_error"
      }
     },
@@ -33175,6 +33274,7 @@
        "statistic": "std_dev"
       },
       "disagreement": "the three readings have a standard deviation of 0.190, which the averages of s at each level use; the book prints 1.190",
+      "found": "0.190",
       "cause": "source_error"
      }
     },
@@ -33834,6 +33934,7 @@
        "statistic": "each"
       },
       "disagreement": "6Δ², from the book effect rounded to three decimals",
+      "found": "1.105",
       "cause": "source_rounding"
      }
     },
@@ -33859,6 +33960,7 @@
        "statistic": "each"
       },
       "disagreement": "the book squares its effects rounded to three decimals and divides by its rounded MSE, .02489",
+      "found": "44.27",
       "cause": "source_rounding"
      }
     },
@@ -33907,6 +34009,7 @@
        "statistic": "each"
       },
       "disagreement": "the book squares its effects rounded to three decimals and divides by its rounded MSE, .02489",
+      "found": "0.048",
       "cause": "source_rounding"
      }
     },
@@ -33955,6 +34058,7 @@
        "statistic": "each"
       },
       "disagreement": "the book squares its effects rounded to three decimals and divides by its rounded MSE, .02489",
+      "found": "0.020",
       "cause": "source_rounding"
      }
     },
@@ -33980,6 +34084,7 @@
        "statistic": "each"
       },
       "disagreement": "6Δ², from the book effect rounded to three decimals",
+      "found": "0.046",
       "cause": "source_rounding"
      }
     },
@@ -34005,6 +34110,7 @@
        "statistic": "each"
       },
       "disagreement": "the book squares its effects rounded to three decimals and divides by its rounded MSE, .02489",
+      "found": "1.840",
       "cause": "source_rounding"
      }
     },
@@ -34030,6 +34136,7 @@
        "statistic": "each"
       },
       "disagreement": "6Δ², from the book effect rounded to three decimals",
+      "found": "4.395",
       "cause": "source_rounding"
      }
     },
@@ -34055,6 +34162,7 @@
        "statistic": "each"
       },
       "disagreement": "the book squares its effects rounded to three decimals and divides by its rounded MSE, .02489",
+      "found": "176.1",
       "cause": "source_rounding"
      }
     },
@@ -34103,6 +34211,7 @@
        "statistic": "each"
       },
       "disagreement": "the book squares its effects rounded to three decimals and divides by its rounded MSE, .02489",
+      "found": "0.621",
       "cause": "source_rounding"
      }
     },
@@ -34151,6 +34260,7 @@
        "statistic": "each"
       },
       "disagreement": "the book squares its effects rounded to three decimals and divides by its rounded MSE, .02489",
+      "found": "1.263",
       "cause": "source_rounding"
      }
     },
@@ -34755,6 +34865,7 @@
        "round": 3
       },
       "disagreement": "the book takes the logarithm of its averages of s rounded to three decimals, 2 ln(s+/s-)",
+      "found": "-0.081",
       "cause": "source_rounding"
      }
     },
@@ -34792,6 +34903,7 @@
        "round": 3
       },
       "disagreement": "the book takes the logarithm of its averages of s rounded to three decimals, 2 ln(s+/s-)",
+      "found": "0.126",
       "cause": "source_rounding"
      }
     },
@@ -34829,6 +34941,7 @@
        "round": 3
       },
       "disagreement": "the book takes the logarithm of its averages of s rounded to three decimals, 2 ln(s+/s-)",
+      "found": "0.664",
       "cause": "source_rounding"
      }
     },
@@ -34866,6 +34979,7 @@
        "round": 3
       },
       "disagreement": "the book takes the logarithm of its averages of s rounded to three decimals, 2 ln(s+/s-)",
+      "found": "2.489",
       "cause": "source_rounding"
      }
     },
@@ -34903,6 +35017,7 @@
        "round": 3
       },
       "disagreement": "the book takes the logarithm of its averages of s rounded to three decimals, 2 ln(s+/s-)",
+      "found": "-0.289",
       "cause": "source_rounding"
      }
     },
@@ -34940,6 +35055,7 @@
        "round": 3
       },
       "disagreement": "the averages of s are .1305 at BC = -1 and .140 at +1, a ratio whose logarithm is positive (2 ln(.140/.130) = .148 as the book rounds them); the book prints -.150",
+      "found": "0.141",
       "cause": "source_error"
      }
     },
@@ -34977,6 +35093,7 @@
        "round": 3
       },
       "disagreement": "the book takes the logarithm of its averages of s rounded to three decimals, 2 ln(s+/s-)",
+      "found": "0.573",
       "cause": "source_rounding"
      }
     },
@@ -35044,6 +35161,7 @@
        "statistic": "each"
       },
       "disagreement": "the mean of the squares of the book's s for each run rounded to three decimals; the run variances average 0.02496",
+      "found": "0.02496",
       "cause": "source_rounding"
      }
     },
@@ -35177,6 +35295,7 @@
        "statistic": "each"
       },
       "disagreement": "half the book's effect rounded to three decimals",
+      "found": "0.2146",
       "cause": "source_rounding"
      }
     },
@@ -35202,6 +35321,7 @@
        "statistic": "each"
       },
       "disagreement": "half the book's effect rounded to three decimals",
+      "found": "0.4279",
       "cause": "source_rounding"
      }
     },
@@ -35227,6 +35347,7 @@
        "statistic": "each"
       },
       "disagreement": "half the book's effect rounded to three decimals",
+      "found": "-0.0438",
       "cause": "source_rounding"
      }
     },
@@ -35270,6 +35391,7 @@
        "statistic": "each"
       },
       "disagreement": "the book predicts with its coefficients, which are halves of rounded effects",
+      "found": "1.7800",
       "cause": "source_rounding"
      }
     },
@@ -35327,6 +35449,7 @@
        "statistic": "each"
       },
       "disagreement": "the book predicts with its coefficients, which are halves of rounded effects",
+      "found": "2.2067",
       "cause": "source_rounding"
      }
     },
@@ -35398,6 +35521,7 @@
        "statistic": "each"
       },
       "disagreement": "the book predicts with its coefficients, which are halves of rounded effects",
+      "found": "1.2633",
       "cause": "source_rounding"
      }
     },
@@ -35469,6 +35593,7 @@
        "statistic": "each"
       },
       "disagreement": "the book predicts with its coefficients, which are halves of rounded effects",
+      "found": "1.7800",
       "cause": "source_rounding"
      }
     },
@@ -35540,6 +35665,7 @@
        "statistic": "each"
       },
       "disagreement": "the book predicts with its coefficients, which are halves of rounded effects",
+      "found": "2.5483",
       "cause": "source_rounding"
      }
     },
@@ -35842,6 +35968,7 @@
       "term": "A",
       "model": "A + B + A:B",
       "disagreement": "the fitted values and residuals of Table 5.16, and the t values of Table 5.15, follow the data's coefficients, 2.587, 6.602 and 5.946; the printed coefficients do not",
+      "found": "2.587",
       "cause": "source_error"
      }
     },
@@ -35922,6 +36049,7 @@
       "term": "B",
       "model": "A + B + A:B",
       "disagreement": "the fitted values and residuals of Table 5.16, and the t values of Table 5.15, follow the data's coefficients, 2.587, 6.602 and 5.946; the printed coefficients do not",
+      "found": "6.602",
       "cause": "source_error"
      }
     },
@@ -36002,6 +36130,7 @@
       "term": "A·B",
       "model": "A + B + A:B",
       "disagreement": "the fitted values and residuals of Table 5.16, and the t values of Table 5.15, follow the data's coefficients, 2.587, 6.602 and 5.946; the printed coefficients do not",
+      "found": "5.946",
       "cause": "source_error"
      }
     },
@@ -36097,6 +36226,7 @@
       "term": "A",
       "model": "A + B + A:B",
       "disagreement": "the fitted values and residuals of Table 5.16, and the t values of Table 5.15, follow the data's coefficients, 2.587, 6.602 and 5.946; the printed coefficients do not",
+      "found": "2.587",
       "cause": "source_error"
      }
     },
@@ -36114,6 +36244,7 @@
       "term": "B",
       "model": "A + B + A:B",
       "disagreement": "the fitted values and residuals of Table 5.16, and the t values of Table 5.15, follow the data's coefficients, 2.587, 6.602 and 5.946; the printed coefficients do not",
+      "found": "6.602",
       "cause": "source_error"
      }
     },
@@ -36131,6 +36262,7 @@
       "term": "A·B",
       "model": "A + B + A:B",
       "disagreement": "the fitted values and residuals of Table 5.16, and the t values of Table 5.15, follow the data's coefficients, 2.587, 6.602 and 5.946; the printed coefficients do not",
+      "found": "5.946",
       "cause": "source_error"
      }
     },
@@ -36273,6 +36405,7 @@
       "kind": "ss_residual",
       "model": "A + B + A:B",
       "disagreement": "the residual sum of squares is 185.082, which its mean square 15.423 (185.082/12) follows; the book prints 185.032",
+      "found": "185.082",
       "cause": "source_error"
      }
     },
@@ -37086,6 +37219,7 @@
       ],
       "round": 2,
       "disagreement": "the book takes the logarithm of its two standard deviations rounded to three decimals, 2 ln(5.035/.905)",
+      "found": "3.433",
       "cause": "source_rounding"
      }
     },
@@ -38898,6 +39032,7 @@
        "statistic": "ln_std_dev"
       },
       "disagreement": "the book subtracts its averages rounded to -2.55 and .313; unrounded the difference is 2.862",
+      "found": "2.862",
       "cause": "source_rounding"
      }
     },
@@ -39037,6 +39172,7 @@
        "statistic": "sn_smaller"
       },
       "disagreement": "the book's average differs by .03 to .04 from that of the runs' S/NS, which are fixed by the run averages and standard deviations it prints (both checked)",
+      "found": "-10.17",
       "cause": "unexplained"
      }
     },
@@ -39254,6 +39390,7 @@
        "statistic": "sn_smaller"
       },
       "disagreement": "the book's average differs by .03 to .04 from that of the runs' S/NS, which are fixed by the run averages and standard deviations it prints (both checked)",
+      "found": "-9.86",
       "cause": "unexplained"
      }
     },
@@ -39309,6 +39446,7 @@
        "statistic": "sn_smaller"
       },
       "disagreement": "the book's average differs by .03 to .04 from that of the runs' S/NS, which are fixed by the run averages and standard deviations it prints (both checked)",
+      "found": "1.65",
       "cause": "unexplained"
      }
     },
@@ -39501,6 +39639,7 @@
        "statistic": "sn_smaller"
       },
       "disagreement": "the book's average differs by .03 to .04 from that of the runs' S/NS, which are fixed by the run averages and standard deviations it prints (both checked)",
+      "found": "-9.64",
       "cause": "unexplained"
      }
     },
@@ -39556,6 +39695,7 @@
        "statistic": "sn_smaller"
       },
       "disagreement": "the book's average differs by .03 to .04 from that of the runs' S/NS, which are fixed by the run averages and standard deviations it prints (both checked)",
+      "found": "1.20",
       "cause": "unexplained"
      }
     },
@@ -40815,6 +40955,7 @@
        "statistic": "mean"
       },
       "disagreement": "the book's R̄ for run 4 is 3.000, but its twelve printed ranges sum to 38, an average of 3.167; the averages that include run 4 follow the 3.000",
+      "found": "3.167",
       "cause": "source_error"
      }
     },
@@ -41053,6 +41194,7 @@
        "statistic": "each"
       },
       "disagreement": "the book's averages for AB are in swapped rows: 201.9 and 5.833 are the averages at AB = +1, 199.8 and 6.292 at AB = -1; its Δ/2 are right",
+      "found": "199.8",
       "cause": "source_error"
      }
     },
@@ -41089,6 +41231,7 @@
        "statistic": "each"
       },
       "disagreement": "the book's averages for AB are in swapped rows: 201.9 and 5.833 are the averages at AB = +1, 199.8 and 6.292 at AB = -1; its Δ/2 are right",
+      "found": "201.9",
       "cause": "source_error"
      }
     },
@@ -41288,6 +41431,7 @@
        "statistic": "mean"
       },
       "disagreement": "the book's R̄ for run 4 is 3.000, but its twelve printed ranges sum to 38, an average of 3.167; the averages that include run 4 follow the 3.000",
+      "found": "6.042",
       "cause": "source_error"
      }
     },
@@ -41323,6 +41467,7 @@
        "statistic": "mean"
       },
       "disagreement": "the book's R̄ for run 4 is 3.000, but its twelve printed ranges sum to 38, an average of 3.167; the averages that include run 4 follow the 3.000",
+      "found": "-0.063",
       "cause": "source_error"
      }
     },
@@ -41393,6 +41538,7 @@
        "statistic": "mean"
       },
       "disagreement": "the book's R̄ for run 4 is 3.000, but its twelve printed ranges sum to 38, an average of 3.167; the averages that include run 4 follow the 3.000",
+      "found": "3.417",
       "cause": "source_error"
      }
     },
@@ -41428,6 +41574,7 @@
        "statistic": "mean"
       },
       "disagreement": "the book's R̄ for run 4 is 3.000, but its twelve printed ranges sum to 38, an average of 3.167; the averages that include run 4 follow the 3.000",
+      "found": "-2.69",
       "cause": "source_error"
      }
     },
@@ -41464,6 +41611,7 @@
        "statistic": "mean"
       },
       "disagreement": "the book's averages for AB are in swapped rows: 201.9 and 5.833 are the averages at AB = +1, 199.8 and 6.292 at AB = -1; its Δ/2 are right",
+      "found": "6.292",
       "cause": "source_error"
      }
     },
@@ -41500,6 +41648,7 @@
        "statistic": "mean"
       },
       "disagreement": "the book's averages for AB are in swapped rows: 201.9 and 5.833 are the averages at AB = +1, 199.8 and 6.292 at AB = -1; its Δ/2 are right",
+      "found": "5.917",
       "cause": "source_error"
      }
     },
@@ -41535,6 +41684,7 @@
        "statistic": "mean"
       },
       "disagreement": "the book's R̄ for run 4 is 3.000, but its twelve printed ranges sum to 38, an average of 3.167; the averages that include run 4 follow the 3.000",
+      "found": "-0.187",
       "cause": "source_error"
      }
     },
@@ -41729,6 +41879,7 @@
        "statistic": "std_dev"
       },
       "disagreement": "half the difference of the book's averages of Sȳ rounded to three decimals; unrounded, -0.6672",
+      "found": "-0.6672",
       "cause": "source_rounding"
      }
     },
@@ -41763,6 +41914,7 @@
        "statistic": "mean"
       },
       "disagreement": "the book's R̄ for run 4 is 3.000, but its twelve printed ranges sum to 38, an average of 3.167; the averages that include run 4 follow the 3.000",
+      "found": "6.104",
       "cause": "source_error"
      }
     },
@@ -41797,6 +41949,7 @@
        "statistic": "mean"
       },
       "disagreement": "the book's R̄ for run 4 is 3.000, but its twelve printed ranges sum to 38, an average of 3.167; the averages that include run 4 follow the 3.000",
+      "found": "-2.69",
       "cause": "source_error"
      }
     },
@@ -41835,6 +41988,7 @@
        "statistic": "each"
       },
       "disagreement": "the book solves with its rounded coefficients; unrounded they give A = .588",
+      "found": "0.588",
       "cause": "source_rounding"
      }
     },
@@ -41874,6 +42028,7 @@
        "statistic": "each"
       },
       "disagreement": "follows from the coded setting .606; from .588 the time is 27.94 minutes",
+      "found": "27.94",
       "cause": "source_rounding"
      }
     },
@@ -43683,6 +43838,7 @@
        "statistic": "std_dev"
       },
       "disagreement": "the coefficient is 0.009664; the book prints 0.00967",
+      "found": "0.00966",
       "cause": "unexplained"
      }
     },
@@ -43875,6 +44031,7 @@
        "statistic": "std_dev"
       },
       "disagreement": "the software cuts the value to the digits printed rather than rounding it",
+      "found": "-0.0197",
       "cause": "source_rounding"
      }
     },
@@ -43961,6 +44118,7 @@
        "statistic": "std_dev"
       },
       "disagreement": "the software cuts the value to the digits printed rather than rounding it",
+      "found": "-0.7835",
       "cause": "source_rounding"
      }
     },
@@ -44933,6 +45091,7 @@
        "statistic": "each"
       },
       "disagreement": "the p-values follow from about 29 degrees of freedom; the fit to the 54 readings, whose t values the book prints, leaves 39",
+      "found": "0.00382",
       "cause": "method"
      }
     },
@@ -45103,6 +45262,7 @@
        "statistic": "each"
       },
       "disagreement": "the p-values follow from about 29 degrees of freedom; the fit to the 54 readings, whose t values the book prints, leaves 39",
+      "found": "0.01107",
       "cause": "method"
      }
     },
@@ -45189,6 +45349,7 @@
        "statistic": "each"
       },
       "disagreement": "the p-values follow from about 29 degrees of freedom; the fit to the 54 readings, whose t values the book prints, leaves 39",
+      "found": "0.02258",
       "cause": "method"
      }
     },
@@ -45231,6 +45392,7 @@
        "statistic": "each"
       },
       "disagreement": "the software cuts the value to the digits printed rather than rounding it",
+      "found": "-0.0008",
       "cause": "source_rounding"
      }
     },
@@ -45277,6 +45439,7 @@
        "statistic": "each"
       },
       "disagreement": "the p-values follow from about 29 degrees of freedom; the fit to the 54 readings, whose t values the book prints, leaves 39",
+      "found": "0.99230",
       "cause": "method"
      }
     },
@@ -45363,6 +45526,7 @@
        "statistic": "each"
       },
       "disagreement": "the p-values follow from about 29 degrees of freedom; the fit to the 54 readings, whose t values the book prints, leaves 39",
+      "found": "0.59224",
       "cause": "method"
      }
     },
@@ -45449,6 +45613,7 @@
        "statistic": "each"
       },
       "disagreement": "the p-values follow from about 29 degrees of freedom; the fit to the 54 readings, whose t values the book prints, leaves 39",
+      "found": "0.83412",
       "cause": "method"
      }
     },
@@ -45535,6 +45700,7 @@
        "statistic": "each"
       },
       "disagreement": "the p-values follow from about 29 degrees of freedom; the fit to the 54 readings, whose t values the book prints, leaves 39",
+      "found": "0.01123",
       "cause": "method"
      }
     },
@@ -45621,6 +45787,7 @@
        "statistic": "each"
       },
       "disagreement": "the p-values follow from about 29 degrees of freedom; the fit to the 54 readings, whose t values the book prints, leaves 39",
+      "found": "0.00000",
       "cause": "method"
      }
     },
@@ -45707,6 +45874,7 @@
        "statistic": "each"
       },
       "disagreement": "the p-values follow from about 29 degrees of freedom; the fit to the 54 readings, whose t values the book prints, leaves 39",
+      "found": "0.12551",
       "cause": "method"
      }
     },
@@ -45771,6 +45939,7 @@
        "statistic": "each"
       },
       "disagreement": "the software cuts the value to the digits printed rather than rounding it",
+      "found": "-1.6434",
       "cause": "source_rounding"
      }
     },
@@ -45795,6 +45964,7 @@
        "statistic": "each"
       },
       "disagreement": "the p-values follow from about 29 degrees of freedom; the fit to the 54 readings, whose t values the book prints, leaves 39",
+      "found": "0.10834",
       "cause": "method"
      }
     },
@@ -45881,6 +46051,7 @@
        "statistic": "each"
       },
       "disagreement": "the p-values follow from about 29 degrees of freedom; the fit to the 54 readings, whose t values the book prints, leaves 39",
+      "found": "0.02163",
       "cause": "method"
      }
     },
@@ -45967,6 +46138,7 @@
        "statistic": "each"
       },
       "disagreement": "the p-values follow from about 29 degrees of freedom; the fit to the 54 readings, whose t values the book prints, leaves 39",
+      "found": "0.00301",
       "cause": "method"
      }
     },
@@ -48109,6 +48281,7 @@
       "term": "N",
       "model": "T + TE + N + T:TE + T:N + TE:N + I(T ** 2) + I(TE ** 2) + I(N ** 2)",
       "disagreement": "the coefficient is 19.97, which rounds to 20.0; the software cuts it to 19.9",
+      "found": "20.0",
       "cause": "source_rounding"
      }
     },
@@ -48632,6 +48805,7 @@
       "term": "T",
       "model": "T + TE + N + I(T ** 2)",
       "disagreement": "the standard error is 6.9989, which rounds to 6.999; the software cuts it to 6.998",
+      "found": "6.999",
       "cause": "source_rounding"
      }
     },
@@ -48664,6 +48838,7 @@
       "term": "TE",
       "model": "T + TE + N + I(T ** 2)",
       "disagreement": "the standard error is 6.9989, which rounds to 6.999; the software cuts it to 6.998",
+      "found": "6.999",
       "cause": "source_rounding"
      }
     },
@@ -48711,6 +48886,7 @@
       "term": "N",
       "model": "T + TE + N + I(T ** 2)",
       "disagreement": "the coefficient is 19.97, which rounds to 20.0; the software cuts it to 19.9",
+      "found": "20.0",
       "cause": "source_rounding"
      }
     },
@@ -48728,6 +48904,7 @@
       "term": "N",
       "model": "T + TE + N + I(T ** 2)",
       "disagreement": "the standard error is 6.9989, which rounds to 6.999; the software cuts it to 6.998",
+      "found": "6.999",
       "cause": "source_rounding"
      }
     },
@@ -48760,6 +48937,7 @@
       "term": "N",
       "model": "T + TE + N + I(T ** 2)",
       "disagreement": "the p-value is 0.0095, which rounds to 0.01; the software cuts it to 0.00",
+      "found": "0.01",
       "cause": "source_rounding"
      }
     },
@@ -48968,6 +49146,7 @@
       "term": "N",
       "model": "T + TE + N + I(T ** 2)",
       "disagreement": "the coefficient is 19.97, which rounds to 20.0; the software cuts it to 19.9",
+      "found": "20.0",
       "cause": "source_rounding"
      }
     },
@@ -49007,6 +49186,7 @@
       },
       "bound": "ci_low",
       "disagreement": "the library's 95% interval for the mean there is [92.1, 142.5], about the same 117.3; the book's is wider and its method is not stated",
+      "found": "92.1",
       "cause": "method"
      }
     },
@@ -49031,6 +49211,7 @@
       },
       "bound": "ci_high",
       "disagreement": "the library's 95% interval for the mean there is [92.1, 142.5], about the same 117.3; the book's is wider and its method is not stated",
+      "found": "142.5",
       "cause": "method"
      }
     },
@@ -49418,6 +49599,7 @@
        "PHO": 0
       },
       "disagreement": "342.0 - 15.2 is 326.8; the book prints 323.8",
+      "found": "326.8",
       "cause": "source_error"
      }
     },
@@ -49441,6 +49623,7 @@
        "PHO": 0
       },
       "disagreement": "the fitted model gives 346.81, which rounds to 346.8; the book prints 346.9",
+      "found": "346.8",
       "cause": "source_rounding"
      }
     },
@@ -49860,6 +50043,7 @@
       "term": "Intercept",
       "model": "T + TE + N + I(T ** 2) + T:TE + T:N + I(TE ** 2) + TE:N + I(N ** 2)",
       "disagreement": "the intercept is 314.6875; the book prints 314.786500, two digits exchanged",
+      "found": "314.687500",
       "cause": "source_error"
      }
     },
@@ -50483,6 +50667,7 @@
       "kind": "f_regression",
       "model": "T + TE + N + I(T ** 2) + T:TE + T:N + I(TE ** 2) + TE:N + I(N ** 2)",
       "disagreement": "the F ratio is 307.18; the book prints 307.20",
+      "found": "307.18",
       "cause": "source_rounding"
      }
     },
@@ -52430,6 +52615,7 @@
       "kind": "f_regression",
       "model": "T + TE + N + I(T ** 2) + T:TE + T:N + I(TE ** 2) + TE:N + I(N ** 2)",
       "disagreement": "the F ratio is 120.74 (its mean squares, 94174.9/780.0, give 120.74 too); the book prints 120.70",
+      "found": "120.74",
       "cause": "source_rounding"
      }
     },
@@ -53223,6 +53409,7 @@
        "N": -1
       },
       "disagreement": "the model gives 39.95, which rounds to 40.0; the book prints 39.9",
+      "found": "40.0",
       "cause": "source_rounding"
      }
     },
@@ -53282,6 +53469,7 @@
        "N": -1
       },
       "disagreement": "the model gives 39.95, which rounds to 40.0; the book prints 39.9",
+      "found": "40.0",
       "cause": "source_rounding"
      }
     },
@@ -53341,6 +53529,7 @@
        "N": -1
       },
       "disagreement": "the model gives 39.95, which rounds to 40.0; the book prints 39.9",
+      "found": "40.0",
       "cause": "source_rounding"
      }
     },
@@ -54173,6 +54362,7 @@
       "term": "TE",
       "model": "T + TE + N + I(T ** 2) + I(N ** 2)",
       "disagreement": "the significance column repeats Table 5.38's (0.0016, 0.0802, 0.0656); the t values printed beside them give 0.0113",
+      "found": "0.0113",
       "cause": "source_error"
      }
     },
@@ -54265,6 +54455,7 @@
       "term": "T²",
       "model": "T + TE + N + I(T ** 2) + I(N ** 2)",
       "disagreement": "the significance column repeats Table 5.38's (0.0016, 0.0802, 0.0656); the t values printed beside them give 6e-7",
+      "found": "0.0000",
       "cause": "source_error"
      }
     },
@@ -54327,6 +54518,7 @@
       "term": "N²",
       "model": "T + TE + N + I(T ** 2) + I(N ** 2)",
       "disagreement": "the significance column repeats Table 5.38's (0.0016, 0.0802, 0.0656); the t values printed beside them give 0.068",
+      "found": "0.0683",
       "cause": "source_error"
      }
     },
@@ -54581,6 +54773,7 @@
        "N": -1
       },
       "disagreement": "the model gives 93.296, which rounds to 93.3; the book prints 93.2",
+      "found": "93.3",
       "cause": "source_rounding"
      }
     },
@@ -57440,6 +57633,7 @@
        "statistic": "each"
       },
       "disagreement": "worked from the rounded effect, 24 x (2.67/2)² = 42.77; the readings give 42.667",
+      "found": "42.67",
       "cause": "source_rounding"
      }
     },
@@ -57692,6 +57886,7 @@
        "statistic": "each"
       },
       "disagreement": "worked from the rounded effect, 24 x (1.33/2)² = 10.61; the readings give 10.667",
+      "found": "10.67",
       "cause": "source_rounding"
      }
     },
@@ -57843,6 +58038,7 @@
        "statistic": "each"
       },
       "disagreement": "the readings give F = 58.189, which rounds to 58.19; the answer's 58.20 is worked from rounded sums of squares",
+      "found": "58.19",
       "cause": "source_rounding"
      }
     },
@@ -58844,6 +59040,7 @@
        "statistic": "mean"
       },
       "disagreement": "the four readings average 305.75, which rounds to 306; the book cuts it to 305",
+      "found": "306",
       "cause": "source_rounding"
      }
     },
@@ -59249,6 +59446,7 @@
        "statistic": "mean"
       },
       "disagreement": "the sixteen readings average 199.25, which rounds to 199; the book prints 200",
+      "found": "199",
       "cause": "source_rounding"
      }
     },
@@ -59335,6 +59533,7 @@
        "statistic": "sn_smaller"
       },
       "disagreement": "the four S/N average -42.918, which rounds to -42.92; the book cuts it to -42.91",
+      "found": "-42.92",
       "cause": "source_rounding"
      }
     },
@@ -59365,6 +59564,7 @@
        "statistic": "mean"
       },
       "disagreement": "the sixteen readings average 254.0, which rounds to 254; the book prints 255",
+      "found": "254",
       "cause": "source_error"
      }
     },
@@ -59395,6 +59595,7 @@
        "statistic": "sn_smaller"
       },
       "disagreement": "the four S/N average -48.118, which rounds to -48.12; the book cuts it to -48.11",
+      "found": "-48.12",
       "cause": "source_rounding"
      }
     },
@@ -59748,6 +59949,7 @@
        "statistic": "sn_smaller"
       },
       "disagreement": "-45.52 + 1.35 + 2.60 is -41.57; the book drops the minus sign",
+      "found": "-41.57",
       "cause": "source_error"
      }
     }
@@ -62786,6 +62988,7 @@
       "method": "stationary_point",
       "model": "w1 + w1:w2 + I(w1 ** 2) + I(w2 ** 2)",
       "disagreement": "the book multiplies its rounded w2 = .140 by 2.682, giving .3755; unrounded the stationary point has w1 = .3756",
+      "found": "0.376",
       "cause": "source_rounding"
      }
     },
@@ -62804,6 +63007,7 @@
       "method": "stationary_point",
       "model": "w1 + w1:w2 + I(w1 ** 2) + I(w2 ** 2)",
       "disagreement": "the eigenvalues of B are -6.4174 and -2.4328, from the fitted coefficients and from the printed ones alike; the book prints -6.419",
+      "found": "-6.417",
       "cause": "unexplained"
      }
     },
@@ -62838,6 +63042,7 @@
       "method": "stationary_point",
       "model": "w1 + w1:w2 + I(w1 ** 2) + I(w2 ** 2)",
       "disagreement": "307 + 50(.375) from the rounded w1; unrounded, 307 + 50(.3756) = 325.78",
+      "found": "325.78",
       "cause": "source_rounding"
      }
     },
@@ -63287,6 +63492,7 @@
       "kind": "ss_total",
       "model": "months",
       "disagreement": "the book adds its rounded sums of squares, 1134.9 + 4844.3; unrounded the total is 5979.27",
+      "found": "5979.3",
       "cause": "source_rounding"
      }
     },
@@ -63905,6 +64111,7 @@
        7
       ],
       "disagreement": "the four S/N at level 2 of BC average 11.625; the book prints 11.60",
+      "found": "11.62",
       "cause": "source_rounding"
      }
     },
@@ -64516,6 +64723,7 @@
        "statistic": "mean"
       },
       "disagreement": "the average stresses at C = yes and C = no are 6.515 and -2.18, which differ by 8.695; the book prints 8.690",
+      "found": "8.695",
       "cause": "source_rounding"
      }
     },
@@ -69838,6 +70046,7 @@
       "model": "CS + PS + SERV + SLOTS + I(CS ** 2) + I(PS ** 2) + I(SERV ** 2) + I(SLOTS ** 2) + CS:PS + CS:SERV + CS:SLOTS + PS:SERV + PS:SLOTS + SERV:SLOTS",
       "response": "MPD",
       "disagreement": "the lack of fit's p-value is 0.147, which rounds to .15; the text cuts it to .14",
+      "found": "0.15",
       "cause": "source_rounding"
      }
     },
@@ -70459,6 +70668,7 @@
        "statistic": "mean"
       },
       "disagreement": "runs 1, 2, 7 and 8 average 1.471; with 1.705 at R-P = - the two must sum to twice the grand mean, 3.176, which 1.477 does not",
+      "found": "1.471",
       "cause": "source_error"
      }
     },
@@ -70717,6 +70927,7 @@
        "statistic": "each"
       },
       "disagreement": "the book works 8[(y+ - 1.588)² + (y- - 1.588)²] from its averages rounded to three decimals; unrounded, 1.3168",
+      "found": "1.317",
       "cause": "source_rounding"
      }
     },
@@ -70763,6 +70974,7 @@
        "statistic": "each"
       },
       "disagreement": "the book works 8[(y+ - 1.588)² + (y- - 1.588)²] from its averages rounded to three decimals; unrounded, 1.3168",
+      "found": "1.317",
       "cause": "source_rounding"
      }
     },
@@ -70787,6 +70999,7 @@
        "statistic": "each"
       },
       "disagreement": "the book divides by its error mean square rounded to 0.001; the unrounded 0.00107 gives F = 1232",
+      "found": "1232",
       "cause": "source_rounding"
      }
     },
@@ -70811,6 +71024,7 @@
        "statistic": "each"
       },
       "disagreement": "the book works 8[(y+ - 1.588)² + (y- - 1.588)²] from its averages rounded to three decimals; unrounded, 1.0661",
+      "found": "1.066",
       "cause": "source_rounding"
      }
     },
@@ -70857,6 +71071,7 @@
        "statistic": "each"
       },
       "disagreement": "the book works 8[(y+ - 1.588)² + (y- - 1.588)²] from its averages rounded to three decimals; unrounded, 1.0661",
+      "found": "1.066",
       "cause": "source_rounding"
      }
     },
@@ -70881,6 +71096,7 @@
        "statistic": "each"
       },
       "disagreement": "the book divides by its error mean square rounded to 0.001; the unrounded 0.00107 gives F = 997.5",
+      "found": "997",
       "cause": "source_rounding"
      }
     },
@@ -70905,6 +71121,7 @@
        "statistic": "each"
       },
       "disagreement": "the book works 8[(y+ - 1.588)² + (y- - 1.588)²] from its averages rounded to three decimals; unrounded, 0.2836",
+      "found": "0.284",
       "cause": "source_rounding"
      }
     },
@@ -70951,6 +71168,7 @@
        "statistic": "each"
       },
       "disagreement": "the book works 8[(y+ - 1.588)² + (y- - 1.588)²] from its averages rounded to three decimals; unrounded, 0.2836",
+      "found": "0.284",
       "cause": "source_rounding"
      }
     },
@@ -70975,6 +71193,7 @@
        "statistic": "each"
       },
       "disagreement": "the book divides by its error mean square rounded to 0.001; the unrounded 0.00107 gives F = 265.3",
+      "found": "265",
       "cause": "source_rounding"
      }
     },
@@ -71065,6 +71284,7 @@
        "statistic": "each"
       },
       "disagreement": "the book divides by its error mean square rounded to 0.001; the unrounded 0.00107 gives F = 204.5",
+      "found": "204",
       "cause": "source_rounding"
      }
     },
@@ -71155,6 +71375,7 @@
        "statistic": "each"
       },
       "disagreement": "the book divides by its error mean square rounded to 0.001; the unrounded 0.00107 gives F = 26.25",
+      "found": "26",
       "cause": "source_rounding"
      }
     },
@@ -71245,6 +71466,7 @@
        "statistic": "each"
       },
       "disagreement": "the book divides by its error mean square rounded to 0.001; the unrounded 0.00107 gives F = 31.16",
+      "found": "31",
       "cause": "source_rounding"
      }
     },
@@ -71953,6 +72175,7 @@
        "statistic": "mean"
       },
       "disagreement": "the two readings average 2996.91; the book's 2946.91, 50 lower, is the value its averages, prediction and deviation use",
+      "found": "2996.91",
       "cause": "source_error"
      }
     },
@@ -73267,6 +73490,7 @@
        ]
       ],
       "disagreement": "the book's equation [8] gives 4836.01, from which the printed deviation of 15.05% follows; the printed 4863.01 has two digits exchanged",
+      "found": "4836.01",
       "cause": "source_error"
      }
     },
@@ -73462,6 +73686,7 @@
        ]
       ],
       "disagreement": "(3857.92 - 5125.97)/3857.92 x 100 is -32.87; the book prints -33.13",
+      "found": "-32.87",
       "cause": "source_error"
      }
     },
@@ -74800,6 +75025,7 @@
        "statistic": "std_dev"
       },
       "disagreement": "the two readings have a standard deviation of 0.02828, which rounds to 0.0283; the book cuts it to 0.0282",
+      "found": "0.0283",
       "cause": "source_rounding"
      }
     },
@@ -74823,6 +75049,7 @@
        "statistic": "std_dev"
       },
       "disagreement": "the two readings have a standard deviation of 0.2828, which rounds to 0.283; the book cuts it to 0.282",
+      "found": "0.283",
       "cause": "source_rounding"
      }
     },
@@ -74867,6 +75094,7 @@
        "statistic": "std_dev"
       },
       "disagreement": "the two readings have a standard deviation of 0.2828, which rounds to 0.283; the book cuts it to 0.282",
+      "found": "0.283",
       "cause": "source_rounding"
      }
     },
@@ -75243,6 +75471,7 @@
        "round": 3
       },
       "disagreement": "the printed Ln(S) of runs 3 and 4, 37.593 and 37.881, average 37.737, as printed for C (+); the book prints 37.731",
+      "found": "37.737",
       "cause": "source_error"
      }
     },
@@ -75494,6 +75723,7 @@
        "statistic": "each"
       },
       "disagreement": "the coefficient of A is 0.6925, half the effect 1.39; the equation printed beside the vector has 0.69",
+      "found": "0.69",
       "cause": "source_error"
      }
     },
@@ -75867,6 +76097,7 @@
        "statistic": "each"
       },
       "disagreement": "the book works the analysis of variance from the coefficients rounded to two decimals (B'X'Y = 40.892); with the fitted coefficients SSR = 11.093",
+      "found": "11.093",
       "cause": "source_rounding"
      }
     },
@@ -75890,6 +76121,7 @@
        "statistic": "each"
       },
       "disagreement": "the book works the analysis of variance from the coefficients rounded to two decimals (B'X'Y = 40.892); the fitted model leaves 0.2058, the pure error of the four duplicate pairs",
+      "found": "0.2058",
       "cause": "source_rounding"
      }
     },
@@ -75998,6 +76230,7 @@
        "statistic": "each"
       },
       "disagreement": "the book works the analysis of variance from the coefficients rounded to two decimals (B'X'Y = 40.892); unrounded, 11.093/3 = 3.698",
+      "found": "3.698",
       "cause": "source_rounding"
      }
     },
@@ -76021,6 +76254,7 @@
        "statistic": "each"
       },
       "disagreement": "the book works the analysis of variance from the coefficients rounded to two decimals (B'X'Y = 40.892); unrounded, 0.2058/4 = 0.05145",
+      "found": "0.0514",
       "cause": "source_rounding"
      }
     },
@@ -76044,6 +76278,7 @@
        "statistic": "each"
       },
       "disagreement": "the book works the analysis of variance from the coefficients rounded to two decimals (B'X'Y = 40.892); unrounded, F = 71.87",
+      "found": "71.87",
       "cause": "source_rounding"
      }
     },
@@ -76087,6 +76322,7 @@
        "statistic": "each"
       },
       "disagreement": "the book works the analysis of variance from the coefficients rounded to two decimals (B'X'Y = 40.892); unrounded, R² = 0.9818",
+      "found": "0.982",
       "cause": "source_rounding"
      }
     },
@@ -76130,6 +76366,7 @@
        "statistic": "each"
       },
       "disagreement": "the book divides the rounded coefficient by the square root of 0.0707 x 0.125, its error mean square from the rounded coefficients; unrounded, t = 8.64",
+      "found": "8.635",
       "cause": "source_rounding"
      }
     },
@@ -76154,6 +76391,7 @@
        "statistic": "each"
       },
       "disagreement": "the book divides the rounded coefficient by the square root of 0.0707 x 0.125, its error mean square from the rounded coefficients; unrounded, t = -4.15",
+      "found": "-4.15",
       "cause": "source_rounding"
      }
     },
@@ -76178,6 +76416,7 @@
        "statistic": "each"
       },
       "disagreement": "the book divides the rounded coefficient by the square root of 0.0707 x 0.125, its error mean square from the rounded coefficients; unrounded, t = 11.13",
+      "found": "11.129",
       "cause": "source_rounding"
      }
     },
@@ -76221,6 +76460,7 @@
        "statistic": "each"
       },
       "disagreement": "the fitted coefficients give -0.681 and the rounded ones (0.3 - 1.93 + 0.69 + 0.33)/0.89 = -0.685; the book prints -0.67",
+      "found": "-0.68",
       "cause": "unexplained"
      }
     },
@@ -77495,6 +77735,7 @@
       "model": "W + X + X:XL + ZL + B + W:WL + WL + X:Z",
       "complement": true,
       "disagreement": "Design Cube's probability is not one less the p-value of F on 1 and 7 degrees of freedom, 0.99652; the book warns that the column 'may not be accurate'",
+      "found": "0.9965",
       "cause": "method"
      }
     },
@@ -77513,6 +77754,7 @@
       "term": "W",
       "model": "W + X + X:XL + ZL + B + W:WL + WL + X:Z",
       "disagreement": "the coefficient is {0}; Q-EDGE cuts it to the digits it prints rather than rounding",
+      "found": "1.55",
       "cause": "source_rounding"
      }
     },
@@ -77592,6 +77834,7 @@
       "model": "W + X + X:XL + ZL + B + W:WL + WL + X:Z",
       "complement": true,
       "disagreement": "Design Cube's probability is not one less the p-value of F on 1 and 7 degrees of freedom, 0.999987; the book warns that the column 'may not be accurate'",
+      "found": "1.0000",
       "cause": "method"
      }
     },
@@ -77780,6 +78023,7 @@
       "model": "W + X + X:XL + ZL + B + W:WL + WL + X:Z",
       "complement": true,
       "disagreement": "Design Cube's probability is not one less the p-value of F on 1 and 7 degrees of freedom, 0.99652; the book warns that the column 'may not be accurate'",
+      "found": "0.9965",
       "cause": "method"
      }
     },
@@ -77798,6 +78042,7 @@
       "term": "ZL",
       "model": "W + X + X:XL + ZL + B + W:WL + WL + X:Z",
       "disagreement": "the coefficient is {0}; Q-EDGE cuts it to the digits it prints rather than rounding",
+      "found": "1.55",
       "cause": "source_rounding"
      }
     },
@@ -77877,6 +78122,7 @@
       "model": "W + X + X:XL + ZL + B + W:WL + WL + X:Z",
       "complement": true,
       "disagreement": "Design Cube's probability is not one less the p-value of F on 1 and 7 degrees of freedom, 0.99999999; the book warns that the column 'may not be accurate'",
+      "found": "1.0000",
       "cause": "method"
      }
     },
@@ -77972,6 +78218,7 @@
       "model": "W + X + X:XL + ZL + B + W:WL + WL + X:Z",
       "complement": true,
       "disagreement": "Design Cube's probability is not one less the p-value of F on 1 and 7 degrees of freedom, 0.93242; the book warns that the column 'may not be accurate'",
+      "found": "0.9324",
       "cause": "method"
      }
     },
@@ -78067,6 +78314,7 @@
       "model": "W + X + X:XL + ZL + B + W:WL + WL + X:Z",
       "complement": true,
       "disagreement": "Design Cube's probability is not one less the p-value of F on 1 and 7 degrees of freedom, 0.99966; the book warns that the column 'may not be accurate'",
+      "found": "0.9997",
       "cause": "method"
      }
     },
@@ -94028,6 +94276,7 @@
       "model": "PRS + PWR + PRS:PWR",
       "response": "et1",
       "disagreement": "fitted to the settings as printed (factorial points at 220/280, 90/135 and 24/36, the centre power at 113) the library finds -277.16; the software's settings are not printed, and the design's exact ones (factorial points at 1/1.682 of the limits) give -280.14",
+      "found": "-277.16",
       "cause": "source_rounding"
      }
     },
@@ -94062,6 +94311,7 @@
       "model": "PRS + PWR + PRS:PWR",
       "response": "et1",
       "disagreement": "fitted to the settings as printed (factorial points at 220/280, 90/135 and 24/36, the centre power at 113) the library finds -211.33; the software's settings are not printed, and the design's exact ones (factorial points at 1/1.682 of the limits) give -212.84",
+      "found": "-211.33",
       "cause": "source_rounding"
      }
     },
@@ -94109,6 +94359,7 @@
       "model": "PRS + PWR + PRS:PWR",
       "response": "et1",
       "disagreement": "fitted to the settings as printed (factorial points at 220/280, 90/135 and 24/36, the centre power at 113) the library finds 71.56; the software's settings are not printed, and the design's exact ones (factorial points at 1/1.682 of the limits) give 74.14",
+      "found": "71.56",
       "cause": "source_rounding"
      }
     },
@@ -94143,6 +94394,7 @@
       "model": "PRS + PWR + FLW + I(FLW ** 2)",
       "response": "sel",
       "disagreement": "fitted to the settings as printed (factorial points at 220/280, 90/135 and 24/36, the centre power at 113) the library finds 0.6926; the software's settings are not printed, and the design's exact ones (factorial points at 1/1.682 of the limits) give 0.6958",
+      "found": "0.693",
       "cause": "source_rounding"
      }
     },
@@ -94208,6 +94460,7 @@
       "model": "PRS + PWR + FLW + I(FLW ** 2)",
       "response": "sel",
       "disagreement": "fitted to the settings as printed (factorial points at 220/280, 90/135 and 24/36, the centre power at 113) the library finds 0.66482; the software's settings are not printed, and the design's exact ones (factorial points at 1/1.682 of the limits) give 0.66478",
+      "found": "0.665",
       "cause": "source_rounding"
      }
     },
@@ -94225,6 +94478,7 @@
       "model": "PRS + PWR + FLW + I(FLW ** 2)",
       "response": "sel",
       "disagreement": "fitted to the settings as printed (factorial points at 220/280, 90/135 and 24/36, the centre power at 113) the library finds 0.4928; the software's settings are not printed, and the design's exact ones (factorial points at 1/1.682 of the limits) give 0.4907",
+      "found": "0.493",
       "cause": "source_rounding"
      }
     },
@@ -94473,6 +94727,7 @@
       },
       "response": "et1",
       "disagreement": "fitted to the settings as printed (factorial points at 220/280, 90/135 and 24/36, the centre power at 113) the library finds 1548.4; the software's settings are not printed, and the design's exact ones (factorial points at 1/1.682 of the limits) give 1550.9",
+      "found": "1548",
       "cause": "source_rounding"
      }
     },
@@ -94517,6 +94772,7 @@
       "bound": "ci_low",
       "response": "et1",
       "disagreement": "the library's 95% confidence interval for the mean is 1504 to 1592, and its prediction interval for a new run 1390 to 1706; the printed limits sit about 71 either side of 1549, one RMS error",
+      "found": "1504",
       "cause": "method"
      }
     },
@@ -94541,6 +94797,7 @@
       "bound": "ci_high",
       "response": "et1",
       "disagreement": "the library's 95% confidence interval for the mean is 1504 to 1592, and its prediction interval for a new run 1390 to 1706; the printed limits sit about 71 either side of 1549, one RMS error",
+      "found": "1592",
       "cause": "method"
      }
     },
@@ -94565,6 +94822,7 @@
       "bound": "ci_low",
       "response": "sel",
       "disagreement": "the library's 95% confidence interval for the mean is 3.39 to 4.28, and its prediction interval for a new run 3.11 to 4.56",
+      "found": "3.4",
       "cause": "unexplained"
      }
     },
@@ -94589,6 +94847,7 @@
       "bound": "ci_high",
       "response": "sel",
       "disagreement": "the library's 95% confidence interval for the mean is 3.39 to 4.28, and its prediction interval for a new run 3.11 to 4.56",
+      "found": "4.3",
       "cause": "unexplained"
      }
     },
@@ -95214,6 +95473,7 @@
        "statistic": "mean"
       },
       "disagreement": "Table 1 as printed gives 314.7. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; with those readings it is 336.9, which the book may have cut to 337",
+      "found": "315",
       "cause": "source_error"
      }
     },
@@ -95245,6 +95505,7 @@
        "statistic": "mean"
       },
       "disagreement": "Table 1 as printed gives 333.6. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; with those readings it is 339.6, which the book may have cut to 339",
+      "found": "334",
       "cause": "source_error"
      }
     },
@@ -95305,6 +95566,7 @@
        "statistic": "mean"
       },
       "disagreement": "Table 1 as printed gives 357.3. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; with those readings it is 363.3",
+      "found": "357",
       "cause": "source_error"
      }
     },
@@ -95336,6 +95598,7 @@
        "statistic": "mean"
       },
       "disagreement": "Table 1 as printed gives 243.7. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; with those readings it is 265.7, which the book may have cut to 265",
+      "found": "244",
       "cause": "source_error"
      }
     },
@@ -95396,6 +95659,7 @@
        "statistic": "mean"
       },
       "disagreement": "Table 1 as printed gives 327.4. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; with those readings it is 333.4",
+      "found": "327",
       "cause": "source_error"
      }
     },
@@ -95427,6 +95691,7 @@
        "statistic": "mean"
       },
       "disagreement": "Table 1 as printed gives 253.6. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; with those readings it is 275.6",
+      "found": "254",
       "cause": "source_error"
      }
     },
@@ -95487,6 +95752,7 @@
        "statistic": "mean"
       },
       "disagreement": "Table 1 as printed gives 279.6. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; factor D's averages follow from neither reading",
+      "found": "280",
       "cause": "unexplained"
      }
     },
@@ -95518,6 +95784,7 @@
        "statistic": "mean"
       },
       "disagreement": "Table 1 as printed gives 298.3. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; factor D's averages follow from neither reading",
+      "found": "298",
       "cause": "unexplained"
      }
     },
@@ -95549,6 +95816,7 @@
        "statistic": "mean"
       },
       "disagreement": "Table 1 as printed gives 349.8. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; factor D's averages follow from neither reading",
+      "found": "350",
       "cause": "unexplained"
      }
     },
@@ -95609,6 +95877,7 @@
        "statistic": "mean"
       },
       "disagreement": "Table 1 as printed gives 303.1. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; with those readings it is 331.1",
+      "found": "303",
       "cause": "source_error"
      }
     },
@@ -95698,6 +95967,7 @@
        "statistic": "mean"
       },
       "disagreement": "Table 1 as printed gives 268.4. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; with those readings it is 290.4",
+      "found": "268",
       "cause": "source_error"
      }
     },
@@ -95729,6 +95999,7 @@
        "statistic": "mean"
       },
       "disagreement": "Table 1 as printed gives 411.9. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; with those readings it is 417.9",
+      "found": "412",
       "cause": "source_error"
      }
     },
@@ -95789,6 +96060,7 @@
        "statistic": "mean"
       },
       "disagreement": "Table 1 as printed gives 265.6. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; with those readings it is 287.6",
+      "found": "266",
       "cause": "source_error"
      }
     },
@@ -95820,6 +96092,7 @@
        "statistic": "mean"
       },
       "disagreement": "Table 1 as printed gives 534.4. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; with those readings it is 540.4",
+      "found": "534",
       "cause": "source_error"
      }
     },
@@ -95854,6 +96127,7 @@
        "statistic": "mean"
       },
       "disagreement": "Table 1 as printed gives 398.9. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; with those readings it is 417.5, which the book may have cut to 417",
+      "found": "399",
       "cause": "source_error"
      }
     },
@@ -95917,6 +96191,7 @@
        "statistic": "ln_std_dev"
       },
       "disagreement": "Table 1 as printed gives 5.270. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; with those readings it is 5.48",
+      "found": "5.27",
       "cause": "source_error"
      }
     },
@@ -95977,6 +96252,7 @@
        "statistic": "ln_std_dev"
       },
       "disagreement": "Table 1 as printed gives 5.255. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; it sits on the rounding boundary between 5.25 and 5.26",
+      "found": "5.25",
       "cause": "source_rounding"
      }
     },
@@ -96037,6 +96313,7 @@
        "statistic": "ln_std_dev"
       },
       "disagreement": "Table 1 as printed gives 5.052. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; with those readings it is 5.26",
+      "found": "5.05",
       "cause": "source_error"
      }
     },
@@ -96097,6 +96374,7 @@
        "statistic": "ln_std_dev"
       },
       "disagreement": "Table 1 as printed gives 5.438. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; it rounds to 5.44 with either reading",
+      "found": "5.44",
       "cause": "source_rounding"
      }
     },
@@ -96128,6 +96406,7 @@
        "statistic": "ln_std_dev"
       },
       "disagreement": "Table 1 as printed gives 5.052. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; with those readings it is 5.264, which rounds to 5.26",
+      "found": "5.05",
       "cause": "source_error"
      }
     },
@@ -96188,6 +96467,7 @@
        "statistic": "ln_std_dev"
       },
       "disagreement": "Table 1 as printed gives 5.125. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; factor D's averages follow from neither reading",
+      "found": "5.13",
       "cause": "unexplained"
      }
     },
@@ -96219,6 +96499,7 @@
        "statistic": "ln_std_dev"
       },
       "disagreement": "Table 1 as printed gives 5.120. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; factor D's averages follow from neither reading",
+      "found": "5.12",
       "cause": "unexplained"
      }
     },
@@ -96250,6 +96531,7 @@
        "statistic": "ln_std_dev"
       },
       "disagreement": "Table 1 as printed gives 5.694. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; factor D's averages follow from neither reading",
+      "found": "5.69",
       "cause": "unexplained"
      }
     },
@@ -96310,6 +96592,7 @@
        "statistic": "ln_std_dev"
       },
       "disagreement": "Table 1 as printed gives 5.196. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; with those readings it is 5.404, which rounds to 5.40",
+      "found": "5.20",
       "cause": "source_error"
      }
     },
@@ -96399,6 +96682,7 @@
        "statistic": "ln_std_dev"
       },
       "disagreement": "Table 1 as printed gives 5.103. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; with those readings it is 5.315, which rounds to 5.32",
+      "found": "5.10",
       "cause": "source_error"
      }
     },
@@ -96430,6 +96714,7 @@
        "statistic": "ln_std_dev"
       },
       "disagreement": "Table 1 as printed gives 5.599. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; it rounds to 5.60 with either reading",
+      "found": "5.60",
       "cause": "source_rounding"
      }
     },
@@ -96490,6 +96775,7 @@
        "statistic": "ln_std_dev"
       },
       "disagreement": "Table 1 as printed gives 5.541. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; with those readings it is 5.75",
+      "found": "5.54",
       "cause": "source_error"
      }
     },
@@ -96553,6 +96839,7 @@
        "statistic": "ln_std_dev"
       },
       "disagreement": "Table 1 as printed gives 5.426. Most of Tables 2 and 3 follow if run 2's X3 is read as 681 (printed 285) and run 4's X1 as 149 (printed 41), which may be misprints; with those readings it is 5.56",
+      "found": "5.43",
       "cause": "source_error"
      }
     },
@@ -101229,6 +101516,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed sum of squares; in Yates order the library's A is 0.00451",
+      "found": "0.0045",
       "cause": "source_error"
      }
     },
@@ -101253,6 +101541,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed half effect; in Yates order the library's A is -0.0168",
+      "found": "-0.017",
       "cause": "source_error"
      }
     },
@@ -101277,6 +101566,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed mean square; in Yates order the library's A is 0.00451",
+      "found": "0.0045",
       "cause": "source_error"
      }
     },
@@ -101301,6 +101591,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed F ratio; in Yates order the library's A is 1.083",
+      "found": "1.083",
       "cause": "source_error"
      }
     },
@@ -101325,6 +101616,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed sum of squares; in Yates order the library's B is 0.00214",
+      "found": "0.0021",
       "cause": "source_error"
      }
     },
@@ -101349,6 +101641,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed half effect; in Yates order the library's B is -0.0116",
+      "found": "-0.012",
       "cause": "source_error"
      }
     },
@@ -101373,6 +101666,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed mean square; in Yates order the library's B is 0.00214",
+      "found": "0.0021",
       "cause": "source_error"
      }
     },
@@ -101397,6 +101691,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed F ratio; in Yates order the library's B is 0.513",
+      "found": "0.513",
       "cause": "source_error"
      }
     },
@@ -101421,6 +101716,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed sum of squares; in Yates order the library's A·B is 0.0355",
+      "found": "0.0355",
       "cause": "source_error"
      }
     },
@@ -101445,6 +101741,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed half effect; in Yates order the library's A·B is 0.0471",
+      "found": "0.047",
       "cause": "source_error"
      }
     },
@@ -101469,6 +101766,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed mean square; in Yates order the library's A·B is 0.0355",
+      "found": "0.0355",
       "cause": "source_error"
      }
     },
@@ -101493,6 +101791,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed F ratio; in Yates order the library's A·B is 8.519",
+      "found": "8.519",
       "cause": "source_error"
      }
     },
@@ -101605,6 +101904,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed sum of squares; in Yates order the library's A·C is 0.0173",
+      "found": "0.0173",
       "cause": "source_error"
      }
     },
@@ -101629,6 +101929,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed half effect; in Yates order the library's A·C is 0.0329",
+      "found": "0.033",
       "cause": "source_error"
      }
     },
@@ -101653,6 +101954,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed mean square; in Yates order the library's A·C is 0.0173",
+      "found": "0.0173",
       "cause": "source_error"
      }
     },
@@ -101677,6 +101979,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed F ratio; in Yates order the library's A·C is 4.159",
+      "found": "4.159",
       "cause": "source_error"
      }
     },
@@ -101701,6 +102004,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed sum of squares; in Yates order the library's B·C is 0.000101",
+      "found": "0.0001",
       "cause": "source_error"
      }
     },
@@ -101725,6 +102029,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed half effect; in Yates order the library's B·C is -0.00251",
+      "found": "-0.003",
       "cause": "source_error"
      }
     },
@@ -101749,6 +102054,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed mean square; in Yates order the library's B·C is 0.000101",
+      "found": "0.0001",
       "cause": "source_error"
      }
     },
@@ -101773,6 +102079,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed F ratio; in Yates order the library's B·C is 0.0241",
+      "found": "0.024",
       "cause": "source_error"
      }
     },
@@ -101797,6 +102104,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed sum of squares; in Yates order the library's A·B·C is 0.0188",
+      "found": "0.0188",
       "cause": "source_error"
      }
     },
@@ -101821,6 +102129,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed half effect; in Yates order the library's A·B·C is -0.0343",
+      "found": "-0.034",
       "cause": "source_error"
      }
     },
@@ -101845,6 +102154,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed mean square; in Yates order the library's A·B·C is 0.0188",
+      "found": "0.0188",
       "cause": "source_error"
      }
     },
@@ -101869,6 +102179,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (ab, a, b, (1), bc, abc, c, ac) as though they were in Yates order, which gives the printed F ratio; in Yates order the library's A·B·C is 4.514",
+      "found": "4.514",
       "cause": "source_error"
      }
     },
@@ -101996,6 +102307,7 @@
        8
       ],
       "disagreement": "the book prints 5.31 here and 5.32 for the same point elsewhere; F(.95; 1, 8) is 5.318",
+      "found": "5.32",
       "cause": "source_rounding"
      },
      "analysis": "the library's f_value, the point below which 0.95 of the F distribution on 1 and 8 degrees of freedom lies; the book reads it from a table"
@@ -102293,6 +102605,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (b, (1), a, ab) as though they were in Yates order, which gives the printed sum of squares; in Yates order the library's A is 0.0000028",
+      "found": "0.0000",
       "cause": "source_error"
      }
     },
@@ -102317,6 +102630,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (b, (1), a, ab) as though they were in Yates order, which gives the printed half effect; in Yates order the library's A is -0.00059",
+      "found": "-0.001",
       "cause": "source_error"
      }
     },
@@ -102363,6 +102677,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (b, (1), a, ab) as though they were in Yates order, which gives the printed mean square; in Yates order the library's A is 0.0000028",
+      "found": "0.0000",
       "cause": "source_error"
      }
     },
@@ -102387,6 +102702,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (b, (1), a, ab) as though they were in Yates order, which gives the printed F ratio; in Yates order the library's A is 0.0028",
+      "found": "0.003",
       "cause": "source_error"
      }
     },
@@ -102411,6 +102727,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (b, (1), a, ab) as though they were in Yates order, which gives the printed sum of squares; in Yates order the library's B is 0.00639",
+      "found": "0.0064",
       "cause": "source_error"
      }
     },
@@ -102435,6 +102752,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (b, (1), a, ab) as though they were in Yates order, which gives the printed half effect; in Yates order the library's B is -0.0283",
+      "found": "-0.028",
       "cause": "source_error"
      }
     },
@@ -102481,6 +102799,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (b, (1), a, ab) as though they were in Yates order, which gives the printed mean square; in Yates order the library's B is 0.00639",
+      "found": "0.0064",
       "cause": "source_error"
      }
     },
@@ -102505,6 +102824,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (b, (1), a, ab) as though they were in Yates order, which gives the printed F ratio; in Yates order the library's B is 6.438",
+      "found": "6.438",
       "cause": "source_error"
      }
     },
@@ -102529,6 +102849,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (b, (1), a, ab) as though they were in Yates order, which gives the printed sum of squares; in Yates order the library's A·B is 0.0126",
+      "found": "0.0126",
       "cause": "source_error"
      }
     },
@@ -102553,6 +102874,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (b, (1), a, ab) as though they were in Yates order, which gives the printed half effect; in Yates order the library's A·B is 0.0396",
+      "found": "0.040",
       "cause": "source_error"
      }
     },
@@ -102599,6 +102921,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (b, (1), a, ab) as though they were in Yates order, which gives the printed mean square; in Yates order the library's A·B is 0.0126",
+      "found": "0.0126",
       "cause": "source_error"
      }
     },
@@ -102623,6 +102946,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (b, (1), a, ab) as though they were in Yates order, which gives the printed F ratio; in Yates order the library's A·B is 12.648",
+      "found": "12.648",
       "cause": "source_error"
      }
     },
@@ -103077,6 +103401,7 @@
        "statistic": "each"
       },
       "disagreement": "the coefficient is -46.667; Q-EDGE cuts it to the digits it prints rather than rounding",
+      "found": "-46.7",
       "cause": "source_rounding"
      }
     },
@@ -103148,6 +103473,7 @@
        "statistic": "each"
       },
       "disagreement": "on 32 residual degrees of freedom the two-sided p-value is 0.0770; Q-EDGE's p-values run up to .0016 higher throughout, as a t distribution with fewer degrees of freedom would give",
+      "found": "0.077",
       "cause": "method"
      }
     },
@@ -103196,6 +103522,7 @@
        "statistic": "each"
       },
       "disagreement": "on 32 residual degrees of freedom the two-sided p-value is 0.2365; Q-EDGE's p-values run up to .0016 higher throughout, as a t distribution with fewer degrees of freedom would give",
+      "found": "0.236",
       "cause": "method"
      }
     },
@@ -103244,6 +103571,7 @@
        "statistic": "each"
       },
       "disagreement": "on 32 residual degrees of freedom the two-sided p-value is 0.2932; Q-EDGE's p-values run up to .0016 higher throughout, as a t distribution with fewer degrees of freedom would give",
+      "found": "0.293",
       "cause": "method"
      }
     },
@@ -103292,6 +103620,7 @@
        "statistic": "each"
       },
       "disagreement": "on 32 residual degrees of freedom the two-sided p-value is 0.3088; Q-EDGE's p-values run up to .0016 higher throughout, as a t distribution with fewer degrees of freedom would give",
+      "found": "0.309",
       "cause": "method"
      }
     },
@@ -103340,6 +103669,7 @@
        "statistic": "each"
       },
       "disagreement": "the two-sided p-value is 0.377; the table prints .0377, a misplaced decimal point",
+      "found": "0.3768",
       "cause": "source_error"
      }
     },
@@ -103388,6 +103718,7 @@
        "statistic": "each"
       },
       "disagreement": "on 32 residual degrees of freedom the two-sided p-value is 0.4142; Q-EDGE's p-values run up to .0016 higher throughout, as a t distribution with fewer degrees of freedom would give",
+      "found": "0.414",
       "cause": "method"
      }
     },
@@ -103505,6 +103836,7 @@
        "statistic": "each"
       },
       "disagreement": "the coefficient is -4.1667; Q-EDGE cuts it to the digits it prints rather than rounding",
+      "found": "-4.17",
       "cause": "source_rounding"
      }
     },
@@ -103576,6 +103908,7 @@
        "statistic": "each"
       },
       "disagreement": "on 32 residual degrees of freedom the two-sided p-value is 0.7584; Q-EDGE's p-values run up to .0016 higher throughout, as a t distribution with fewer degrees of freedom would give",
+      "found": "0.758",
       "cause": "method"
      }
     },
@@ -103693,6 +104026,7 @@
        "statistic": "each"
       },
       "disagreement": "the coefficient is -0.4167; Q-EDGE cuts it to the digits it prints rather than rounding",
+      "found": "-0.42",
       "cause": "source_rounding"
      }
     },
@@ -103793,6 +104127,7 @@
        "statistic": "std_dev"
       },
       "disagreement": "the coefficient is 17.49266; Q-EDGE cuts it to the digits it prints rather than rounding",
+      "found": "17.4927",
       "cause": "source_rounding"
      }
     },
@@ -103867,6 +104202,7 @@
        "statistic": "std_dev"
       },
       "disagreement": "the coefficient is -6.05376; Q-EDGE cuts it to the digits it prints rather than rounding",
+      "found": "-6.0538",
       "cause": "source_rounding"
      }
     },
@@ -104013,6 +104349,7 @@
        "statistic": "std_dev"
       },
       "disagreement": "the coefficient is 16.71916; Q-EDGE cuts it to the digits it prints rather than rounding",
+      "found": "16.7192",
       "cause": "source_rounding"
      }
     },
@@ -106852,6 +107189,7 @@
        "decimals": 3
       },
       "disagreement": "the coefficient is +0.1887; the printed model has lost its sign",
+      "found": "0.189",
       "cause": "source_error"
      }
     },
@@ -107094,6 +107432,7 @@
        "decimals": 3
       },
       "disagreement": "the coefficient is -0.0084; the printed model has lost its sign",
+      "found": "-0.008",
       "cause": "source_error"
      }
     },
@@ -107493,6 +107832,7 @@
       "point": {},
       "response": "YB",
       "disagreement": "the four corner runs average -21.375; -18.9 would follow if the third corner's -27.5 were -17.5, which may be a misprint",
+      "found": "-21.4",
       "cause": "source_error"
      }
     },
@@ -109461,6 +109801,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives 6.25. Table 2 does not follow from the printed runs, with the centre runs' pump type at -1 and +1 or at 0: its sums of squares for A and A·D are far from 16 times the squares of Table 3's coefficients, 6.25 and 132.25",
+      "found": "6",
       "cause": "source_error"
      }
     },
@@ -109495,6 +109836,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives 6.25. Table 2 does not follow from the printed runs, with the centre runs' pump type at -1 and +1 or at 0: its sums of squares for A and A·D are far from 16 times the squares of Table 3's coefficients, 6.25 and 132.25",
+      "found": "0E+3",
       "cause": "source_error"
      }
     },
@@ -109513,6 +109855,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 1.2E-06 and p = 0.9992, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "0.00",
       "cause": "source_error"
      }
     },
@@ -109531,6 +109874,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 1.2E-06 and p = 0.9992, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "0.9992",
       "cause": "source_error"
      }
     },
@@ -109597,6 +109941,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 24.03 and p = 0.0163; the printed 24083 has also lost its decimal point, as Table 2's own 24.83 would read",
+      "found": "24",
       "cause": "source_error"
      }
     },
@@ -109615,6 +109960,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 24.03 and p = 0.0163, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "0.0163",
       "cause": "source_error"
      }
     },
@@ -109681,6 +110027,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 16.94 and p = 0.0260, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "16.94",
       "cause": "source_error"
      }
     },
@@ -109699,6 +110046,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 16.94 and p = 0.0260, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "0.0260",
       "cause": "source_error"
      }
     },
@@ -109717,6 +110065,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives 4.118E+07. Table 2 does not follow from the printed runs, with the centre runs' pump type at -1 and +1 or at 0: its sums of squares for A and A·D are far from 16 times the squares of Table 3's coefficients, 6.25 and 132.25",
+      "found": "41180838",
       "cause": "source_error"
      }
     },
@@ -109751,6 +110100,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives 4.118E+07. Table 2 does not follow from the printed runs, with the centre runs' pump type at -1 and +1 or at 0: its sums of squares for A and A·D are far from 16 times the squares of Table 3's coefficients, 6.25 and 132.25",
+      "found": "4.12E+7",
       "cause": "source_error"
      }
     },
@@ -109769,6 +110119,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 7.898 and p = 0.0673, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "7.90",
       "cause": "source_error"
      }
     },
@@ -109787,6 +110138,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 7.898 and p = 0.0673, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "0.0673",
       "cause": "source_error"
      }
     },
@@ -109805,6 +110157,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives 1.368E+08. Table 2 does not follow from the printed runs, with the centre runs' pump type at -1 and +1 or at 0: its sums of squares for A and A·D are far from 16 times the squares of Table 3's coefficients, 6.25 and 132.25",
+      "found": "136831506",
       "cause": "source_error"
      }
     },
@@ -109855,6 +110208,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 26.24 and p = 0.0144, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "26.24",
       "cause": "source_error"
      }
     },
@@ -109873,6 +110227,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 26.24 and p = 0.0144, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "0.0144",
       "cause": "source_error"
      }
     },
@@ -109939,6 +110294,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 1.936 and p = 0.2584, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "1.94",
       "cause": "source_error"
      }
     },
@@ -109957,6 +110313,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 1.936 and p = 0.2584, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "0.2584",
       "cause": "source_error"
      }
     },
@@ -109975,6 +110332,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives 132.25. Table 2 does not follow from the printed runs, with the centre runs' pump type at -1 and +1 or at 0: its sums of squares for A and A·D are far from 16 times the squares of Table 3's coefficients, 6.25 and 132.25",
+      "found": "132",
       "cause": "source_error"
      }
     },
@@ -110009,6 +110367,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives 132.25. Table 2 does not follow from the printed runs, with the centre runs' pump type at -1 and +1 or at 0: its sums of squares for A and A·D are far from 16 times the squares of Table 3's coefficients, 6.25 and 132.25",
+      "found": "0E+3",
       "cause": "source_error"
      }
     },
@@ -110027,6 +110386,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 2.5E-05 and p = 0.9963, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "0.00",
       "cause": "source_error"
      }
     },
@@ -110045,6 +110405,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 2.5E-05 and p = 0.9963, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "0.9963",
       "cause": "source_error"
      }
     },
@@ -110111,6 +110472,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 2.115 and p = 0.2418, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "2.12",
       "cause": "source_error"
      }
     },
@@ -110129,6 +110491,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 2.115 and p = 0.2418, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "0.2418",
       "cause": "source_error"
      }
     },
@@ -110195,6 +110558,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 23.09 and p = 0.0172, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "23.09",
       "cause": "source_error"
      }
     },
@@ -110213,6 +110577,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 23.09 and p = 0.0172, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "0.0172",
       "cause": "source_error"
      }
     },
@@ -110279,6 +110644,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 1.440 and p = 0.3163, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "1.44",
       "cause": "source_error"
      }
     },
@@ -110297,6 +110663,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 1.440 and p = 0.3163, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "0.3163",
       "cause": "source_error"
      }
     },
@@ -110315,6 +110682,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives 1.01251E+07. Table 2 does not follow from the printed runs, with the centre runs' pump type at -1 and +1 or at 0: its sums of squares for A and A·D are far from 16 times the squares of Table 3's coefficients, 6.25 and 132.25",
+      "found": "10125124",
       "cause": "source_error"
      }
     },
@@ -110365,6 +110733,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 1.942 and p = 0.2578, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "1.94",
       "cause": "source_error"
      }
     },
@@ -110383,6 +110752,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 1.942 and p = 0.2578, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "0.2578",
       "cause": "source_error"
      }
     },
@@ -110449,6 +110819,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 29.25 and p = 0.0124, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "29.25",
       "cause": "source_error"
      }
     },
@@ -110467,6 +110838,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 29.25 and p = 0.0124, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "0.0124",
       "cause": "source_error"
      }
     },
@@ -110533,6 +110905,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 2.583 and p = 0.2064, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "2.58",
       "cause": "source_error"
      }
     },
@@ -110551,6 +110924,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 2.583 and p = 0.2064, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "0.2064",
       "cause": "source_error"
      }
     },
@@ -110617,6 +110991,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 1.726 and p = 0.2804, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "1.73",
       "cause": "source_error"
      }
     },
@@ -110635,6 +111010,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 1.726 and p = 0.2804, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
+      "found": "0.2803",
       "cause": "source_error"
      }
     },
@@ -110652,6 +111028,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives 15642200 for the error, the fourteen terms fitted to the 18 runs. Table 2 does not follow from the printed runs, with the centre runs' pump type at -1 and +1 or at 0: its sums of squares for A and A·D are far from 16 times the squares of Table 3's coefficients, 6.25 and 132.25",
+      "found": "15642244",
       "cause": "source_error"
      }
     },
@@ -110684,6 +111061,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives 5.214E+06 for the error mean square. Table 2 does not follow from the printed runs, with the centre runs' pump type at -1 and +1 or at 0: its sums of squares for A and A·D are far from 16 times the squares of Table 3's coefficients, 6.25 and 132.25",
+      "found": "5.21E+6",
       "cause": "source_error"
      }
     },
@@ -110732,6 +111110,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives R² = 0.9789. Table 2 does not follow from the printed runs, with the centre runs' pump type at -1 and +1 or at 0: its sums of squares for A and A·D are far from 16 times the squares of Table 3's coefficients, 6.25 and 132.25",
+      "found": "0.9789",
       "cause": "source_error"
      }
     },
@@ -110749,6 +111128,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives adjusted R² = 0.8804. Table 2 does not follow from the printed runs, with the centre runs' pump type at -1 and +1 or at 0: its sums of squares for A and A·D are far from 16 times the squares of Table 3's coefficients, 6.25 and 132.25",
+      "found": "0.8804",
       "cause": "source_error"
      }
     },
@@ -110800,6 +111180,7 @@
        17
       ],
       "disagreement": "the coefficient is 44581.375; the software cuts it, to five or six significant figures, and pads it with zeros",
+      "found": "44581.375",
       "cause": "source_rounding"
      }
     },
@@ -110872,6 +111253,7 @@
        17
       ],
       "disagreement": "the coefficient is 2798.125; the software cuts it, to five or six significant figures, and pads it with zeros",
+      "found": "2798.125",
       "cause": "source_rounding"
      }
     },
@@ -110909,6 +111291,7 @@
        17
       ],
       "disagreement": "the coefficient is -2349.75; the software cuts it, to five or six significant figures, and pads it with zeros",
+      "found": "-2349.750",
       "cause": "source_rounding"
      }
     },
@@ -110946,6 +111329,7 @@
        17
       ],
       "disagreement": "the coefficient is 1475.375; the software cuts it, to five or six significant figures, and pads it with zeros",
+      "found": "1475.375",
       "cause": "source_rounding"
      }
     },
@@ -110983,6 +111367,7 @@
        17
       ],
       "disagreement": "the coefficient is 2924.375; the software cuts it, to five or six significant figures, and pads it with zeros",
+      "found": "2924.375",
       "cause": "source_rounding"
      }
     },
@@ -111125,6 +111510,7 @@
        17
       ],
       "disagreement": "the coefficient is -2743.375; the software cuts it, to five or six significant figures, and pads it with zeros",
+      "found": "-2743.375",
       "cause": "source_rounding"
      }
     },
@@ -111232,6 +111618,7 @@
        17
       ],
       "disagreement": "the coefficient is 3087.375; the software cuts it, to five or six significant figures, and pads it with zeros",
+      "found": "3087.375",
       "cause": "source_rounding"
      }
     },
@@ -111374,6 +111761,7 @@
        17
       ],
       "disagreement": "the coefficient is 1159.331; the software cuts it, to five or six significant figures, and pads it with zeros",
+      "found": "1159.331",
       "cause": "source_rounding"
      }
     },
@@ -111516,6 +111904,7 @@
        17
       ],
       "disagreement": "the coefficient is 274.544; the software cuts it, to five or six significant figures, and pads it with zeros",
+      "found": "274.544",
       "cause": "source_rounding"
      }
     },
@@ -111588,6 +111977,7 @@
        17
       ],
       "disagreement": "the coefficient is 58.981; the software cuts it, to five or six significant figures, and pads it with zeros",
+      "found": "58.981",
       "cause": "source_rounding"
      }
     },
@@ -111625,6 +112015,7 @@
        17
       ],
       "disagreement": "the coefficient of A·D is -5.344 and that of B·C -11.219: Table 4 prints them exchanged",
+      "found": "-5.344",
       "cause": "source_error"
      }
     },
@@ -111662,6 +112053,7 @@
        17
       ],
       "disagreement": "the coefficient of A·D is -5.344 and that of B·C -11.219: Table 4 prints them exchanged",
+      "found": "-11.219",
       "cause": "source_error"
      }
     },
@@ -111699,6 +112091,7 @@
        17
       ],
       "disagreement": "the coefficient is -193.119; the software cuts it, to five or six significant figures, and pads it with zeros",
+      "found": "-193.119",
       "cause": "source_rounding"
      }
     },
@@ -111736,6 +112129,7 @@
        17
       ],
       "disagreement": "the coefficient is -1.71875; the software cuts it, to five or six significant figures, and pads it with zeros",
+      "found": "-1.719",
       "cause": "source_rounding"
      }
     },
@@ -111773,6 +112167,7 @@
        17
       ],
       "disagreement": "the coefficient is 89.694, which Table 4 prints, cut, as B·C·D's 89.690; its ABC row has 89.660",
+      "found": "89.694",
       "cause": "source_error"
      }
     },
@@ -111810,6 +112205,7 @@
        17
       ],
       "disagreement": "the coefficient is 193.469; the software cuts it, to five or six significant figures, and pads it with zeros",
+      "found": "193.469",
       "cause": "source_rounding"
      }
     },
@@ -111847,6 +112243,7 @@
        17
       ],
       "disagreement": "the coefficient is -87.606; the software cuts it, to five or six significant figures, and pads it with zeros",
+      "found": "-87.606",
       "cause": "source_rounding"
      }
     },
@@ -111884,6 +112281,7 @@
        17
       ],
       "disagreement": "the coefficient is -50.156; Table 4's 89.690 is A·B·C's coefficient, 89.694, cut",
+      "found": "-50.156",
       "cause": "source_error"
      }
     },
@@ -111921,6 +112319,7 @@
        17
       ],
       "disagreement": "the coefficient is 22.931; the software cuts it, to five or six significant figures, and pads it with zeros",
+      "found": "22.931",
       "cause": "source_rounding"
      }
     }
@@ -122173,6 +122572,7 @@
        "E=BC"
       ],
       "disagreement": "ACD and BCE, words of three letters, are in the defining relation, so the design is of resolution III, as the problem's own aliases of the main effects with two-factor interactions show",
+      "found": "3",
       "cause": "source_error"
      }
     },
@@ -122194,6 +122594,7 @@
       ],
       "term": "A",
       "disagreement": "A's aliases are CD, ABCE and BDE; the answer prints ABDE, a word of the defining relation, for ABCE",
+      "found": "ABCE, BDE, CD",
       "cause": "source_error"
      }
     },

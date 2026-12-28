@@ -650,6 +650,13 @@ check, right after the reason:
   - `library`: a bug or a limitation of the library.
   - `unexplained`: the cause is not known yet.
 
+A check whose number does not agree also records the library's own value, in
+`found` on the line after the `disagreement`: written to the digits the source
+prints, a matrix as lists, a check of words as its text. The test holds the
+library to it, so a change that moves one of these numbers fails as it does for
+a number that agrees. `uv run python scripts/catalogue_found.py <source>` works
+it out and writes it.
+
 `source_error` and `incorrect_option` do not count against the case on the
 page: the library's value is the right one. So when two causes fit, choose
 the one that does not clear the library (`unexplained` or `method` before

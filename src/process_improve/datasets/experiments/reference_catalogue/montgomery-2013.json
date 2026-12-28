@@ -975,6 +975,7 @@
       ],
       "key": "t",
       "disagreement": "the book divides the difference of its rounded averages, −0.28, by the rounded standard error 0.127; the data give t0 = −2.187, as Minitab's −2.19 and JMP's 2.186876 show",
+      "found": "-2.19",
       "cause": "source_rounding"
      }
     },
@@ -1048,6 +1049,7 @@
       ],
       "key": "p",
       "disagreement": "0.0411 is the two-sided P-value of the rounded t0 = −2.20 on 18 degrees of freedom; the data's t0 = −2.187 gives 0.0422, as JMP prints",
+      "found": "0.0422",
       "cause": "source_rounding"
      }
     },
@@ -2909,6 +2911,7 @@
       ],
       "key": "t",
       "disagreement": "the book substitutes Minitab's rounded averages and standard deviations; the data give 2.7353, as Minitab's T-Value of 2.74 shows",
+      "found": "2.7353",
       "cause": "source_rounding"
      }
     },
@@ -2954,6 +2957,7 @@
       ],
       "key": "df",
       "disagreement": "worked from the rounded standard deviations 1918 and 961; the data's own give 16.1909",
+      "found": "16.1909",
       "cause": "source_rounding"
      }
     },
@@ -8625,6 +8629,7 @@
       "by": "power",
       "key": "p_value",
       "disagreement": "the book refers χ²0 rounded to 0.43 to χ² on 3 degrees of freedom, which gives 0.9340; the unrounded 0.4335 gives 0.9332",
+      "found": "0.933",
       "cause": "source_rounding"
      },
      "analysis": "the library's bartlett_test of the etch rates at the four powers: the level of χ²0 on 3 degrees of freedom"
@@ -8732,6 +8737,7 @@
       "term": "C(power)[160.0]",
       "model": "0 + C(power)",
       "disagreement": "a misprint: MSE is 333.70, and √(333.70/5) = 8.17, as Design-Expert prints in Figure 3.12",
+      "found": "8.17",
       "cause": "source_error"
      }
     },
@@ -9214,6 +9220,7 @@
       "minus": "160.0",
       "key": "half_width",
       "disagreement": "q0.05(4,16) is 4.0461, which gives 33.05; the book multiplies the table's rounded 4.05 by √(333.70/5) = 8.1695",
+      "found": "33.05",
       "cause": "source_rounding"
      }
     },
@@ -9493,6 +9500,7 @@
       "control": 220,
       "key": "pairs.160.0 - 220.0.half_width",
       "disagreement": "the book multiplies the table's rounded d0.05(3,16) = 2.59 by 11.55; the library's point is 2.5923, so its critical difference is 29.95",
+      "found": "29.95",
       "cause": "source_rounding"
      },
      "analysis": "the library's least_squares_means, Dunnett's comparisons with 220 W: the critical value times the standard error of a difference"
@@ -9667,6 +9675,7 @@
       "kind": "ss_residual",
       "model": "C(power)",
       "disagreement": "a misprint for 5339.20, which Table 3.4 prints and 16 × 333.70 confirms",
+      "found": "5339.20",
       "cause": "source_error"
      }
     },
@@ -9794,6 +9803,7 @@
       "kind": "r_squared_pred",
       "model": "C(power)",
       "disagreement": "1 − PRESS/SST = 1 − 8342.50/72209.75 = 0.88447, which the text of p. 102 prints as 0.8845",
+      "found": "0.8845",
       "cause": "source_rounding"
      }
     },
@@ -12835,6 +12845,7 @@
       "minus": "160.0",
       "key": "ci_low",
       "disagreement": "Minitab's interval is 33.09 either side of the difference, a studentized range point of 4.0504 on its standard error of 8.1695; the library's tukey_hsd takes q0.05(4,16) = 4.0461, as R's qtukey does, so its limits lie 0.035 inside Minitab's",
+      "found": "3.15",
       "cause": "method"
      }
     },
@@ -12871,6 +12882,7 @@
       "minus": "160.0",
       "key": "ci_high",
       "disagreement": "Minitab's interval is 33.09 either side of the difference, a studentized range point of 4.0504 on its standard error of 8.1695; the library's tukey_hsd takes q0.05(4,16) = 4.0461, as R's qtukey does, so its limits lie 0.035 inside Minitab's",
+      "found": "69.25",
       "cause": "method"
      }
     },
@@ -12890,6 +12902,7 @@
       "minus": "160.0",
       "key": "ci_low",
       "disagreement": "Minitab's interval is 33.09 either side of the difference, a studentized range point of 4.0504 on its standard error of 8.1695; the library's tukey_hsd takes q0.05(4,16) = 4.0461, as R's qtukey does, so its limits lie 0.035 inside Minitab's",
+      "found": "41.15",
       "cause": "method"
      }
     },
@@ -12926,6 +12939,7 @@
       "minus": "160.0",
       "key": "ci_high",
       "disagreement": "Minitab's interval is 33.09 either side of the difference, a studentized range point of 4.0504 on its standard error of 8.1695; the library's tukey_hsd takes q0.05(4,16) = 4.0461, as R's qtukey does, so its limits lie 0.035 inside Minitab's",
+      "found": "107.25",
       "cause": "method"
      }
     },
@@ -12945,6 +12959,7 @@
       "minus": "160.0",
       "key": "ci_low",
       "disagreement": "Minitab's interval is 33.09 either side of the difference, a studentized range point of 4.0504 on its standard error of 8.1695; the library's tukey_hsd takes q0.05(4,16) = 4.0461, as R's qtukey does, so its limits lie 0.035 inside Minitab's",
+      "found": "122.75",
       "cause": "method"
      }
     },
@@ -12981,6 +12996,7 @@
       "minus": "160.0",
       "key": "ci_high",
       "disagreement": "Minitab's interval is 33.09 either side of the difference, a studentized range point of 4.0504 on its standard error of 8.1695; the library's tukey_hsd takes q0.05(4,16) = 4.0461, as R's qtukey does, so its limits lie 0.035 inside Minitab's",
+      "found": "188.85",
       "cause": "method"
      }
     },
@@ -13000,6 +13016,7 @@
       "minus": "180.0",
       "key": "ci_low",
       "disagreement": "Minitab's interval is 33.09 either side of the difference, a studentized range point of 4.0504 on its standard error of 8.1695; the library's tukey_hsd takes q0.05(4,16) = 4.0461, as R's qtukey does, so its limits lie 0.035 inside Minitab's",
+      "found": "4.95",
       "cause": "method"
      }
     },
@@ -13036,6 +13053,7 @@
       "minus": "180.0",
       "key": "ci_high",
       "disagreement": "Minitab's interval is 33.09 either side of the difference, a studentized range point of 4.0504 on its standard error of 8.1695; the library's tukey_hsd takes q0.05(4,16) = 4.0461, as R's qtukey does, so its limits lie 0.035 inside Minitab's",
+      "found": "71.05",
       "cause": "method"
      }
     },
@@ -13055,6 +13073,7 @@
       "minus": "180.0",
       "key": "ci_low",
       "disagreement": "Minitab's interval is 33.09 either side of the difference, a studentized range point of 4.0504 on its standard error of 8.1695; the library's tukey_hsd takes q0.05(4,16) = 4.0461, as R's qtukey does, so its limits lie 0.035 inside Minitab's",
+      "found": "86.55",
       "cause": "method"
      }
     },
@@ -13091,6 +13110,7 @@
       "minus": "180.0",
       "key": "ci_high",
       "disagreement": "Minitab's interval is 33.09 either side of the difference, a studentized range point of 4.0504 on its standard error of 8.1695; the library's tukey_hsd takes q0.05(4,16) = 4.0461, as R's qtukey does, so its limits lie 0.035 inside Minitab's",
+      "found": "152.65",
       "cause": "method"
      }
     },
@@ -13110,6 +13130,7 @@
       "minus": "200.0",
       "key": "ci_low",
       "disagreement": "Minitab's interval is 33.09 either side of the difference, a studentized range point of 4.0504 on its standard error of 8.1695; the library's tukey_hsd takes q0.05(4,16) = 4.0461, as R's qtukey does, so its limits lie 0.035 inside Minitab's",
+      "found": "48.55",
       "cause": "method"
      }
     },
@@ -13146,6 +13167,7 @@
       "minus": "200.0",
       "key": "ci_high",
       "disagreement": "Minitab's interval is 33.09 either side of the difference, a studentized range point of 4.0504 on its standard error of 8.1695; the library's tukey_hsd takes q0.05(4,16) = 4.0461, as R's qtukey does, so its limits lie 0.035 inside Minitab's",
+      "found": "114.65",
       "cause": "method"
      }
     },
@@ -13876,6 +13898,7 @@
       "key": "p_value",
       "printed": "7.38e-4",
       "disagreement": "the book refers H rounded to 16.91 to χ² on 3 degrees of freedom, which gives 7.375 × 10⁻⁴; the unrounded 16.907 gives 7.386 × 10⁻⁴",
+      "found": "0.000739",
       "cause": "source_rounding"
      },
      "analysis": "the library's kruskal_wallis_test of the etch rates at the four powers: the level of H on 3 degrees of freedom"
@@ -14220,6 +14243,7 @@
        12
       ],
       "disagreement": "the six readings of method 2 have a standard deviation of 1.192",
+      "found": "1.19",
       "cause": "unexplained"
      }
     },
@@ -14285,6 +14309,7 @@
        18
       ],
       "disagreement": "the six readings of method 3 have a standard deviation of 1.647",
+      "found": "1.65",
       "cause": "unexplained"
      }
     },
@@ -14350,6 +14375,7 @@
        24
       ],
       "disagreement": "the six readings of method 4 have a standard deviation of 2.801",
+      "found": "2.80",
       "cause": "unexplained"
      }
     },
@@ -14563,6 +14589,7 @@
       "model": "method",
       "transform": "sqrt",
       "disagreement": "F is 81.05 for 20 error degrees of freedom; the table divides the error sum of squares by 19, 10.8947/0.1415 = 76.99",
+      "found": "81.05",
       "cause": "source_error"
      }
     },
@@ -14611,6 +14638,7 @@
       "model": "method",
       "transform": "sqrt",
       "disagreement": "24 readings in 4 groups leave 20 error degrees of freedom, as Table 3.8 has; the table prints 19 and a total of 22",
+      "found": "20",
       "cause": "source_error"
      }
     },
@@ -14628,6 +14656,7 @@
       "model": "method",
       "transform": "sqrt",
       "disagreement": "2.6884/20 = 0.1344; the table divides by 19",
+      "found": "0.1344",
       "cause": "source_error"
      }
     },
@@ -22802,6 +22831,7 @@
       "term": "pressure",
       "model": "pressure",
       "disagreement": "F is 59.39/15.11 = 3.93; the table prints 3.95",
+      "found": "3.93",
       "cause": "unexplained"
      }
     },
@@ -22819,6 +22849,7 @@
       "term": "pressure",
       "model": "pressure",
       "disagreement": "the P-value of F = 3.93 on 3 and 20 degrees of freedom is 0.02345, which rounds to 0.0234; that of the printed 3.95 is 0.0231",
+      "found": "0.0234",
       "cause": "source_rounding"
      }
     },
@@ -29561,6 +29592,7 @@
       "term": "catalyst",
       "model": "catalyst + block",
       "disagreement": "F is 11.667, as Minitab prints (11.67); the book divides its rounded mean squares, 7.58/0.65 = 11.66",
+      "found": "11.67",
       "cause": "source_rounding"
      }
     },
@@ -29765,6 +29797,7 @@
       "term": "catalyst",
       "model": "catalyst + block",
       "disagreement": "F is 11.667; the book divides its rounded mean squares, 7.58/0.65 = 11.66",
+      "found": "11.67",
       "cause": "source_rounding"
      }
     },
@@ -29857,6 +29890,7 @@
       "term": "block",
       "model": "catalyst + block",
       "disagreement": "F is 33.889, as Minitab prints (33.89); so is 22.03/0.65",
+      "found": "33.89",
       "cause": "unexplained"
      }
     },
@@ -30158,6 +30192,7 @@
       "factor": "catalyst",
       "key": "pairs.2 - 1.ci_low",
       "disagreement": "Minitab's interval is 2.577 either side of the difference, a studentized range point of 5.2197 on the standard error 0.6982; the library takes q0.05(4,5) = 5.2183, as R's qtukey does, so its limits lie 0.001 inside Minitab's",
+      "found": "-2.326",
       "cause": "method"
      },
      "analysis": "the library's least_squares_means of the catalysts in the intrablock model catalyst + block: Tukey's comparison of two adjusted means, on the studentized range of four means"
@@ -30177,6 +30212,7 @@
       "factor": "catalyst",
       "key": "pairs.2 - 1.ci_high",
       "disagreement": "Minitab's interval is 2.577 either side of the difference, a studentized range point of 5.2197 on the standard error 0.6982; the library takes q0.05(4,5) = 5.2183, as R's qtukey does, so its limits lie 0.001 inside Minitab's",
+      "found": "2.826",
       "cause": "method"
      },
      "analysis": "the library's least_squares_means of the catalysts in the intrablock model catalyst + block: Tukey's comparison of two adjusted means, on the studentized range of four means"
@@ -30259,6 +30295,7 @@
       "factor": "catalyst",
       "key": "pairs.3 - 1.ci_low",
       "disagreement": "Minitab's interval is 2.577 either side of the difference, a studentized range point of 5.2197 on the standard error 0.6982; the library takes q0.05(4,5) = 5.2183, as R's qtukey does, so its limits lie 0.001 inside Minitab's",
+      "found": "-1.951",
       "cause": "method"
      },
      "analysis": "the library's least_squares_means of the catalysts in the intrablock model catalyst + block: Tukey's comparison of two adjusted means, on the studentized range of four means"
@@ -30278,6 +30315,7 @@
       "factor": "catalyst",
       "key": "pairs.3 - 1.ci_high",
       "disagreement": "Minitab's interval is 2.577 either side of the difference, a studentized range point of 5.2197 on the standard error 0.6982; the library takes q0.05(4,5) = 5.2183, as R's qtukey does, so its limits lie 0.001 inside Minitab's",
+      "found": "3.201",
       "cause": "method"
      },
      "analysis": "the library's least_squares_means of the catalysts in the intrablock model catalyst + block: Tukey's comparison of two adjusted means, on the studentized range of four means"
@@ -30360,6 +30398,7 @@
       "factor": "catalyst",
       "key": "pairs.4 - 1.ci_low",
       "disagreement": "Minitab's interval is 2.577 either side of the difference, a studentized range point of 5.2197 on the standard error 0.6982; the library takes q0.05(4,5) = 5.2183, as R's qtukey does, so its limits lie 0.001 inside Minitab's",
+      "found": "1.049",
       "cause": "method"
      },
      "analysis": "the library's least_squares_means of the catalysts in the intrablock model catalyst + block: Tukey's comparison of two adjusted means, on the studentized range of four means"
@@ -30379,6 +30418,7 @@
       "factor": "catalyst",
       "key": "pairs.4 - 1.ci_high",
       "disagreement": "Minitab's interval is 2.577 either side of the difference, a studentized range point of 5.2197 on the standard error 0.6982; the library takes q0.05(4,5) = 5.2183, as R's qtukey does, so its limits lie 0.001 inside Minitab's",
+      "found": "6.201",
       "cause": "method"
      },
      "analysis": "the library's least_squares_means of the catalysts in the intrablock model catalyst + block: Tukey's comparison of two adjusted means, on the studentized range of four means"
@@ -30461,6 +30501,7 @@
       "factor": "catalyst",
       "key": "pairs.3 - 2.ci_low",
       "disagreement": "Minitab's interval is 2.577 either side of the difference, a studentized range point of 5.2197 on the standard error 0.6982; the library takes q0.05(4,5) = 5.2183, as R's qtukey does, so its limits lie 0.001 inside Minitab's",
+      "found": "-2.201",
       "cause": "method"
      },
      "analysis": "the library's least_squares_means of the catalysts in the intrablock model catalyst + block: Tukey's comparison of two adjusted means, on the studentized range of four means"
@@ -30480,6 +30521,7 @@
       "factor": "catalyst",
       "key": "pairs.3 - 2.ci_high",
       "disagreement": "Minitab's interval is 2.577 either side of the difference, a studentized range point of 5.2197 on the standard error 0.6982; the library takes q0.05(4,5) = 5.2183, as R's qtukey does, so its limits lie 0.001 inside Minitab's",
+      "found": "2.951",
       "cause": "method"
      },
      "analysis": "the library's least_squares_means of the catalysts in the intrablock model catalyst + block: Tukey's comparison of two adjusted means, on the studentized range of four means"
@@ -30562,6 +30604,7 @@
       "factor": "catalyst",
       "key": "pairs.4 - 2.ci_low",
       "disagreement": "Minitab's interval is 2.577 either side of the difference, a studentized range point of 5.2197 on the standard error 0.6982; the library takes q0.05(4,5) = 5.2183, as R's qtukey does, so its limits lie 0.001 inside Minitab's",
+      "found": "0.799",
       "cause": "method"
      },
      "analysis": "the library's least_squares_means of the catalysts in the intrablock model catalyst + block: Tukey's comparison of two adjusted means, on the studentized range of four means"
@@ -30581,6 +30624,7 @@
       "factor": "catalyst",
       "key": "pairs.4 - 2.ci_high",
       "disagreement": "Minitab's interval is 2.577 either side of the difference, a studentized range point of 5.2197 on the standard error 0.6982; the library takes q0.05(4,5) = 5.2183, as R's qtukey does, so its limits lie 0.001 inside Minitab's",
+      "found": "5.951",
       "cause": "method"
      },
      "analysis": "the library's least_squares_means of the catalysts in the intrablock model catalyst + block: Tukey's comparison of two adjusted means, on the studentized range of four means"
@@ -30663,6 +30707,7 @@
       "factor": "catalyst",
       "key": "pairs.4 - 3.ci_low",
       "disagreement": "Minitab's interval is 2.577 either side of the difference, a studentized range point of 5.2197 on the standard error 0.6982; the library takes q0.05(4,5) = 5.2183, as R's qtukey does, so its limits lie 0.001 inside Minitab's",
+      "found": "0.4237",
       "cause": "method"
      },
      "analysis": "the library's least_squares_means of the catalysts in the intrablock model catalyst + block: Tukey's comparison of two adjusted means, on the studentized range of four means"
@@ -30682,6 +30727,7 @@
       "factor": "catalyst",
       "key": "pairs.4 - 3.ci_high",
       "disagreement": "Minitab's interval is 2.577 either side of the difference, a studentized range point of 5.2197 on the standard error 0.6982; the library takes q0.05(4,5) = 5.2183, as R's qtukey does, so its limits lie 0.001 inside Minitab's",
+      "found": "5.576",
       "cause": "method"
      },
      "analysis": "the library's least_squares_means of the catalysts in the intrablock model catalyst + block: Tukey's comparison of two adjusted means, on the studentized range of four means"
@@ -35777,6 +35823,7 @@
       },
       "key": "studentized_range",
       "disagreement": "the book interpolates q0.05(3,27) ≃ 3.50 in Appendix Table VII; the studentized range's point is 3.5064",
+      "found": "3.51",
       "cause": "method"
      },
      "analysis": "the library's least_squares_means of the materials at 70 °F in the full factorial material * C(T): Tukey's comparisons within one temperature, on the error of the whole factorial, 27 degrees of freedom"
@@ -35802,6 +35849,7 @@
       },
       "key": "pairs.2 - 1.half_width",
       "disagreement": "the book works 3.50 √(675.21/4) = 45.47 from its interpolated q; with q0.05(3,27) = 3.5064 the library's critical difference is 45.56",
+      "found": "45.56",
       "cause": "method"
      },
      "analysis": "the library's least_squares_means of the materials at 70 °F in the full factorial material * C(T): Tukey's comparisons within one temperature, on the error of the whole factorial, 27 degrees of freedom"
@@ -37262,6 +37310,7 @@
       "run": 9,
       "model": "material * C(temperature)",
       "disagreement": "a misprint for −6.00: the run is 138 and its cell's mean 144.00, as Table 5.6 prints, and the Student residual −0.267 beside it is that of −6.00",
+      "found": "-6.00",
       "cause": "source_error"
      }
     },
@@ -41216,6 +41265,7 @@
       "kind": "ss_residual",
       "model": "material + C(temperature)",
       "disagreement": "the error sum of squares is 27,844.53; the table subtracts its rounded rows from its rounded total, 77,646.96 − 10,683.72 − 39,118.72 = 27,844.52",
+      "found": "27844.53",
       "cause": "source_rounding"
      }
     },
@@ -41260,6 +41310,7 @@
       "kind": "ss_total",
       "model": "material + C(temperature)",
       "disagreement": "the total is 77,646.97, as Table 5.5 prints; 77,646.96 is the sum of the three rounded rows above it",
+      "found": "77646.97",
       "cause": "source_rounding"
      }
     },
@@ -42362,6 +42413,7 @@
       ],
       "model": "T + I(T ** 2)",
       "disagreement": "the quadratic in temperature through material 1's three cell means has a linear coefficient of -2.50145; Design-Expert's linear coefficient is the fit's linear plus its quadratic coefficient, -2.50145 + 0.012851",
+      "found": "-2.50145",
       "cause": "method"
      }
     },
@@ -42451,6 +42503,7 @@
       ],
       "model": "T + I(T ** 2)",
       "disagreement": "the quadratic in temperature through material 2's three cell means has a linear coefficient of -0.17335; Design-Expert's linear coefficient is the fit's linear plus its quadratic coefficient, -0.17335 + -0.0056612",
+      "found": "-0.17335",
       "cause": "method"
      }
     },
@@ -42482,6 +42535,7 @@
       ],
       "model": "T + I(T ** 2)",
       "disagreement": "the quadratic through material 2's cell means has a quadratic coefficient of -0.0056612 per °F²; the printed 0.41627 would bend the curve of Figure 5.18 far outside the data",
+      "found": "-0.00566",
       "cause": "source_error"
      }
     },
@@ -42542,6 +42596,7 @@
       ],
       "model": "T + I(T ** 2)",
       "disagreement": "the quadratic in temperature through material 3's three cell means has a linear coefficient of 0.90289; Design-Expert's linear coefficient is the fit's linear plus its quadratic coefficient, 0.90289 + -0.010248",
+      "found": "0.90289",
       "cause": "method"
      }
     },
@@ -42573,6 +42628,7 @@
       ],
       "model": "T + I(T ** 2)",
       "disagreement": "the quadratic through material 3's cell means has a quadratic coefficient of -0.010248 per °F²; the printed -0.43218 would bend the curve of Figure 5.18 far outside the data",
+      "found": "-0.01025",
       "cause": "source_error"
      }
     },
@@ -43135,6 +43191,7 @@
       "model": "temperature + pressure",
       "key": "f.temperature",
       "disagreement": "F is 42.95 from the unrounded mean squares, 11.667/0.27164; the table divides its rounded ones, 11.67/0.2716 = 42.97",
+      "found": "42.95",
       "cause": "source_rounding"
      }
     },
@@ -43257,6 +43314,7 @@
       "model": "temperature + pressure",
       "key": "p",
       "disagreement": "the P-value of the unrounded F = 0.3627 on 1 and 7 degrees of freedom is 0.5660; 0.5674 is that of the rounded 0.36",
+      "found": "0.5660",
       "cause": "source_rounding"
      }
     },
@@ -44690,6 +44748,7 @@
       "term": "A·C",
       "model": "A * B * C",
       "disagreement": "the P-value of F = 0.4118 on 2 and 12 degrees of freedom is 0.6715; 0.6713 is that of the rounded 0.412",
+      "found": "0.6715",
       "cause": "source_rounding"
      }
     },
@@ -44752,6 +44811,7 @@
       "term": "B·C",
       "model": "A * B * C",
       "disagreement": "the P-value of F = 1.4706 on 1 and 12 degrees of freedom is 0.2486; 0.2485 is that of the rounded 1.471",
+      "found": "0.2486",
       "cause": "source_rounding"
      }
     },
@@ -44814,6 +44874,7 @@
       "term": "A·B·C",
       "model": "A * B * C",
       "disagreement": "the P-value of F = 0.7647 on 2 and 12 degrees of freedom is 0.4869; 0.4867 is that of the rounded 0.765",
+      "found": "0.4869",
       "cause": "source_rounding"
      }
     },
@@ -47784,6 +47845,7 @@
       "kind": "component_ss",
       "word": "AB",
       "disagreement": "the AB component's sum of squares is 392/6 − 24²/18 = 33.333, which rounds to 33.33; the book prints 33.34, which makes 33.34 + 28.00 the 61.34 it gives for SS_AB",
+      "found": "33.33",
       "cause": "source_rounding"
      }
     },
@@ -47981,6 +48043,7 @@
       "kind": "component_ss",
       "word": "AB",
       "disagreement": "the AB component's sum of squares is 392/6 − 24²/18 = 33.333, which rounds to 33.33; the book prints 33.34, which makes 33.34 + 28.00 the 61.34 it gives for SS_AB",
+      "found": "33.33",
       "cause": "source_rounding"
      }
     }
@@ -48350,6 +48413,7 @@
       ],
       "key": "operator",
       "disagreement": "the estimate is 20.4944; the book divides its rounded mean squares, (134.06 − 11.09)/6 = 20.495, and prints the divisor (3)(2) as (3162)",
+      "found": "20.49",
       "cause": "source_rounding"
      }
     },
@@ -48532,6 +48596,7 @@
       "term": "clutter:filter",
       "model": "clutter * filter + operator",
       "disagreement": "the P-value of F = 3.4757 on 2 and 15 degrees of freedom is 0.0575, as JMP prints; 0.0573 is not that of the rounded 3.48 either (0.0574)",
+      "found": "0.0575",
       "cause": "unexplained"
      }
     },
@@ -50395,6 +50460,7 @@
       "term": "clutter:filter",
       "model": "day + operator + clutter * filter",
       "disagreement": "the interaction sum of squares is 126.72; the table works it from rounded sums of squares, the cells' 2167.67 less 571.50 and 1469.44, which gives 126.73",
+      "found": "126.72",
       "cause": "source_rounding"
      }
     },
@@ -50412,6 +50478,7 @@
       "term": "clutter:filter",
       "model": "day + operator + clutter * filter",
       "disagreement": "126.72/2 = 63.36; the table halves its 126.73",
+      "found": "63.36",
       "cause": "source_rounding"
      }
     },
@@ -55220,6 +55287,7 @@
        "statistic": "each"
       },
       "disagreement": "the error sum of squares is 31.33 (323 less 208.333, 75 and 8.333); the text subtracts the rounded sums of squares, 323.00 − 208.33 − 75.00 − 8.33 = 31.34",
+      "found": "31.33",
       "cause": "source_rounding"
      }
     },
@@ -55291,6 +55359,7 @@
        "statistic": "each"
       },
       "disagreement": "the F ratio is 53.19, 208.333/3.9167; the table divides its rounded mean squares, 208.33/3.92 = 53.15",
+      "found": "53.19",
       "cause": "source_rounding"
      }
     },
@@ -55385,6 +55454,7 @@
        "statistic": "each"
       },
       "disagreement": "the F ratio is 19.15, 75/3.9167; the table divides its rounded mean squares, 75.00/3.92 = 19.13",
+      "found": "19.15",
       "cause": "source_rounding"
      }
     },
@@ -55502,6 +55572,7 @@
        "statistic": "each"
       },
       "disagreement": "the P-value of F = 2.128 on 1 and 8 degrees of freedom is 0.1828; 0.1826 is that of the rounded F, 2.13",
+      "found": "0.1828",
       "cause": "source_rounding"
      }
     },
@@ -55526,6 +55597,7 @@
        "statistic": "each"
       },
       "disagreement": "31.33, as the text works it from rounded sums of squares (see above)",
+      "found": "31.33",
       "cause": "source_rounding"
      }
     },
@@ -55690,6 +55762,7 @@
        "statistic": "each"
       },
       "disagreement": "the fitted value is 25.8333; the printed one is worked from coefficients that halve the effects rounded to hundredths, 8.33/2 and −5.00/2, so it sits 0.0017 from the least squares fit's",
+      "found": "25.833",
       "cause": "source_rounding"
      }
     },
@@ -55715,6 +55788,7 @@
        "statistic": "each"
       },
       "disagreement": "the fitted value is 34.1667; the printed one is worked from coefficients that halve the effects rounded to hundredths, 8.33/2 and −5.00/2, so it sits 0.0017 from the least squares fit's",
+      "found": "34.167",
       "cause": "source_rounding"
      }
     },
@@ -55740,6 +55814,7 @@
        "statistic": "each"
       },
       "disagreement": "the fitted value is 20.8333; the printed one is worked from coefficients that halve the effects rounded to hundredths, 8.33/2 and −5.00/2, so it sits 0.0017 from the least squares fit's",
+      "found": "20.833",
       "cause": "source_rounding"
      }
     },
@@ -55765,6 +55840,7 @@
        "statistic": "each"
       },
       "disagreement": "the fitted value is 29.1667; the printed one is worked from coefficients that halve the effects rounded to hundredths, 8.33/2 and −5.00/2, so it sits 0.0017 from the least squares fit's",
+      "found": "29.167",
       "cause": "source_rounding"
      }
     },
@@ -55790,6 +55866,7 @@
        "statistic": "each"
       },
       "disagreement": "the residual is 2.1667; it is taken from a fitted value worked from coefficients that halve the effects rounded to hundredths, 8.33/2 and −5.00/2, so it sits 0.0017 from the least squares fit's",
+      "found": "2.167",
       "cause": "source_rounding"
      }
     },
@@ -55815,6 +55892,7 @@
        "statistic": "each"
       },
       "disagreement": "the residual is -0.8333; it is taken from a fitted value worked from coefficients that halve the effects rounded to hundredths, 8.33/2 and −5.00/2, so it sits 0.0017 from the least squares fit's",
+      "found": "-0.833",
       "cause": "source_rounding"
      }
     },
@@ -55840,6 +55918,7 @@
        "statistic": "each"
       },
       "disagreement": "the residual is 1.1667; it is taken from a fitted value worked from coefficients that halve the effects rounded to hundredths, 8.33/2 and −5.00/2, so it sits 0.0017 from the least squares fit's",
+      "found": "1.167",
       "cause": "source_rounding"
      }
     },
@@ -55865,6 +55944,7 @@
        "statistic": "each"
       },
       "disagreement": "the residual is 1.8333; it is taken from a fitted value worked from coefficients that halve the effects rounded to hundredths, 8.33/2 and −5.00/2, so it sits 0.0017 from the least squares fit's",
+      "found": "1.833",
       "cause": "source_rounding"
      }
     },
@@ -55890,6 +55970,7 @@
        "statistic": "each"
       },
       "disagreement": "the residual is -2.1667; it is taken from a fitted value worked from coefficients that halve the effects rounded to hundredths, 8.33/2 and −5.00/2, so it sits 0.0017 from the least squares fit's",
+      "found": "-2.167",
       "cause": "source_rounding"
      }
     },
@@ -55915,6 +55996,7 @@
        "statistic": "each"
       },
       "disagreement": "the residual is -2.1667; it is taken from a fitted value worked from coefficients that halve the effects rounded to hundredths, 8.33/2 and −5.00/2, so it sits 0.0017 from the least squares fit's",
+      "found": "-2.167",
       "cause": "source_rounding"
      }
     },
@@ -55940,6 +56022,7 @@
        "statistic": "each"
       },
       "disagreement": "the residual is -2.8333; it is taken from a fitted value worked from coefficients that halve the effects rounded to hundredths, 8.33/2 and −5.00/2, so it sits 0.0017 from the least squares fit's",
+      "found": "-2.833",
       "cause": "source_rounding"
      }
     },
@@ -55965,6 +56048,7 @@
        "statistic": "each"
       },
       "disagreement": "the residual is -1.8333; it is taken from a fitted value worked from coefficients that halve the effects rounded to hundredths, 8.33/2 and −5.00/2, so it sits 0.0017 from the least squares fit's",
+      "found": "-1.833",
       "cause": "source_rounding"
      }
     },
@@ -55990,6 +56074,7 @@
        "statistic": "each"
       },
       "disagreement": "the residual is 2.1667; it is taken from a fitted value worked from coefficients that halve the effects rounded to hundredths, 8.33/2 and −5.00/2, so it sits 0.0017 from the least squares fit's",
+      "found": "2.167",
       "cause": "source_rounding"
      }
     },
@@ -56015,6 +56100,7 @@
        "statistic": "each"
       },
       "disagreement": "the residual is 1.8333; it is taken from a fitted value worked from coefficients that halve the effects rounded to hundredths, 8.33/2 and −5.00/2, so it sits 0.0017 from the least squares fit's",
+      "found": "1.833",
       "cause": "source_rounding"
      }
     },
@@ -56040,6 +56126,7 @@
        "statistic": "each"
       },
       "disagreement": "the residual is 0.8333; it is taken from a fitted value worked from coefficients that halve the effects rounded to hundredths, 8.33/2 and −5.00/2, so it sits 0.0017 from the least squares fit's",
+      "found": "0.833",
       "cause": "source_rounding"
      }
     },
@@ -56065,6 +56152,7 @@
        "statistic": "each"
       },
       "disagreement": "the residual is -0.1667; it is taken from a fitted value worked from coefficients that halve the effects rounded to hundredths, 8.33/2 and −5.00/2, so it sits 0.0017 from the least squares fit's",
+      "found": "-0.167",
       "cause": "source_rounding"
      }
     },
@@ -57924,6 +58012,7 @@
        "statistic": "each"
       },
       "disagreement": "the P-value is 1.2 × 10⁻⁶; the table prints 0.0001 for it, where Design-Expert's Table 6.7 prints <0.0001",
+      "found": "0.0000",
       "cause": "method"
      }
     },
@@ -60526,6 +60615,7 @@
        "statistic": "each"
       },
       "disagreement": "the BC coefficient is −1.06, as the table of coefficients above the equation prints it; the equation drops its sign",
+      "found": "-1.06",
       "cause": "source_error"
      }
     },
@@ -61301,6 +61391,7 @@
        "statistic": "each"
       },
       "disagreement": "the upper limit is −28.10: the interval −50.81 ± 22.71 lies below zero, as the lower limit −73.52 and the coefficient's t of −4.88 say; the sign is dropped",
+      "found": "-28.10",
       "cause": "source_error"
      }
     },
@@ -64070,6 +64161,7 @@
        "statistic": "each"
       },
       "disagreement": "the range of the run's two etch rates, 550 and 604, is 54",
+      "found": "54",
       "cause": "unexplained"
      }
     },
@@ -65185,6 +65277,7 @@
       "term": "A",
       "model": "A * C * D",
       "disagreement": "the F ratio is 83.37, 1870.5625/22.4375; the table divides its rounded mean squares, 1870.56/22.44 = 83.36",
+      "found": "83.37",
       "cause": "source_rounding"
      }
     },
@@ -65262,6 +65355,7 @@
       "term": "C",
       "model": "A * C * D",
       "disagreement": "the P-value of F = 17.38 on 1 and 8 degrees of freedom is 0.0031, not below 0.0001",
+      "found": "0.0031",
       "cause": "source_error"
      }
     },
@@ -65324,6 +65418,7 @@
       "term": "D",
       "model": "A * C * D",
       "disagreement": "the P-value of F = 38.13 on 1 and 8 degrees of freedom is 0.0003, not below 0.0001",
+      "found": "0.0003",
       "cause": "source_error"
      }
     },
@@ -65371,6 +65466,7 @@
       "term": "A·C",
       "model": "A * C * D",
       "disagreement": "the F ratio is 58.57, 1314.0625/22.4375; the table divides its rounded mean squares, 1314.06/22.44 = 58.56",
+      "found": "58.57",
       "cause": "source_rounding"
      }
     },
@@ -65552,6 +65648,7 @@
       "kind": "ss_residual",
       "model": "A * C * D",
       "disagreement": "the error sum of squares, that of the eight terms in B, is 179.50, as Table 6.15 prints it; 179.52 is the total less the table's rounded rows",
+      "found": "179.50",
       "cause": "source_rounding"
      }
     },
@@ -65711,6 +65808,7 @@
       "run": 1,
       "model": "A + C + D + A:C + A:D",
       "disagreement": "the prediction is 46.25, as the next page and its table print it: 70.0625 − 10.8125 − 4.9375 − 7.3125 − 9.0625 + 8.3125",
+      "found": "46.25",
       "cause": "source_error"
      }
     },
@@ -66235,6 +66333,7 @@
        "D": 1
       },
       "disagreement": "the intercept with stirring rate at its high level is 70.0625 + 7.3125 = 77.375",
+      "found": "77.3750",
       "cause": "source_error"
      }
     },
@@ -66309,6 +66408,7 @@
        "A": 1
       },
       "disagreement": "the intercept with temperature at its high level is 70.0625 + 10.8125 = 80.875",
+      "found": "80.8750",
       "cause": "source_error"
      }
     },
@@ -70753,6 +70853,7 @@
       "model": "B + C + D",
       "transform": "log",
       "disagreement": "the table divides by its error mean square rounded to 0.014; it is 0.01442",
+      "found": "371.49",
       "cause": "source_rounding"
      }
     },
@@ -70819,6 +70920,7 @@
       "model": "B + C + D",
       "transform": "log",
       "disagreement": "the table divides by its error mean square rounded to 0.014; it is 0.01442",
+      "found": "93.05",
       "cause": "source_rounding"
      }
     },
@@ -70885,6 +70987,7 @@
       "model": "B + C + D",
       "transform": "log",
       "disagreement": "the table divides by its error mean square rounded to 0.014; it is 0.01442",
+      "found": "29.92",
       "cause": "source_rounding"
      }
     },
@@ -70963,6 +71066,7 @@
       "model": "B + C + D",
       "transform": "log",
       "disagreement": "the total sum of squares of ln y is 7.287; 7.288 is the sum of the table's rounded rows, 5.345 + 1.339 + 0.431 + 0.173",
+      "found": "7.287",
       "cause": "source_rounding"
      }
     },
@@ -71624,6 +71728,7 @@
       ],
       "model": "A + C",
       "disagreement": "the standard deviation of the eight residuals at B − (−0.94, −0.69, −1.19, 0.56, 0.06, 0.81, −0.69, −1.44) is 0.82",
+      "found": "0.82",
       "cause": "source_error"
      }
     },
@@ -71684,6 +71789,7 @@
       ],
       "model": "A + C",
       "disagreement": "F*B is 2.386 from the residuals, whose standard deviations are 2.716 and 0.824; the text works it from 2.72 and 0.83",
+      "found": "2.39",
       "cause": "source_rounding"
      }
     },
@@ -72056,6 +72162,7 @@
       ],
       "model": "A + C",
       "disagreement": "the standard deviation of the eight residuals at B − (−0.94, −0.69, −1.19, 0.56, 0.06, 0.81, −0.69, −1.44) is 0.82",
+      "found": "0.82",
       "cause": "source_error"
      }
     },
@@ -72092,6 +72199,7 @@
       ],
       "model": "A + C",
       "disagreement": "F* is 2.386 from the residuals; the table works it from its rounded standard deviations, 2 ln(2.72/0.83) = 2.374",
+      "found": "2.39",
       "cause": "source_rounding"
      }
     },
@@ -72176,6 +72284,7 @@
       ],
       "model": "A + C",
       "disagreement": "F* is 0.346 from the residuals; the table works it from its rounded standard deviations, 2 ln(2.21/1.86) = 0.345",
+      "found": "0.35",
       "cause": "source_rounding"
      }
     },
@@ -72260,6 +72369,7 @@
       ],
       "model": "A + C",
       "disagreement": "F* is -0.288 from the residuals; the table works it from its rounded standard deviations, 2 ln(1.91/2.20) = -0.283",
+      "found": "-0.29",
       "cause": "source_rounding"
      }
     },
@@ -72426,6 +72536,7 @@
       ],
       "model": "A + C",
       "disagreement": "F* is -0.452 from the residuals; the table works it from its rounded standard deviations, 2 ln(1.80/2.26) = -0.455",
+      "found": "-0.45",
       "cause": "source_rounding"
      }
     },
@@ -72674,6 +72785,7 @@
       ],
       "model": "A + C",
       "disagreement": "F* is 0.126 from the residuals; the table works it from its rounded standard deviations, 2 ln(2.05/1.93) = 0.121",
+      "found": "0.13",
       "cause": "source_rounding"
      }
     },
@@ -72758,6 +72870,7 @@
       ],
       "model": "A + C",
       "disagreement": "F* is 0.693 from the residuals; the table works it from its rounded standard deviations, 2 ln(2.28/1.61) = 0.696",
+      "found": "0.69",
       "cause": "source_rounding"
      }
     },
@@ -73006,6 +73119,7 @@
       ],
       "model": "A + C",
       "disagreement": "F* is -0.709 from the residuals; the table works it from its rounded standard deviations, 2 ln(1.52/2.16) = -0.703",
+      "found": "-0.71",
       "cause": "source_rounding"
      }
     },
@@ -76060,6 +76174,7 @@
        "statistic": "mean"
       },
       "disagreement": "the sum of squares is 451.56, as the mean square beside it on one degree of freedom says (Table 6.19: 451.563); a misprint",
+      "found": "451.56",
       "cause": "source_error"
      }
     },
@@ -81132,6 +81247,7 @@
       "kind": "df_model",
       "model": "0 + I:R",
       "disagreement": "Table 6.28 repeats the analysis of variance of Table 6.26; the one-term model through the origin has 1 degree of freedom for regression",
+      "found": "1",
       "cause": "source_error"
      }
     },
@@ -81148,6 +81264,7 @@
       "kind": "ss_regression",
       "model": "0 + I:R",
       "disagreement": "Table 6.28 repeats the analysis of variance of Table 6.26; the one-term model through the origin has a residual sum of squares of 0.1103, so 71.244 of the corrected total",
+      "found": "71.244",
       "cause": "source_error"
      }
     },
@@ -81164,6 +81281,7 @@
       "kind": "ms_regression",
       "model": "0 + I:R",
       "disagreement": "Table 6.28 repeats the analysis of variance of Table 6.26; the one-term model through the origin has one degree of freedom for regression",
+      "found": "71.244",
       "cause": "source_error"
      }
     },
@@ -81180,6 +81298,7 @@
       "kind": "f_regression",
       "model": "0 + I:R",
       "disagreement": "Table 6.28 repeats the analysis of variance of Table 6.26; the one-term model through the origin has 1 and 7 degrees of freedom",
+      "found": "4521.91",
       "cause": "source_error"
      }
     },
@@ -81211,6 +81330,7 @@
       "kind": "residual_df",
       "model": "0 + I:R",
       "disagreement": "Table 6.28 repeats the analysis of variance of Table 6.26; the one-term model through the origin has 7 residual degrees of freedom",
+      "found": "7",
       "cause": "source_error"
      }
     },
@@ -81227,6 +81347,7 @@
       "kind": "ss_residual",
       "model": "0 + I:R",
       "disagreement": "Table 6.28 repeats the analysis of variance of Table 6.26; the one-term model through the origin has a residual sum of squares of 0.1103, 7 × 0.1255²",
+      "found": "0.110",
       "cause": "source_error"
      }
     },
@@ -81243,6 +81364,7 @@
       "kind": "ms_residual",
       "model": "0 + I:R",
       "disagreement": "Table 6.28 repeats the analysis of variance of Table 6.26; the one-term model through the origin has a residual mean square of 0.0158, 0.1255²",
+      "found": "0.016",
       "cause": "source_error"
      }
     },
@@ -87786,6 +87908,7 @@
       "term": "A",
       "model": "block + A * B",
       "disagreement": "the F ratio is 50.34, 208.333/4.1389; the table divides its rounded mean squares, 208.33/4.14 = 50.32",
+      "found": "50.34",
       "cause": "source_rounding"
      }
     },
@@ -87923,6 +88046,7 @@
       "term": "A·B",
       "model": "block + A * B",
       "disagreement": "the P-value of F = 2.013 on 1 and 6 degrees of freedom is 0.2057; 0.2060 is that of the rounded F, 2.01",
+      "found": "0.2057",
       "cause": "source_rounding"
      }
     },
@@ -87939,6 +88063,7 @@
       "kind": "ss_residual",
       "model": "block + A * B",
       "disagreement": "the error sum of squares is 24.83 (323 less 6.5, 208.333, 75 and 8.333); 24.84 is the total less the table's rounded rows",
+      "found": "24.83",
       "cause": "source_rounding"
      }
     },
@@ -88455,6 +88580,7 @@
       "term": "A",
       "model": "A * B * C * D - A:B:C:D",
       "disagreement": "1870.5625 is 26.305 percent of 7110.9375, 26.31 to two places; the table cuts it to 26.30",
+      "found": "26.31",
       "cause": "source_rounding"
      }
     },
@@ -89912,6 +90038,7 @@
       "model": "A + C + D + A:C",
       "printed": "109",
       "disagreement": "the residual mean square of the model of the four effects Figure 7.5 identifies, A, C, D and AC, is 81.0 on 11 degrees of freedom; no model of up to six of the fifteen effects of Table 7.8 leaves a residual mean square between 105 and 113",
+      "found": "81",
       "cause": "unexplained"
      }
     }
@@ -90398,6 +90525,7 @@
       "term": "A",
       "model": "replicate + block_I + block_II + A * B * C",
       "disagreement": "the F ratio on the error mean square 2550.9625 is a little smaller; the table divides by its own 2550.4625, which inherits the slips in C and AC",
+      "found": "16.19",
       "cause": "source_error"
      }
     },
@@ -90460,6 +90588,7 @@
       "term": "B",
       "model": "replicate + block_I + block_II + A * B * C",
       "disagreement": "the F ratio is 0.085, 217.5625/2550.9625 (or on the table's error mean square, 217.5625/2550.4625); the table cuts it to 0.08",
+      "found": "0.09",
       "cause": "source_rounding"
      }
     },
@@ -90492,6 +90621,7 @@
       "term": "C",
       "model": "replicate + block_I + block_II + A * B * C",
       "disagreement": "the sum of squares of C is 374,850.0625, as Tables 6.5 and 6.6 print it for the same sixteen runs; the table carries its 374,850.5625 into its error sum of squares",
+      "found": "374850.0625",
       "cause": "source_error"
      }
     },
@@ -90509,6 +90639,7 @@
       "term": "C",
       "model": "replicate + block_I + block_II + A * B * C",
       "disagreement": "the mean square of C is 374,850.0625; the slip of its sum of squares",
+      "found": "374850.0625",
       "cause": "source_error"
      }
     },
@@ -90526,6 +90657,7 @@
       "term": "C",
       "model": "replicate + block_I + block_II + A * B * C",
       "disagreement": "the F ratio on the error mean square 2550.9625 is a little smaller; the table divides by its own 2550.4625, which inherits the slips in C and AC",
+      "found": "146.94",
       "cause": "source_error"
      }
     },
@@ -90618,6 +90750,7 @@
       "term": "A·C",
       "model": "replicate + block_I + block_II + A * B * C",
       "disagreement": "the sum of squares of AC is 94,402.5625, as Tables 6.5 and 6.6 print it for the same sixteen runs; the table carries its 94,404.5625 into its error sum of squares",
+      "found": "94402.5625",
       "cause": "source_error"
      }
     },
@@ -90635,6 +90768,7 @@
       "term": "A·C",
       "model": "replicate + block_I + block_II + A * B * C",
       "disagreement": "the mean square of AC is 94,402.5625; the slip of its sum of squares",
+      "found": "94402.5625",
       "cause": "source_error"
      }
     },
@@ -90667,6 +90801,7 @@
       "term": "A·C",
       "model": "replicate + block_I + block_II + A * B * C",
       "disagreement": "the P-value of F = 37.01 on 1 and 5 degrees of freedom is 0.0017, not below 0.001",
+      "found": "0.002",
       "cause": "source_error"
      }
     },
@@ -90845,6 +90980,7 @@
       "kind": "ss_residual",
       "model": "replicate + block_I + block_II + A * B * C",
       "disagreement": "the error sum of squares is 12,754.8125; the table takes the total less its rows, and its rows for C and AC are 0.5 and 2 too large",
+      "found": "12754.8125",
       "cause": "source_error"
      }
     },
@@ -90875,6 +91011,7 @@
       "kind": "ms_residual",
       "model": "replicate + block_I + block_II + A * B * C",
       "disagreement": "the error mean square is 2550.9625, 12,754.8125/5; the table's error sum of squares is 2.5 too small",
+      "found": "2550.9625",
       "cause": "source_error"
      }
     },
@@ -91811,6 +91948,7 @@
       },
       "bound": "pi_half_width",
       "disagreement": "worked with t rounded to 4.30: 4.30 × √(3.25 × 1.75) = 10.255; with t0.025,2 = 4.3027 it is 10.261",
+      "found": "10.26",
       "cause": "source_rounding"
      }
     },
@@ -91855,6 +91993,7 @@
       },
       "bound": "pi_high",
       "disagreement": "worked with t rounded to 4.30: 100.25 + 10.255 = 110.50; with t0.025,2 = 4.3027 it is 110.51",
+      "found": "110.51",
       "cause": "source_rounding"
      }
     },
@@ -96010,6 +96149,7 @@
       ],
       "model": "A * B",
       "disagreement": "the eight residuals at A − give 4.5943, 4.59 to two decimals",
+      "found": "4.59",
       "cause": "source_rounding"
      }
     },
@@ -96438,6 +96578,7 @@
       ],
       "model": "A * B",
       "disagreement": "F* is -0.413 from the residuals; the table works it from its rounded standard deviations, 2 ln(3.68/4.53) = -0.416",
+      "found": "-0.41",
       "cause": "source_rounding"
      }
     },
@@ -96538,6 +96679,7 @@
       ],
       "model": "A * B",
       "disagreement": "F* is -0.235 from the residuals; the table works it from its rounded standard deviations, 2 ln(3.85/4.33) = -0.235",
+      "found": "-0.24",
       "cause": "source_rounding"
      }
     },
@@ -96850,6 +96992,7 @@
       "column": "[BD = CE]",
       "printed": "BD = CE",
       "disagreement": "the column holds the signs of BD and of CF, its aliases in Table 8.8; CE is aliased with AB, the third column",
+      "found": "not in runs 2, 4, 6, 8, 9, 11, 13, 15",
       "cause": "source_error"
      }
     },
@@ -97326,6 +97469,7 @@
       ],
       "model": "A * B",
       "disagreement": "F* is -0.305 from the residuals; the table works it from its rounded standard deviations, 2 ln(3.88/4.52) = -0.305",
+      "found": "-0.30",
       "cause": "source_rounding"
      }
     },
@@ -100126,6 +100270,7 @@
       "model": "block + A + B + D + A:D",
       "transform": "log",
       "disagreement": "the table divides its rounded mean square by the error mean square rounded to 0.0171, 0.6740/0.0171 = 39.42; the residual mean square is 0.017077",
+      "found": "39.47",
       "cause": "source_rounding"
      }
     },
@@ -100192,6 +100337,7 @@
       "model": "block + A + B + D + A:D",
       "transform": "log",
       "disagreement": "the table divides its rounded mean square by the error mean square rounded to 0.0171, 0.3217/0.0171 = 18.81; the residual mean square is 0.017077",
+      "found": "18.84",
       "cause": "source_rounding"
      }
     },
@@ -100258,6 +100404,7 @@
       "model": "block + A + B + D + A:D",
       "transform": "log",
       "disagreement": "the table divides its rounded mean square by the error mean square rounded to 0.0171, 0.0935/0.0171 = 5.47; the residual mean square is 0.017077",
+      "found": "5.48",
       "cause": "source_rounding"
      }
     },
@@ -100276,6 +100423,7 @@
       "model": "block + A + B + D + A:D",
       "transform": "log",
       "disagreement": "the P-value of the table's F = 5.47, on 1 and 24 degrees of freedom; the fit's F of 5.477 gives 0.0279",
+      "found": "0.0279",
       "cause": "source_rounding"
      }
     },
@@ -100326,6 +100474,7 @@
       "model": "block + A + B + D + A:D",
       "transform": "log",
       "disagreement": "the table divides its rounded mean square by the error mean square rounded to 0.0171, 1.1197/0.0171 = 65.48; the residual mean square is 0.017077",
+      "found": "65.57",
       "cause": "source_rounding"
      }
     },
@@ -100436,6 +100585,7 @@
       "model": "block + A + B + D + A:D",
       "transform": "log",
       "disagreement": "the total sum of squares of ln y is 2.63899, 2.6390 to four decimals; 2.6389 is the sum of the table's rounded rows",
+      "found": "2.6390",
       "cause": "source_rounding"
      }
     },
@@ -100558,6 +100708,7 @@
       "model": "block + A + B + D + A:D",
       "transform": "log",
       "disagreement": "the average is 1.74589; the figure cuts it off at the digits it shows instead of rounding it",
+      "found": "1.746",
       "cause": "source_rounding"
      }
     },
@@ -100582,6 +100733,7 @@
       "model": "block + A + B + D + A:D",
       "transform": "log",
       "disagreement": "the average is 0.82809; the figure cuts it off at the digits it shows instead of rounding it",
+      "found": "0.8281",
       "cause": "source_rounding"
      }
     },
@@ -100606,6 +100758,7 @@
       "model": "block + A + B + D + A:D",
       "transform": "log",
       "disagreement": "the average is 1.37050; the figure cuts it off at the digits it shows instead of rounding it",
+      "found": "1.371",
       "cause": "source_rounding"
      }
     },
@@ -100630,6 +100783,7 @@
       "model": "block + A + B + D + A:D",
       "transform": "log",
       "disagreement": "the average is 1.50499; the figure cuts it off at the digits it shows instead of rounding it",
+      "found": "1.505",
       "cause": "source_rounding"
      }
     },
@@ -100654,6 +100808,7 @@
       "model": "block + A + B + D + A:D",
       "transform": "log",
       "disagreement": "the average is 1.31094; the figure cuts it off at the digits it shows instead of rounding it",
+      "found": "1.311",
       "cause": "source_rounding"
      }
     },
@@ -108793,6 +108948,7 @@
       "key": "matrix.5.21",
       "decimals": 1,
       "disagreement": "the entry is the J-characteristic of X3, X4 and X5 over 20, which in this design can only be ±4/20 or ±12/20; it is 4/20 = 0.2, as X3's row prints for X4X5 and X4's for X3X5, which are the same product of columns",
+      "found": "0.2",
       "cause": "source_error"
      }
     },
@@ -132835,6 +132991,7 @@
        16
       ],
       "disagreement": "the axis ends at the largest effect, as those of Figures 8.26 and 8.27 do; the largest of the sixteen runs of Table 8.31 is A's, 158.125, as Figure 8.27's axis has it for the partial fold over. 152.81 is the largest effect of the 32 runs of Table 8.32 (Figure 8.26)",
+      "found": "158.12",
       "cause": "source_error"
      }
     },
@@ -135779,6 +135936,7 @@
        "scale": 10000.0
       },
       "disagreement": "the four cambers as printed give 4.08248, 4.082 to the digits printed",
+      "found": "4.082",
       "cause": "source_rounding"
      }
     },
@@ -135929,6 +136087,7 @@
        "scale": 10000.0
       },
       "disagreement": "the four cambers as printed give 22.41093, 22.411 to the digits printed",
+      "found": "22.411",
       "cause": "source_rounding"
      }
     },
@@ -136005,6 +136164,7 @@
        "scale": 10000.0
       },
       "disagreement": "the four cambers as printed give 63.63961, 63.640 to the digits printed",
+      "found": "63.640",
       "cause": "source_rounding"
      }
     },
@@ -144398,6 +144558,7 @@
        "n": 1000
       },
       "disagreement": "for p̂ = 0.906 and n = 1000 it is 1.25849, 1.258 to the digits printed",
+      "found": "1.258",
       "cause": "source_rounding"
      }
     },
@@ -144421,6 +144582,7 @@
        "statistic": "arcsin_sqrt"
       },
       "disagreement": "arcsin √0.679 is 0.96846, 0.968 to the digits printed",
+      "found": "0.968",
       "cause": "source_rounding"
      }
     },
@@ -144466,6 +144628,7 @@
        "statistic": "arcsin_sqrt"
       },
       "disagreement": "arcsin √0.781 is 1.08380, 1.084 to the digits printed",
+      "found": "1.084",
       "cause": "source_rounding"
      }
     },
@@ -144533,6 +144696,7 @@
        "n": 1000
       },
       "disagreement": "for p̂ = 1.000 and n = 1000 it is 1.55499, 1.555 to the digits printed; the table prints 1.555 for the same p̂ = 1.000 at run 2",
+      "found": "1.555",
       "cause": "source_rounding"
      }
     },
@@ -144556,6 +144720,7 @@
        "statistic": "arcsin_sqrt"
       },
       "disagreement": "arcsin √0.896 is 1.24244, 1.242 to the digits printed",
+      "found": "1.242",
       "cause": "source_rounding"
      }
     },
@@ -145408,6 +145573,7 @@
        "statistic": "freeman_tukey_sqrt"
       },
       "disagreement": "[√50 + √51]/2 is 7.1062, 7.11 to the digits printed",
+      "found": "7.11",
       "cause": "source_rounding"
      }
     },
@@ -145615,6 +145781,7 @@
        "statistic": "freeman_tukey_sqrt"
       },
       "disagreement": "[√12 + √13]/2 is 3.5348, 3.53 to the digits printed",
+      "found": "3.53",
       "cause": "source_rounding"
      }
     },
@@ -147148,6 +147315,7 @@
       "term": "C(nozzle)",
       "model": "C(nozzle) * C(speed) * C(pressure)",
       "disagreement": "SS_A is 993.778, which rounds to 993.78; the book cuts it to 993.77",
+      "found": "993.78",
       "cause": "source_rounding"
      }
     },
@@ -147195,6 +147363,7 @@
       "term": "C(nozzle)",
       "model": "C(nozzle) * C(speed) * C(pressure)",
       "disagreement": "the P-value of F rounded to two decimals, 1.17, is 0.3256; that of the F ratio, 1.1650, is 0.3271",
+      "found": "0.3271",
       "cause": "source_rounding"
      }
     },
@@ -147349,6 +147518,7 @@
       "term": "C(nozzle):C(speed)",
       "model": "C(nozzle) * C(speed) * C(pressure)",
       "disagreement": "the P-value of F rounded to two decimals, 3.69, is 0.0160; that of the F ratio, 3.6934, is 0.0159",
+      "found": "0.0159",
       "cause": "source_rounding"
      }
     },
@@ -147537,6 +147707,7 @@
       "term": "C(nozzle):C(speed):C(pressure)",
       "model": "C(nozzle) * C(speed) * C(pressure)",
       "disagreement": "the P-value of F rounded to two decimals, 1.36, is 0.2580; that of the F ratio, 1.3566, is 0.2595",
+      "found": "0.2595",
       "cause": "source_rounding"
      }
     },
@@ -148084,6 +148255,7 @@
        51
       ],
       "disagreement": "the least squares fit to nozzle 2's eighteen runs of Table 9.1 is ŷ = −17.8 − 5.1x1 − 12.3x2 + 84.3x1² − 60.3x2² − 0.8x1x2, and in the natural units ŷ = 2526.7 − 50.692S + 70.75P + 0.21063S² − 2.41P² − 0.0075SP; the printed models agree with it in x2, x1x2 and SP only. They agree in every term with a fit in which the means of the middle pressure, at the three speeds, are about 67, 87.5 and −49.6 in place of the table's 87.5, −49.5 and 77: two of the three means one speed to the right, as if a row of nozzle 2's data were shifted by a column in the fit",
+      "found": "-17.8",
       "cause": "source_error"
      }
     },
@@ -148121,6 +148293,7 @@
        51
       ],
       "disagreement": "the least squares fit to nozzle 2's eighteen runs of Table 9.1 is ŷ = −17.8 − 5.1x1 − 12.3x2 + 84.3x1² − 60.3x2² − 0.8x1x2, and in the natural units ŷ = 2526.7 − 50.692S + 70.75P + 0.21063S² − 2.41P² − 0.0075SP; the printed models agree with it in x2, x1x2 and SP only. They agree in every term with a fit in which the means of the middle pressure, at the three speeds, are about 67, 87.5 and −49.6 in place of the table's 87.5, −49.5 and 77: two of the three means one speed to the right, as if a row of nozzle 2's data were shifted by a column in the fit",
+      "found": "-5.1",
       "cause": "source_error"
      }
     },
@@ -148193,6 +148366,7 @@
        51
       ],
       "disagreement": "the least squares fit to nozzle 2's eighteen runs of Table 9.1 is ŷ = −17.8 − 5.1x1 − 12.3x2 + 84.3x1² − 60.3x2² − 0.8x1x2, and in the natural units ŷ = 2526.7 − 50.692S + 70.75P + 0.21063S² − 2.41P² − 0.0075SP; the printed models agree with it in x2, x1x2 and SP only. They agree in every term with a fit in which the means of the middle pressure, at the three speeds, are about 67, 87.5 and −49.6 in place of the table's 87.5, −49.5 and 77: two of the three means one speed to the right, as if a row of nozzle 2's data were shifted by a column in the fit",
+      "found": "84.3",
       "cause": "source_error"
      }
     },
@@ -148230,6 +148404,7 @@
        51
       ],
       "disagreement": "the least squares fit to nozzle 2's eighteen runs of Table 9.1 is ŷ = −17.8 − 5.1x1 − 12.3x2 + 84.3x1² − 60.3x2² − 0.8x1x2, and in the natural units ŷ = 2526.7 − 50.692S + 70.75P + 0.21063S² − 2.41P² − 0.0075SP; the printed models agree with it in x2, x1x2 and SP only. They agree in every term with a fit in which the means of the middle pressure, at the three speeds, are about 67, 87.5 and −49.6 in place of the table's 87.5, −49.5 and 77: two of the three means one speed to the right, as if a row of nozzle 2's data were shifted by a column in the fit",
+      "found": "-60.3",
       "cause": "source_error"
      }
     },
@@ -148302,6 +148477,7 @@
        51
       ],
       "disagreement": "the least squares fit to nozzle 2's eighteen runs of Table 9.1 is ŷ = −17.8 − 5.1x1 − 12.3x2 + 84.3x1² − 60.3x2² − 0.8x1x2, and in the natural units ŷ = 2526.7 − 50.692S + 70.75P + 0.21063S² − 2.41P² − 0.0075SP; the printed models agree with it in x2, x1x2 and SP only. They agree in every term with a fit in which the means of the middle pressure, at the three speeds, are about 67, 87.5 and −49.6 in place of the table's 87.5, −49.5 and 77: two of the three means one speed to the right, as if a row of nozzle 2's data were shifted by a column in the fit",
+      "found": "2526.7",
       "cause": "source_error"
      }
     },
@@ -148339,6 +148515,7 @@
        51
       ],
       "disagreement": "the least squares fit to nozzle 2's eighteen runs of Table 9.1 is ŷ = −17.8 − 5.1x1 − 12.3x2 + 84.3x1² − 60.3x2² − 0.8x1x2, and in the natural units ŷ = 2526.7 − 50.692S + 70.75P + 0.21063S² − 2.41P² − 0.0075SP; the printed models agree with it in x2, x1x2 and SP only. They agree in every term with a fit in which the means of the middle pressure, at the three speeds, are about 67, 87.5 and −49.6 in place of the table's 87.5, −49.5 and 77: two of the three means one speed to the right, as if a row of nozzle 2's data were shifted by a column in the fit",
+      "found": "-50.692",
       "cause": "source_error"
      }
     },
@@ -148376,6 +148553,7 @@
        51
       ],
       "disagreement": "the least squares fit to nozzle 2's eighteen runs of Table 9.1 is ŷ = −17.8 − 5.1x1 − 12.3x2 + 84.3x1² − 60.3x2² − 0.8x1x2, and in the natural units ŷ = 2526.7 − 50.692S + 70.75P + 0.21063S² − 2.41P² − 0.0075SP; the printed models agree with it in x2, x1x2 and SP only. They agree in every term with a fit in which the means of the middle pressure, at the three speeds, are about 67, 87.5 and −49.6 in place of the table's 87.5, −49.5 and 77: two of the three means one speed to the right, as if a row of nozzle 2's data were shifted by a column in the fit",
+      "found": "70.75",
       "cause": "source_error"
      }
     },
@@ -148413,6 +148591,7 @@
        51
       ],
       "disagreement": "the least squares fit to nozzle 2's eighteen runs of Table 9.1 is ŷ = −17.8 − 5.1x1 − 12.3x2 + 84.3x1² − 60.3x2² − 0.8x1x2, and in the natural units ŷ = 2526.7 − 50.692S + 70.75P + 0.21063S² − 2.41P² − 0.0075SP; the printed models agree with it in x2, x1x2 and SP only. They agree in every term with a fit in which the means of the middle pressure, at the three speeds, are about 67, 87.5 and −49.6 in place of the table's 87.5, −49.5 and 77: two of the three means one speed to the right, as if a row of nozzle 2's data were shifted by a column in the fit",
+      "found": "0.211",
       "cause": "source_error"
      }
     },
@@ -148450,6 +148629,7 @@
        51
       ],
       "disagreement": "the least squares fit to nozzle 2's eighteen runs of Table 9.1 is ŷ = −17.8 − 5.1x1 − 12.3x2 + 84.3x1² − 60.3x2² − 0.8x1x2, and in the natural units ŷ = 2526.7 − 50.692S + 70.75P + 0.21063S² − 2.41P² − 0.0075SP; the printed models agree with it in x2, x1x2 and SP only. They agree in every term with a fit in which the means of the middle pressure, at the three speeds, are about 67, 87.5 and −49.6 in place of the table's 87.5, −49.5 and 77: two of the three means one speed to the right, as if a row of nozzle 2's data were shifted by a column in the fit",
+      "found": "-2.4100",
       "cause": "source_error"
      }
     },
@@ -150244,6 +150424,7 @@
       "kind": "component_ss",
       "word": "AB2C",
       "disagreement": "the component's sum of squares is 221.778, which rounds to 221.78; the book cuts it to 221.77",
+      "found": "221.78",
       "cause": "source_rounding"
      }
     },
@@ -150260,6 +150441,7 @@
       "kind": "component_ss",
       "word": "ABC2",
       "disagreement": "by the book's rule ABC² groups the runs by x1 + x2 + 2x3 (mod 3), whose totals are 138, 4 and 23 and whose sum of squares is 584.11; the totals 63, 62 and 40, and 18.778 from them (which the book cuts to 18.77), are ABC's: the book lists the J(AB) totals in the reverse order of the I(AB) totals (u = 2, 1, 0), which exchanges the I and J diagonals of its display of J(AB) with C",
+      "found": "584.11",
       "cause": "source_error"
      }
     },
@@ -150276,6 +150458,7 @@
       "kind": "component_ss",
       "word": "ABC",
       "disagreement": "ABC groups the runs by x1 + x2 + x3 (mod 3), whose totals are 40, 62 and 63 and whose sum of squares is 18.78; 584.11 is ABC²'s: the book lists the J(AB) totals in the reverse order of the I(AB) totals (u = 2, 1, 0), which exchanges the I and J diagonals of its display of J(AB) with C",
+      "found": "18.78",
       "cause": "source_error"
      }
     }
@@ -156399,6 +156582,7 @@
       "key": "inverse.1.2",
       "printed": "-4.763947e-5",
       "disagreement": "the entry is −4.7639465 × 10^−5 to eight figures, which rounds to −4.763946 × 10^−5; rounded twice, through −4.7639465, it is the book's −4.763947",
+      "found": "-0.00004763946",
       "cause": "source_rounding"
      }
     },
@@ -156432,6 +156616,7 @@
       "key": "inverse.2.1",
       "printed": "-4.763947e-5",
       "disagreement": "the entry is −4.7639465 × 10^−5 to eight figures, which rounds to −4.763946 × 10^−5; rounded twice, through −4.7639465, it is the book's −4.763947",
+      "found": "-0.00004763946",
       "cause": "source_rounding"
      }
     },
@@ -158584,6 +158769,7 @@
       "full": "temperature + feed",
       "key": "f",
       "disagreement": "worked from the sums of squares rounded to tenths, 3316.3/267.604 = 12.39255; the partial F of the fit is 3316.244/267.604 = 12.39236",
+      "found": "12.3924",
       "cause": "source_rounding"
      }
     },
@@ -158651,6 +158837,7 @@
       "full": "temperature + feed",
       "key": "f",
       "disagreement": "the square of t rounded to 3.5203, which is 12.39251; t0² equals the partial F, 12.39236",
+      "found": "12.3924",
       "cause": "source_rounding"
      }
     },
@@ -158746,6 +158933,7 @@
       "term": "temperature",
       "model": "temperature + feed",
       "disagreement": "worked with t rounded to 2.16: 7.62129 − 2.16(0.6184) = 6.2855; with t0.025,13 = 2.1604 the limit is 6.2853",
+      "found": "6.2853",
       "cause": "source_rounding"
      }
     },
@@ -158763,6 +158951,7 @@
       "term": "temperature",
       "model": "temperature + feed",
       "disagreement": "worked with t rounded to 2.16: 7.62129 + 2.16(0.6184) = 8.9571; with t0.025,13 = 2.1604 the limit is 8.9573",
+      "found": "8.9573",
       "cause": "source_rounding"
      }
     },
@@ -160147,6 +160336,7 @@
       ],
       "printed": "1.92307e-2",
       "disagreement": "1/52 = 1.923077 × 10^−2, which rounds to 1.92308 × 10^−2; the book cuts it to 1.92307",
+      "found": "0.0192308",
       "cause": "source_rounding"
      }
     },
@@ -160178,6 +160368,7 @@
       ],
       "printed": "1.92307e-2",
       "disagreement": "1/52 = 1.923077 × 10^−2, which rounds to 1.92308 × 10^−2; the book cuts it to 1.92307",
+      "found": "0.0192308",
       "cause": "source_rounding"
      }
     },
@@ -160209,6 +160400,7 @@
       ],
       "printed": "1.92307e-2",
       "disagreement": "1/52 = 1.923077 × 10^−2, which rounds to 1.92308 × 10^−2; the book cuts it to 1.92307",
+      "found": "0.0192308",
       "cause": "source_rounding"
      }
     },
@@ -160240,6 +160432,7 @@
       ],
       "printed": "1.92307e-2",
       "disagreement": "1/52 = 1.923077 × 10^−2, which rounds to 1.92308 × 10^−2; the book cuts it to 1.92307",
+      "found": "0.0192308",
       "cause": "source_rounding"
      }
     },
@@ -160357,6 +160550,7 @@
       ],
       "printed": "1.92307e-2",
       "disagreement": "1/52 = 1.923077 × 10^−2, which rounds to 1.92308 × 10^−2; the book cuts it to 1.92307",
+      "found": "0.0192308",
       "cause": "source_rounding"
      }
     },
@@ -160474,6 +160668,7 @@
       ],
       "printed": "1.92307e-2",
       "disagreement": "1/52 = 1.923077 × 10^−2, which rounds to 1.92308 × 10^−2; the book cuts it to 1.92307",
+      "found": "0.0192308",
       "cause": "source_rounding"
      }
     },
@@ -160590,6 +160785,7 @@
        12
       ],
       "disagreement": "the product of the printed (X'X)^-1 and X'y, and the least squares fit to the eleven runs, is β̂ = (51.058, 5.712, 10.712, 1.212): 51.058 = (5/52)(544) + (1/52)(−23 + 17 − 59). The printed estimates are each 1/8 to 1/4 above the fit",
+      "found": "51.06",
       "cause": "source_error"
      }
     },
@@ -160620,6 +160816,7 @@
        12
       ],
       "disagreement": "the product of the printed (X'X)^-1 and X'y, and the least squares fit to the eleven runs, is β̂ = (51.058, 5.712, 10.712, 1.212): 51.058 = (5/52)(544) + (1/52)(−23 + 17 − 59). The printed estimates are each 1/8 to 1/4 above the fit",
+      "found": "5.71",
       "cause": "source_error"
      }
     },
@@ -160650,6 +160847,7 @@
        12
       ],
       "disagreement": "the product of the printed (X'X)^-1 and X'y, and the least squares fit to the eleven runs, is β̂ = (51.058, 5.712, 10.712, 1.212): 51.058 = (5/52)(544) + (1/52)(−23 + 17 − 59). The printed estimates are each 1/8 to 1/4 above the fit",
+      "found": "10.71",
       "cause": "source_error"
      }
     },
@@ -160680,6 +160878,7 @@
        12
       ],
       "disagreement": "the product of the printed (X'X)^-1 and X'y, and the least squares fit to the eleven runs, is β̂ = (51.058, 5.712, 10.712, 1.212): 51.058 = (5/52)(544) + (1/52)(−23 + 17 − 59). The printed estimates are each 1/8 to 1/4 above the fit",
+      "found": "1.21",
       "cause": "source_error"
      }
     },
@@ -160710,6 +160909,7 @@
        12
       ],
       "disagreement": "the product of the printed (X'X)^-1 and X'y, and the least squares fit to the eleven runs, is β̂ = (51.058, 5.712, 10.712, 1.212): 51.058 = (5/52)(544) + (1/52)(−23 + 17 − 59). The printed estimates are each 1/8 to 1/4 above the fit",
+      "found": "51.06",
       "cause": "source_error"
      }
     },
@@ -160740,6 +160940,7 @@
        12
       ],
       "disagreement": "the product of the printed (X'X)^-1 and X'y, and the least squares fit to the eleven runs, is β̂ = (51.058, 5.712, 10.712, 1.212): 51.058 = (5/52)(544) + (1/52)(−23 + 17 − 59). The printed estimates are each 1/8 to 1/4 above the fit",
+      "found": "5.71",
       "cause": "source_error"
      }
     },
@@ -160770,6 +160971,7 @@
        12
       ],
       "disagreement": "the product of the printed (X'X)^-1 and X'y, and the least squares fit to the eleven runs, is β̂ = (51.058, 5.712, 10.712, 1.212): 51.058 = (5/52)(544) + (1/52)(−23 + 17 − 59). The printed estimates are each 1/8 to 1/4 above the fit",
+      "found": "10.71",
       "cause": "source_error"
      }
     },
@@ -160800,6 +161002,7 @@
        12
       ],
       "disagreement": "the product of the printed (X'X)^-1 and X'y, and the least squares fit to the eleven runs, is β̂ = (51.058, 5.712, 10.712, 1.212): 51.058 = (5/52)(544) + (1/52)(−23 + 17 − 59). The printed estimates are each 1/8 to 1/4 above the fit",
+      "found": "1.21",
       "cause": "source_error"
      }
     }
@@ -161346,6 +161549,7 @@
       "key": "inverse.0.1",
       "printed": "-6.09871e-3",
       "disagreement": "the book inverts X'X as printed, its entries rounded to four decimals, which gives −6.09871 × 10^−3; the X'X of the coded levels gives −6.09869 × 10^−3",
+      "found": "-0.00609869",
       "cause": "source_rounding"
      }
     },
@@ -161364,6 +161568,7 @@
       "key": "inverse.0.2",
       "printed": "-2.33542e-3",
       "disagreement": "the book inverts X'X as printed, its entries rounded to four decimals, which gives −2.33542 × 10^−3; the X'X of the coded levels gives −2.33540 × 10^−3",
+      "found": "-0.00233540",
       "cause": "source_rounding"
      }
     },
@@ -161382,6 +161587,7 @@
       "key": "inverse.0.3",
       "printed": "-2.59833e-3",
       "disagreement": "the book inverts X'X as printed, its entries rounded to four decimals, which gives −2.59833 × 10^−3; the X'X of the coded levels gives −2.59829 × 10^−3",
+      "found": "-0.00259829",
       "cause": "source_rounding"
      }
     },
@@ -161400,6 +161606,7 @@
       "key": "inverse.1.0",
       "printed": "-6.09871e-3",
       "disagreement": "the book inverts X'X as printed, its entries rounded to four decimals, which gives −6.09871 × 10^−3; the X'X of the coded levels gives −6.09869 × 10^−3",
+      "found": "-0.00609869",
       "cause": "source_rounding"
      }
     },
@@ -161433,6 +161640,7 @@
       "key": "inverse.1.2",
       "printed": "-4.20766e-3",
       "disagreement": "the book inverts X'X as printed, its entries rounded to four decimals, which gives −4.20766 × 10^−3; the X'X of the coded levels gives −4.20770 × 10^−3",
+      "found": "-0.00420770",
       "cause": "source_rounding"
      }
     },
@@ -161451,6 +161659,7 @@
       "key": "inverse.1.3",
       "printed": "1.88490e-3",
       "disagreement": "the book inverts X'X as printed, its entries rounded to four decimals, which gives 1.88490 × 10^−3; the X'X of the coded levels gives 1.88426 × 10^−3",
+      "found": "0.00188426",
       "cause": "source_rounding"
      }
     },
@@ -161469,6 +161678,7 @@
       "key": "inverse.2.0",
       "printed": "-2.33542e-3",
       "disagreement": "the book inverts X'X as printed, its entries rounded to four decimals, which gives −2.33542 × 10^−3; the X'X of the coded levels gives −2.33540 × 10^−3",
+      "found": "-0.00233540",
       "cause": "source_rounding"
      }
     },
@@ -161487,6 +161697,7 @@
       "key": "inverse.2.1",
       "printed": "-4.20766e-3",
       "disagreement": "the book inverts X'X as printed, its entries rounded to four decimals, which gives −4.20766 × 10^−3; the X'X of the coded levels gives −4.20770 × 10^−3",
+      "found": "-0.00420770",
       "cause": "source_rounding"
      }
     },
@@ -161520,6 +161731,7 @@
       "key": "inverse.2.3",
       "printed": "4.37851e-3",
       "disagreement": "the book inverts X'X as printed, its entries rounded to four decimals, which gives 4.37351 × 10^−3, and prints it as 4.37851; the X'X of the coded levels gives 4.37290 × 10^−3",
+      "found": "0.00437290",
       "cause": "source_error"
      }
     },
@@ -161538,6 +161750,7 @@
       "key": "inverse.3.0",
       "printed": "-2.59833e-3",
       "disagreement": "the book inverts X'X as printed, its entries rounded to four decimals, which gives −2.59833 × 10^−3; the X'X of the coded levels gives −2.59829 × 10^−3",
+      "found": "-0.00259829",
       "cause": "source_rounding"
      }
     },
@@ -161556,6 +161769,7 @@
       "key": "inverse.3.1",
       "printed": "1.88490e-3",
       "disagreement": "the book inverts X'X as printed, its entries rounded to four decimals, which gives 1.88490 × 10^−3; the X'X of the coded levels gives 1.88426 × 10^−3",
+      "found": "0.00188426",
       "cause": "source_rounding"
      }
     },
@@ -161574,6 +161788,7 @@
       "key": "inverse.3.2",
       "printed": "4.37851e-3",
       "disagreement": "the book inverts X'X as printed, its entries rounded to four decimals, which gives 4.37351 × 10^−3, and prints it as 4.37851; the X'X of the coded levels gives 4.37290 × 10^−3",
+      "found": "0.00437290",
       "cause": "source_error"
      }
     },
@@ -161651,6 +161866,7 @@
       "term": "x3",
       "model": "x1 + x2 + x3",
       "disagreement": "the least squares estimate is 1.0724554, which rounds to 1.07246; the book cuts it to 1.07245",
+      "found": "1.07246",
       "cause": "source_rounding"
      }
     },
@@ -162906,6 +163122,7 @@
       "kind": "f_regression",
       "model": "time + temp",
       "disagreement": "1.4125 over the residual mean square 0.17722/6 is 47.82; over 0.1772/6, the sum of squares rounded, it is 47.83",
+      "found": "47.82",
       "cause": "source_rounding"
      }
     },
@@ -163010,6 +163227,7 @@
       "term": "time·temp",
       "model": "time * temp + I(time ** 2)",
       "disagreement": "the P-value of F rounded to 0.058 is 0.8215; F is 0.05814, whose P-value is 0.8213",
+      "found": "0.8213",
       "cause": "source_rounding"
      }
     },
@@ -163072,6 +163290,7 @@
       "term": "time²",
       "model": "time * temp + I(time ** 2)",
       "disagreement": "the P-value of F rounded to 0.063 is 0.8142; F is 0.06331, whose P-value is 0.8137",
+      "found": "0.8137",
       "cause": "source_rounding"
      }
     },
@@ -163761,6 +163980,7 @@
       "steps": 6,
       "key": "temp",
       "disagreement": "the book adds 2°F a step, the step of 2.10°F rounded; on the path the temperature after 6 steps is 167.58°F",
+      "found": "168",
       "cause": "source_rounding"
      }
     },
@@ -163837,6 +164057,7 @@
       "steps": 7,
       "key": "temp",
       "disagreement": "the book adds 2°F a step, the step of 2.10°F rounded; on the path the temperature after 7 steps is 169.68°F",
+      "found": "170",
       "cause": "source_rounding"
      }
     },
@@ -163877,6 +164098,7 @@
       "key": "temp",
       "units": "coded",
       "disagreement": "the book multiplies the step in x2 rounded to 0.42; the library's path moves 0.4194 in x2 per step, 3.3548 after 8 steps",
+      "found": "3.35",
       "cause": "source_rounding"
      }
     },
@@ -163915,6 +164137,7 @@
       "steps": 8,
       "key": "temp",
       "disagreement": "the book adds 2°F a step, the step of 2.10°F rounded; on the path the temperature after 8 steps is 171.77°F",
+      "found": "172",
       "cause": "source_rounding"
      }
     },
@@ -163955,6 +164178,7 @@
       "key": "temp",
       "units": "coded",
       "disagreement": "the book multiplies the step in x2 rounded to 0.42; the library's path moves 0.4194 in x2 per step, 3.7742 after 9 steps",
+      "found": "3.77",
       "cause": "source_rounding"
      }
     },
@@ -163993,6 +164217,7 @@
       "steps": 9,
       "key": "temp",
       "disagreement": "the book adds 2°F a step, the step of 2.10°F rounded; on the path the temperature after 9 steps is 173.87°F",
+      "found": "174",
       "cause": "source_rounding"
      }
     },
@@ -164033,6 +164258,7 @@
       "key": "temp",
       "units": "coded",
       "disagreement": "the book multiplies the step in x2 rounded to 0.42; the library's path moves 0.4194 in x2 per step, 4.1935 after 10 steps",
+      "found": "4.19",
       "cause": "source_rounding"
      }
     },
@@ -164071,6 +164297,7 @@
       "steps": 10,
       "key": "temp",
       "disagreement": "the book adds 2°F a step, the step of 2.10°F rounded; on the path the temperature after 10 steps is 175.97°F",
+      "found": "176",
       "cause": "source_rounding"
      }
     },
@@ -164111,6 +164338,7 @@
       "key": "temp",
       "units": "coded",
       "disagreement": "the book multiplies the step in x2 rounded to 0.42; the library's path moves 0.4194 in x2 per step, 4.6129 after 11 steps",
+      "found": "4.61",
       "cause": "source_rounding"
      }
     },
@@ -164149,6 +164377,7 @@
       "steps": 11,
       "key": "temp",
       "disagreement": "the book adds 2°F a step, the step of 2.10°F rounded; on the path the temperature after 11 steps is 178.06°F; 2°F a step would give 177°F, so 179 is a misprint as well",
+      "found": "178",
       "cause": "source_error"
      }
     },
@@ -164189,6 +164418,7 @@
       "key": "temp",
       "units": "coded",
       "disagreement": "the book multiplies the step in x2 rounded to 0.42; the library's path moves 0.4194 in x2 per step, 5.0323 after 12 steps",
+      "found": "5.03",
       "cause": "source_rounding"
      }
     },
@@ -164227,6 +164457,7 @@
       "steps": 12,
       "key": "temp",
       "disagreement": "the book adds 2°F a step, the step of 2.10°F rounded; on the path the temperature after 12 steps is 180.16°F; 2°F a step would give 179°F, so 181 is a misprint as well",
+      "found": "180",
       "cause": "source_error"
      }
     },
@@ -164258,6 +164489,7 @@
        "key": "temp",
        "printed": "175",
        "disagreement": "the book adds 2°F a step, the step of 2.10°F rounded; on the path the temperature after 10 steps is 175.97°F",
+       "found": "176",
        "cause": "source_rounding"
       }
      ]
@@ -164983,6 +165215,7 @@
        9
       ],
       "disagreement": "the P-value of F rounded to 4.72 is 0.0955; F is 4.717, whose P-value is 0.0956",
+      "found": "0.0956",
       "cause": "source_rounding"
      }
     },
@@ -169275,6 +169508,7 @@
       "response": "yield",
       "abs": true,
       "disagreement": "the coefficient of λ is minus the trace of B, the sum of the eigenvalues, 2.3775 (1.376 + 1.001 = 2.377 from B as printed); the book's 2.3788 matches neither",
+      "found": "2.3775",
       "cause": "unexplained"
      }
     },
@@ -169294,6 +169528,7 @@
       "model": "time * temp + I(time ** 2) + I(temp ** 2)",
       "response": "yield",
       "disagreement": "the constant is the determinant of B, the product of the eigenvalues, 1.3624 (1.36175 from B as printed); the book's 1.3639 matches neither",
+      "found": "1.3623",
       "cause": "unexplained"
      }
     },
@@ -169668,6 +169903,7 @@
       "abs": true,
       "printed": "0.9574",
       "disagreement": "−0.9571, M12 as the book prints it above; −0.9574 is a misprint",
+      "found": "0.9571",
       "cause": "source_error"
      }
     },
@@ -169708,6 +169944,7 @@
       "response": "yield",
       "abs": true,
       "disagreement": "0.2898 to four decimals (0.28978), as M prints it; the equation's 0.2897 is a misprint",
+      "found": "0.2898",
       "cause": "source_error"
      }
     },
@@ -169749,6 +169986,7 @@
       "abs": true,
       "printed": "0.9574",
       "disagreement": "0.9571 to four decimals (0.95709), as M prints it",
+      "found": "0.9571",
       "cause": "source_rounding"
      }
     },
@@ -169770,6 +170008,7 @@
       "response": "yield",
       "abs": true,
       "disagreement": "0.2898 to four decimals, as M prints it; 0.2888 is a misprint",
+      "found": "0.2898",
       "cause": "source_error"
      }
     },
@@ -170231,6 +170470,7 @@
       ],
       "key": "composite",
       "disagreement": "at the printed setting the fitted yield is 78.77 and the viscosity 65.67, desirabilities 0.877 and 0.778, whose geometric mean is 0.826; the problem as the text states it has its largest D, 0.929, at 86.2 min and 170.2°F with the viscosity on target, above both solutions printed, so Design-Expert's search or its settings were not those the text gives",
+      "found": "0.826",
       "cause": "method"
      }
     },
@@ -170271,6 +170511,7 @@
        "temp": -0.9
       },
       "disagreement": "at the printed setting the viscosity's fitted value is 65.67; 65 is its target",
+      "found": "66",
       "cause": "unexplained"
      }
     },
@@ -170292,6 +170533,7 @@
        "temp": -0.9
       },
       "disagreement": "at the printed setting it is 3288.1; the setting, printed to the nearest 0.1, leaves it anywhere from 3284 to 3292",
+      "found": "3288",
       "cause": "source_rounding"
      }
     },
@@ -170344,6 +170586,7 @@
       ],
       "key": "composite",
       "disagreement": "at the printed setting the fitted yield is 78.52 and the viscosity 65.83, desirabilities 0.852 and 0.723, whose geometric mean is 0.786; the problem as the text states it has its largest D, 0.929, at 86.2 min and 170.2°F with the viscosity on target, above both solutions printed, so Design-Expert's search or its settings were not those the text gives",
+      "found": "0.786",
       "cause": "method"
      }
     },
@@ -170384,6 +170627,7 @@
        "temp": 0.76
       },
       "disagreement": "at the printed setting the viscosity's fitted value is 65.83; 65 is its target",
+      "found": "66",
       "cause": "unexplained"
      }
     },
@@ -170405,6 +170649,7 @@
        "temp": 0.76
       },
       "disagreement": "at the printed setting it is 3397.9; the setting, printed to the nearest 0.1, leaves it anywhere from 3394 to 3402, and the solution sits on the limit 3400",
+      "found": "3398",
       "cause": "source_rounding"
      }
     }
@@ -172678,6 +172923,7 @@
       "response": "solids",
       "error": "scheffe_quadratic",
       "disagreement": "2931.09/2 = 1465.55; the table's 1465.66 is a misprint",
+      "found": "1465.55",
       "cause": "source_error"
      }
     },
@@ -174126,6 +174372,7 @@
        5
       ],
       "disagreement": "(84.2 + 84.9 + 84.5 + 84.3 − 4 × 84.5)/5 = −0.02; the sheet prints it without its minus sign",
+      "found": "-0.02",
       "cause": "source_error"
      }
     },
@@ -175457,6 +175704,7 @@
        15
       ],
       "disagreement": "the change in mean is −0.07, as Table 11.25 prints it; the board drops its sign",
+      "found": "-0.07",
       "cause": "source_error"
      }
     },
@@ -175520,6 +175768,7 @@
       },
       "printed": "3",
       "disagreement": "point (3) is run at 255°F and 150 psi in each cycle (Figure 11.49); no run is at 225°F, a misprint for 255°F",
+      "found": "0",
       "cause": "source_error"
      }
     },
@@ -180360,6 +180609,7 @@
       "key": "C²",
       "error": false,
       "disagreement": "worked from the slope's coefficients rounded to two decimals (9.06² = 82.08); from the fit, 10.8125 − 9.0625x2 + 8.3125x3, it is 82.129",
+      "found": "82.13",
       "cause": "source_rounding"
      }
     },
@@ -180380,6 +180630,7 @@
       ],
       "key": "C²",
       "disagreement": "worked from the slope's coefficients rounded to two decimals (9.06² = 82.08); from the fit, 10.8125 − 9.0625x2 + 8.3125x3, it is 82.129",
+      "found": "82.13",
       "cause": "source_rounding"
      }
     },
@@ -180401,6 +180652,7 @@
       "key": "D²",
       "error": false,
       "disagreement": "worked from the slope's coefficients rounded to two decimals (8.31² = 69.06); from the fit, 10.8125 − 9.0625x2 + 8.3125x3, it is 69.098",
+      "found": "69.10",
       "cause": "source_rounding"
      }
     },
@@ -180421,6 +180673,7 @@
       ],
       "key": "D²",
       "disagreement": "worked from the slope's coefficients rounded to two decimals (8.31² = 69.06); from the fit, 10.8125 − 9.0625x2 + 8.3125x3, it is 69.098",
+      "found": "69.10",
       "cause": "source_rounding"
      }
     },
@@ -180442,6 +180695,7 @@
       "key": "C",
       "error": false,
       "disagreement": "worked from the slope's coefficients rounded to two decimals (−2 × 10.81 × 9.06 = −195.88); from the fit, 10.8125 − 9.0625x2 + 8.3125x3, it is −195.977",
+      "found": "-195.98",
       "cause": "source_rounding"
      }
     },
@@ -180462,6 +180716,7 @@
       ],
       "key": "C",
       "disagreement": "worked from the slope's coefficients rounded to two decimals (−2 × 10.81 × 9.06 = −195.88); from the fit, 10.8125 − 9.0625x2 + 8.3125x3, it is −195.977",
+      "found": "-195.98",
       "cause": "source_rounding"
      }
     },
@@ -180483,6 +180738,7 @@
       "key": "D",
       "error": false,
       "disagreement": "worked from the slope's coefficients rounded to two decimals (2 × 10.81 × 8.31 = 179.66); from the fit, 10.8125 − 9.0625x2 + 8.3125x3, it is 179.758",
+      "found": "179.76",
       "cause": "source_rounding"
      }
     },
@@ -180503,6 +180759,7 @@
       ],
       "key": "D",
       "disagreement": "worked from the slope's coefficients rounded to two decimals (2 × 10.81 × 8.31 = 179.66); from the fit, 10.8125 − 9.0625x2 + 8.3125x3, it is 179.758",
+      "found": "179.76",
       "cause": "source_rounding"
      }
     },
@@ -180524,6 +180781,7 @@
       "key": "C·D",
       "error": false,
       "disagreement": "worked from the slope's coefficients rounded to two decimals (−2 × 9.06 × 8.31 = −150.58); from the fit, 10.8125 − 9.0625x2 + 8.3125x3, it is −150.664",
+      "found": "-150.66",
       "cause": "source_rounding"
      }
     },
@@ -180544,6 +180802,7 @@
       ],
       "key": "C·D",
       "disagreement": "worked from the slope's coefficients rounded to two decimals (−2 × 9.06 × 8.31 = −150.58); from the fit, 10.8125 − 9.0625x2 + 8.3125x3, it is −150.664",
+      "found": "-150.66",
       "cause": "source_rounding"
      }
     },
@@ -181295,6 +181554,7 @@
       ],
       "key": "Intercept",
       "disagreement": "worked from the response model's coefficients rounded to two decimals, 2.73² + 2.33² + 2.33² + 0.95 = 19.26; from the fit it is 19.283",
+      "found": "19.28",
       "cause": "source_rounding"
      }
     },
@@ -181337,6 +181597,7 @@
       ],
       "key": "x2",
       "disagreement": "worked from the response model's coefficients rounded to two decimals, 2(2.73 × 2.01 + 2.33 × 1.43 + 2.33 × 1.56) = 24.91; from the fit it is 24.888",
+      "found": "24.89",
       "cause": "source_rounding"
      }
     },
@@ -181359,6 +181620,7 @@
       ],
       "key": "x1²",
       "disagreement": "worked from the response model's coefficients rounded to two decimals, 0.27² + 0.89² + 2.58² = 7.52; from the fit it is 7.534",
+      "found": "7.53",
       "cause": "source_rounding"
      }
     },
@@ -181381,6 +181643,7 @@
       ],
       "key": "x2²",
       "disagreement": "worked from the response model's coefficients rounded to two decimals, 2.01² + 1.43² + 1.56² = 8.52; from the fit it is 8.495",
+      "found": "8.50",
       "cause": "source_rounding"
      }
     },
@@ -181403,6 +181666,7 @@
       ],
       "key": "x1·x2",
       "disagreement": "worked from the response model's coefficients rounded to two decimals, 2(−0.27 × 2.01 − 0.89 × 1.43 + 2.58 × 1.56) = 4.42; from the fit it is 4.397",
+      "found": "4.40",
       "cause": "source_rounding"
      }
     }
@@ -181540,6 +181804,7 @@
        "statistic": "mean"
       },
       "disagreement": "the four readings 45, 48, 71 and 65 (Example 6.2's runs (1), b, a and ab) average 57.25",
+      "found": "57.25",
       "cause": "source_error"
      }
     },
@@ -181565,6 +181830,7 @@
        "statistic": "variance"
       },
       "disagreement": "the four readings 45, 48, 71 and 65 have variance 161.58",
+      "found": "161.58",
       "cause": "method"
      }
     },
@@ -182812,6 +183078,7 @@
       "printed": "0",
       "decimals": 6,
       "disagreement": "the alias matrix gives β11's estimate the weight +1 on β34 as well: E(β̂11) = β11 − (β23 − β24)/2 + β34, as β33's and β44's carry β14 and β13",
+      "found": "1.000000",
       "cause": "source_error"
      }
     },
@@ -185630,6 +185897,7 @@
       "divisor": 40,
       "key": "value",
       "disagreement": "(1.3083 − 0.8832)/40 = 0.0106, as Table 13.3 prints it; the text's 0.0108 is worked from the mean squares rounded to 1.31 and 0.88",
+      "found": "0.0106",
       "cause": "source_rounding"
      }
     },
@@ -185671,6 +185939,7 @@
       "divisor": 1,
       "key": "value",
       "disagreement": "0.8832 + 0.0106 = 0.8938; the text adds its rounded 0.88 and 0.0108",
+      "found": "0.8938",
       "cause": "source_rounding"
      }
     },
@@ -189387,6 +189656,7 @@
       },
       "key": "p",
       "disagreement": "the P-value of F = 14.59 on 6 and 12 degrees of freedom is 0.00007, which Table 13.11 prints as 0.000; Table 13.10 prints it as 0.01",
+      "found": "0.00",
       "cause": "source_error"
      }
     },
@@ -191160,6 +191430,7 @@
       "divisor": 6,
       "key": "chi2_low",
       "disagreement": "r σ̂²τβ/χ²0.025,r = 5.194 × 31.36/13.151 = 12.38; the text divides by the chi-square point rounded to 13.14",
+      "found": "12.38",
       "cause": "source_rounding"
      }
     },
@@ -191182,6 +191453,7 @@
       "divisor": 6,
       "key": "chi2_high",
       "disagreement": "r σ̂²τβ/χ²0.975,r = 5.194 × 31.36/0.9058 = 179.83; the text divides by the chi-square point rounded to 0.90",
+      "found": "179.83",
       "cause": "source_rounding"
      }
     },
@@ -191238,6 +191510,7 @@
       "divisor": 6,
       "key": "mls_vl",
       "disagreement": "315.51 from G1 = 0.5235, H2 = 1.2962 and G12 = −0.0519, the F points unrounded; the text works from F0.05,6,12 rounded to 3.00 and H2 to 1.3, which give G12 = −0.054",
+      "found": "315.51",
       "cause": "source_rounding"
      }
     },
@@ -191260,6 +191533,7 @@
       "divisor": 6,
       "key": "mls_low",
       "disagreement": "31.36 − √315.51 = 13.60 from G1 = 0.5235, H2 = 1.2962 and G12 = −0.0519, the F points unrounded; the text works from F0.05,6,12 rounded to 3.00 and H2 to 1.3, which give G12 = −0.054",
+      "found": "13.60",
       "cause": "source_rounding"
      }
     }
@@ -197804,6 +198078,7 @@
       "term": "fixture",
       "model": "fixture * layout + layout:operator + fixture:layout:operator",
       "disagreement": "the fixtures' sum of squares is 82.792 (Σy²i.../16 − y²..../48 = 32739.125 − 32656.333), as Minitab prints it in Table 14.13; 82.80 is not its rounding",
+      "found": "82.79",
       "cause": "source_error"
      }
     },
@@ -197843,6 +198118,7 @@
       },
       "key": "f",
       "disagreement": "41.396/5.486 = 7.546, as Minitab prints it in Table 14.13; 41.40/5.49 = 7.541, Table 14.12's, divides the mean squares as rounded to two decimals",
+      "found": "7.55",
       "cause": "source_rounding"
      }
     },
@@ -197911,6 +198187,7 @@
       "term": "layout",
       "model": "fixture * layout + layout:operator + fixture:layout:operator",
       "disagreement": "the layouts' mean square is their sum of squares on one degree of freedom, 4.083, as Table 14.13 prints it; the 4.08 beside it is that rounded, 4.09 is not",
+      "found": "4.08",
       "cause": "source_error"
      }
     },
@@ -197986,6 +198263,7 @@
       "term": "layout:operator",
       "model": "fixture * layout + layout:operator + fixture:layout:operator",
       "disagreement": "71.917, as Minitab prints it in Table 14.13: 71.92 rounded, 71.91 cut",
+      "found": "71.92",
       "cause": "source_rounding"
      }
     },
@@ -198025,6 +198303,7 @@
       },
       "key": "f",
       "disagreement": "11.986/2.333 = 5.137, as Minitab prints it in Table 14.13; 11.99/2.33 = 5.146, Table 14.12's, divides the mean squares as rounded to two decimals",
+      "found": "5.14",
       "cause": "source_rounding"
      }
     },
@@ -198048,6 +198327,7 @@
       },
       "key": "p",
       "disagreement": "the P-value of F = 5.137 on 6 and 24 degrees of freedom is 0.0016, as Minitab's 0.002 in Table 14.13; the table prints 0.01",
+      "found": "0.00",
       "cause": "source_error"
      }
     },
@@ -198117,6 +198397,7 @@
       },
       "key": "f",
       "disagreement": "9.521/5.486 = 1.735, as Minitab prints it in Table 14.13; 9.52/5.49 = 1.734, Table 14.12's, divides the mean squares as rounded to two decimals",
+      "found": "1.74",
       "cause": "source_rounding"
      }
     },
@@ -198170,6 +198451,7 @@
       "term": "fixture:layout:operator",
       "model": "fixture * layout + layout:operator + fixture:layout:operator",
       "disagreement": "65.833, as Minitab prints it in Table 14.13, is 65.83 rounded; the table prints 65.84",
+      "found": "65.83",
       "cause": "source_rounding"
      }
     },
@@ -198209,6 +198491,7 @@
       },
       "key": "f",
       "disagreement": "5.486/2.333 = 2.351, as Minitab prints it in Table 14.13; 5.49/2.33 = 2.356, Table 14.12's, divides the mean squares as rounded to two decimals",
+      "found": "2.35",
       "cause": "source_rounding"
      }
     },
@@ -200281,6 +200564,7 @@
       },
       "key": "df_den",
       "disagreement": "Table 14.13 tests operators within layouts against the error (its error term 6), on 24 degrees of freedom; 12 are those of the fixtures × operators (layout) interaction, the denominator of the unrestricted model's test",
+      "found": "24",
       "cause": "method"
      }
     },
@@ -200304,6 +200588,7 @@
       },
       "key": "df_den",
       "disagreement": "Table 14.14 tests operators within layouts against the fixtures × operators (layout) interaction (its error term 5), on 12 degrees of freedom, which gives its F = 2.18 and P = 0.117; 2 are the degrees of freedom of the layouts × fixtures interaction",
+      "found": "12",
       "cause": "method"
      }
     },
@@ -202357,6 +202642,7 @@
       "term": "replicate",
       "model": "replicate + method + replicate:method + temperature + replicate:temperature + method:temperature",
       "disagreement": "77.556, 77.56 rounded; the table prints 77.55, cut",
+      "found": "77.56",
       "cause": "source_rounding"
      }
     },
@@ -202419,6 +202705,7 @@
       "term": "method",
       "model": "replicate + method + replicate:method + temperature + replicate:temperature + method:temperature",
       "disagreement": "128.389/2 = 64.194, 64.19 rounded; the table's 64.20 halves the sum of squares as printed, 128.39",
+      "found": "64.19",
       "cause": "source_rounding"
      }
     },
@@ -202576,6 +202863,7 @@
       },
       "key": "f",
       "disagreement": "144.69/3.444 = 42.01; the table's 41.94 divides by the mean square of replicates × B as printed, 3.45",
+      "found": "42.01",
       "cause": "source_rounding"
      }
     },
@@ -202599,6 +202887,7 @@
       },
       "key": "p",
       "disagreement": "the P-value of F = 42.01 on 3 and 6 degrees of freedom is 0.0002; the table prints 0.01",
+      "found": "0.00",
       "cause": "source_error"
      }
     },
@@ -202646,6 +202935,7 @@
       "term": "replicate:temperature",
       "model": "replicate + method + replicate:method + temperature + replicate:temperature + method:temperature",
       "disagreement": "20.67/6 = 3.444, 3.44 rounded; the table prints 3.45",
+      "found": "3.44",
       "cause": "source_rounding"
      }
     },
@@ -205054,6 +205344,7 @@
       "term": "Intercept",
       "model": "A + B + C + D + E + A:B + A:C + A:D + A:E + B:C + B:D + B:E + C:D + C:E + D:E",
       "disagreement": "every coefficient of Table 14.23 differs from the fit to Table 14.22 by 0.05/16 = 0.003125, with the signs of run 12 (whole plot 6, A+ B− C+ D+ E−): they are the coefficients of the runs with 38.03 there, where Table 14.22 prints 38.08",
+      "found": "49.74188",
       "cause": "source_error"
      }
     },
@@ -205071,6 +205362,7 @@
       "term": "A",
       "model": "A + B + C + D + E + A:B + A:C + A:D + A:E + B:C + B:D + B:E + C:D + C:E + D:E",
       "disagreement": "every coefficient of Table 14.23 differs from the fit to Table 14.22 by 0.05/16 = 0.003125, with the signs of run 12 (whole plot 6, A+ B− C+ D+ E−): they are the coefficients of the runs with 38.03 there, where Table 14.22 prints 38.08",
+      "found": "10.0656",
       "cause": "source_error"
      }
     },
@@ -205088,6 +205380,7 @@
       "term": "B",
       "model": "A + B + C + D + E + A:B + A:C + A:D + A:E + B:C + B:D + B:E + C:D + C:E + D:E",
       "disagreement": "every coefficient of Table 14.23 differs from the fit to Table 14.22 by 0.05/16 = 0.003125, with the signs of run 12 (whole plot 6, A+ B− C+ D+ E−): they are the coefficients of the runs with 38.03 there, where Table 14.22 prints 38.08",
+      "found": "5.6244",
       "cause": "source_error"
      }
     },
@@ -205105,6 +205398,7 @@
       "term": "C",
       "model": "A + B + C + D + E + A:B + A:C + A:D + A:E + B:C + B:D + B:E + C:D + C:E + D:E",
       "disagreement": "every coefficient of Table 14.23 differs from the fit to Table 14.22 by 0.05/16 = 0.003125, with the signs of run 12 (whole plot 6, A+ B− C+ D+ E−): they are the coefficients of the runs with 38.03 there, where Table 14.22 prints 38.08",
+      "found": "1.328",
       "cause": "source_error"
      }
     },
@@ -205122,6 +205416,7 @@
       "term": "D",
       "model": "A + B + C + D + E + A:B + A:C + A:D + A:E + B:C + B:D + B:E + C:D + C:E + D:E",
       "disagreement": "every coefficient of Table 14.23 differs from the fit to Table 14.22 by 0.05/16 = 0.003125, with the signs of run 12 (whole plot 6, A+ B− C+ D+ E−): they are the coefficients of the runs with 38.03 there, where Table 14.22 prints 38.08",
+      "found": "-2.0694",
       "cause": "source_error"
      }
     },
@@ -205139,6 +205434,7 @@
       "term": "E",
       "model": "A + B + C + D + E + A:B + A:C + A:D + A:E + B:C + B:D + B:E + C:D + C:E + D:E",
       "disagreement": "every coefficient of Table 14.23 differs from the fit to Table 14.22 by 0.05/16 = 0.003125, with the signs of run 12 (whole plot 6, A+ B− C+ D+ E−): they are the coefficients of the runs with 38.03 there, where Table 14.22 prints 38.08",
+      "found": "5.12312",
       "cause": "source_error"
      }
     },
@@ -205156,6 +205452,7 @@
       "term": "A·B",
       "model": "A + B + C + D + E + A:B + A:C + A:D + A:E + B:C + B:D + B:E + C:D + C:E + D:E",
       "disagreement": "every coefficient of Table 14.23 differs from the fit to Table 14.22 by 0.05/16 = 0.003125, with the signs of run 12 (whole plot 6, A+ B− C+ D+ E−): they are the coefficients of the runs with 38.03 there, where Table 14.22 prints 38.08",
+      "found": "7.34313",
       "cause": "source_error"
      }
     },
@@ -205173,6 +205470,7 @@
       "term": "A·C",
       "model": "A + B + C + D + E + A:B + A:C + A:D + A:E + B:C + B:D + B:E + C:D + C:E + D:E",
       "disagreement": "every coefficient of Table 14.23 differs from the fit to Table 14.22 by 0.05/16 = 0.003125, with the signs of run 12 (whole plot 6, A+ B− C+ D+ E−): they are the coefficients of the runs with 38.03 there, where Table 14.22 prints 38.08",
+      "found": "1.83438",
       "cause": "source_error"
      }
     },
@@ -205190,6 +205488,7 @@
       "term": "A·D",
       "model": "A + B + C + D + E + A:B + A:C + A:D + A:E + B:C + B:D + B:E + C:D + C:E + D:E",
       "disagreement": "every coefficient of Table 14.23 differs from the fit to Table 14.22 by 0.05/16 = 0.003125, with the signs of run 12 (whole plot 6, A+ B− C+ D+ E−): they are the coefficients of the runs with 38.03 there, where Table 14.22 prints 38.08",
+      "found": "-3.00562",
       "cause": "source_error"
      }
     },
@@ -205207,6 +205506,7 @@
       "term": "A·E",
       "model": "A + B + C + D + E + A:B + A:C + A:D + A:E + B:C + B:D + B:E + C:D + C:E + D:E",
       "disagreement": "every coefficient of Table 14.23 differs from the fit to Table 14.22 by 0.05/16 = 0.003125, with the signs of run 12 (whole plot 6, A+ B− C+ D+ E−): they are the coefficients of the runs with 38.03 there, where Table 14.22 prints 38.08",
+      "found": "6.502",
       "cause": "source_error"
      }
     },
@@ -205224,6 +205524,7 @@
       "term": "B·C",
       "model": "A + B + C + D + E + A:B + A:C + A:D + A:E + B:C + B:D + B:E + C:D + C:E + D:E",
       "disagreement": "every coefficient of Table 14.23 differs from the fit to Table 14.22 by 0.05/16 = 0.003125, with the signs of run 12 (whole plot 6, A+ B− C+ D+ E−): they are the coefficients of the runs with 38.03 there, where Table 14.22 prints 38.08",
+      "found": "-0.60437",
       "cause": "source_error"
      }
     },
@@ -205241,6 +205542,7 @@
       "term": "B·D",
       "model": "A + B + C + D + E + A:B + A:C + A:D + A:E + B:C + B:D + B:E + C:D + C:E + D:E",
       "disagreement": "every coefficient of Table 14.23 differs from the fit to Table 14.22 by 0.05/16 = 0.003125, with the signs of run 12 (whole plot 6, A+ B− C+ D+ E−): they are the coefficients of the runs with 38.03 there, where Table 14.22 prints 38.08",
+      "found": "-1.36187",
       "cause": "source_error"
      }
     },
@@ -205258,6 +205560,7 @@
       "term": "B·E",
       "model": "A + B + C + D + E + A:B + A:C + A:D + A:E + B:C + B:D + B:E + C:D + C:E + D:E",
       "disagreement": "every coefficient of Table 14.23 differs from the fit to Table 14.22 by 0.05/16 = 0.003125, with the signs of run 12 (whole plot 6, A+ B− C+ D+ E−): they are the coefficients of the runs with 38.03 there, where Table 14.22 prints 38.08",
+      "found": "-0.2094",
       "cause": "source_error"
      }
     },
@@ -205275,6 +205578,7 @@
       "term": "C·D",
       "model": "A + B + C + D + E + A:B + A:C + A:D + A:E + B:C + B:D + B:E + C:D + C:E + D:E",
       "disagreement": "every coefficient of Table 14.23 differs from the fit to Table 14.22 by 0.05/16 = 0.003125, with the signs of run 12 (whole plot 6, A+ B− C+ D+ E−): they are the coefficients of the runs with 38.03 there, where Table 14.22 prints 38.08",
+      "found": "1.86938",
       "cause": "source_error"
      }
     },
@@ -205292,6 +205596,7 @@
       "term": "C·E",
       "model": "A + B + C + D + E + A:B + A:C + A:D + A:E + B:C + B:D + B:E + C:D + C:E + D:E",
       "disagreement": "every coefficient of Table 14.23 differs from the fit to Table 14.22 by 0.05/16 = 0.003125, with the signs of run 12 (whole plot 6, A+ B− C+ D+ E−): they are the coefficients of the runs with 38.03 there, where Table 14.22 prints 38.08",
+      "found": "-1.488",
       "cause": "source_error"
      }
     },
@@ -205342,6 +205647,7 @@
       "term": "A·E",
       "model": "A + B + C + D + E + A:B + A:C + A:D + A:E + B:C + B:D + B:E + C:D + C:E + D:E",
       "disagreement": "2 × 6.50187 = 13.0037 from the fit to Table 14.22; the axis ends at twice Table 14.23's 6.505, they are the coefficients of the runs with 38.03 there, where Table 14.22 prints 38.08",
+      "found": "13.00",
       "cause": "source_error"
      }
     }
@@ -210102,6 +210408,7 @@
       "model": "method",
       "key": "lambda",
       "disagreement": "the library's maximum-likelihood λ, the minimum of SSE(λ), is 0.536; the text's 0.52 is read off Figure 15.1's curve",
+      "found": "0.54",
       "cause": "method"
      }
     },
@@ -210119,6 +210426,7 @@
       "model": "method",
       "key": "sse",
       "disagreement": "SSE(0.536) = 35.27; the text's approximately 35.00 is read off Figure 15.1's curve",
+      "found": "35.27",
       "cause": "method"
      }
     },
@@ -210169,6 +210477,7 @@
       "model": "method",
       "key": "lambda_ci.0",
       "disagreement": "the library's interval is that of the likelihood ratio, 0.323 to 0.765; the text reads its limits off Figure 15.1 where SS* cuts the curve, which on the computed SSE(λ) is at 0.30 and 0.79",
+      "found": "0.32",
       "cause": "method"
      }
     },
@@ -210202,6 +210511,7 @@
       "model": "method",
       "key": "lambda",
       "disagreement": "the library's maximum-likelihood λ is 0.5357, where SSE(λ), a smooth curve, is least; Design-Expert's 0.541377 is not that minimum",
+      "found": "0.535660",
       "cause": "method"
      }
     },
@@ -210219,6 +210529,7 @@
       "model": "method",
       "key": "lambda_ci.0",
       "disagreement": "Design-Expert's interval is symmetric about its λ, 0.541377 ± 0.250285; the library's is that of the likelihood ratio, 0.323 to 0.765, as the curve is not symmetric about its minimum",
+      "found": "0.322484",
       "cause": "method"
      }
     },
@@ -210236,6 +210547,7 @@
       "model": "method",
       "key": "lambda_ci.1",
       "disagreement": "Design-Expert's interval is symmetric about its λ, 0.541377 ± 0.250285; the library's is that of the likelihood ratio, 0.323 to 0.765, as the curve is not symmetric about its minimum",
+      "found": "0.765088",
       "cause": "method"
      }
     },
@@ -211035,6 +211347,7 @@
        "key": "goodness_of_fit.hosmer_lemeshow.df",
        "printed": "6",
        "disagreement": "commercial software refers the statistic to chi-squared on the groups less two. With each of the 8 settings its own group the statistic is Pearson's, whose reference is the 8 settings less the 7 terms of the model, as the same table's Pearson row has it: 1 degree of freedom, not 6",
+       "found": "1",
        "cause": "method"
       },
       {
@@ -211045,6 +211358,7 @@
        "key": "goodness_of_fit.hosmer_lemeshow.p_value",
        "printed": "0.962",
        "disagreement": "commercial software refers the statistic to chi-squared on the groups less two. With each of the 8 settings its own group the statistic is Pearson's, whose reference is the 8 settings less the 7 terms of the model, as the same table's Pearson row has it: a p-value of 0.226, not 0.962",
+       "found": "0.226",
        "cause": "method"
       }
      ],
@@ -211492,6 +211806,7 @@
        "key": "goodness_of_fit.hosmer_lemeshow.df",
        "printed": "6",
        "disagreement": "commercial software refers the statistic to chi-squared on the groups less two. With each of the 8 settings its own group the statistic is Pearson's, whose reference is the 8 settings less the 5 terms of the model, as the same table's Pearson row has it: 3 degrees of freedom, not 6",
+       "found": "3",
        "cause": "method"
       },
       {
@@ -211502,6 +211817,7 @@
        "key": "goodness_of_fit.hosmer_lemeshow.p_value",
        "printed": "0.957",
        "disagreement": "commercial software refers the statistic to chi-squared on the groups less two. With each of the 8 settings its own group the statistic is Pearson's, whose reference is the 8 settings less the 5 terms of the model, as the same table's Pearson row has it: a p-value of 0.674, not 0.957",
+       "found": "0.674",
        "cause": "method"
       }
      ],
@@ -211992,6 +212308,7 @@
        "statistic": "freeman_tukey_sqrt"
       },
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "2.509",
       "cause": "method"
      }
     },
@@ -212016,6 +212333,7 @@
        "statistic": "freeman_tukey_sqrt"
       },
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "-0.998",
       "cause": "method"
      }
     },
@@ -212062,6 +212380,7 @@
        "statistic": "freeman_tukey_sqrt"
       },
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "-0.768",
       "cause": "method"
      }
     },
@@ -212090,6 +212409,7 @@
        "G": 1.0
       },
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "5.49",
       "cause": "method"
      }
     },
@@ -212119,6 +212439,7 @@
       },
       "bound": "ci_low",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "4.13",
       "cause": "method"
      }
     },
@@ -212148,6 +212469,7 @@
       },
       "bound": "ci_high",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "6.84",
       "cause": "method"
      }
     },
@@ -212179,6 +212501,7 @@
       "bound": "predicted",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "29.60",
       "cause": "method"
      }
     },
@@ -212210,6 +212533,7 @@
       "bound": "ci_low",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "16.60",
       "cause": "method"
      }
     },
@@ -212241,6 +212565,7 @@
       "bound": "ci_high",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "46.26",
       "cause": "method"
      }
     },
@@ -212389,6 +212714,7 @@
       },
       "bound": "ci_high",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "5.30",
       "cause": "method"
      }
     },
@@ -212420,6 +212746,7 @@
       "bound": "predicted",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "15.11",
       "cause": "method"
      }
     },
@@ -212451,6 +212778,7 @@
       "bound": "ci_low",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "6.26",
       "cause": "method"
      }
     },
@@ -212482,6 +212810,7 @@
       "bound": "ci_high",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "27.61",
       "cause": "method"
      }
     },
@@ -212576,6 +212905,7 @@
        "G": 1.0
       },
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "1.53",
       "cause": "method"
      }
     },
@@ -212605,6 +212935,7 @@
       },
       "bound": "ci_low",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "0.18",
       "cause": "method"
      }
     },
@@ -212663,6 +212994,7 @@
       "bound": "predicted",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "1.86",
       "cause": "method"
      }
     },
@@ -212694,6 +213026,7 @@
       "bound": "ci_low",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "1.56",
       "cause": "method"
      }
     },
@@ -212725,6 +213058,7 @@
       "bound": "ci_high",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "7.80",
       "cause": "method"
      }
     },
@@ -212819,6 +213153,7 @@
        "G": -1.0
       },
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "3.06",
       "cause": "method"
      }
     },
@@ -212904,6 +213239,7 @@
       "bound": "predicted",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "8.89",
       "cause": "method"
      }
     },
@@ -212964,6 +213300,7 @@
       "bound": "ci_high",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "19.00",
       "cause": "method"
      }
     },
@@ -213058,6 +213395,7 @@
        "G": -1.0
       },
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "1.53",
       "cause": "method"
      }
     },
@@ -213087,6 +213425,7 @@
       },
       "bound": "ci_low",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "0.18",
       "cause": "method"
      }
     },
@@ -213145,6 +213484,7 @@
       "bound": "predicted",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "1.86",
       "cause": "method"
      }
     },
@@ -213176,6 +213516,7 @@
       "bound": "ci_low",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "1.56",
       "cause": "method"
      }
     },
@@ -213207,6 +213548,7 @@
       "bound": "ci_high",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "7.80",
       "cause": "method"
      }
     },
@@ -213301,6 +213643,7 @@
        "G": 1.0
       },
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "3.06",
       "cause": "method"
      }
     },
@@ -213386,6 +213729,7 @@
       "bound": "predicted",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "8.89",
       "cause": "method"
      }
     },
@@ -213446,6 +213790,7 @@
       "bound": "ci_high",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "19.00",
       "cause": "method"
      }
     },
@@ -213540,6 +213885,7 @@
        "G": -1.0
       },
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "5.49",
       "cause": "method"
      }
     },
@@ -213569,6 +213915,7 @@
       },
       "bound": "ci_low",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "4.13",
       "cause": "method"
      }
     },
@@ -213598,6 +213945,7 @@
       },
       "bound": "ci_high",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "6.84",
       "cause": "method"
      }
     },
@@ -213629,6 +213977,7 @@
       "bound": "predicted",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "29.60",
       "cause": "method"
      }
     },
@@ -213660,6 +214009,7 @@
       "bound": "ci_low",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "16.60",
       "cause": "method"
      }
     },
@@ -213691,6 +214041,7 @@
       "bound": "ci_high",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "46.26",
       "cause": "method"
      }
     },
@@ -213839,6 +214190,7 @@
       },
       "bound": "ci_high",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "5.30",
       "cause": "method"
      }
     },
@@ -213870,6 +214222,7 @@
       "bound": "predicted",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "15.11",
       "cause": "method"
      }
     },
@@ -213901,6 +214254,7 @@
       "bound": "ci_low",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "6.26",
       "cause": "method"
      }
     },
@@ -213932,6 +214286,7 @@
       "bound": "ci_high",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "27.61",
       "cause": "method"
      }
     },
@@ -214026,6 +214381,7 @@
        "G": 1.0
       },
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "1.07",
       "cause": "method"
      }
     },
@@ -214082,6 +214438,7 @@
       },
       "bound": "ci_high",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "2.42",
       "cause": "method"
      }
     },
@@ -214113,6 +214470,7 @@
       "bound": "predicted",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "0.70",
       "cause": "method"
      }
     },
@@ -214144,6 +214502,7 @@
       "bound": "ci_high",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "5.37",
       "cause": "method"
      }
     },
@@ -214278,6 +214637,7 @@
       },
       "bound": "ci_high",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "0.88",
       "cause": "method"
      }
     },
@@ -214387,6 +214747,7 @@
        "G": 1.0
       },
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "1.95",
       "cause": "method"
      }
     },
@@ -214416,6 +214777,7 @@
       },
       "bound": "ci_low",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "0.60",
       "cause": "method"
      }
     },
@@ -214474,6 +214836,7 @@
       "bound": "predicted",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "3.34",
       "cause": "method"
      }
     },
@@ -214534,6 +214897,7 @@
       "bound": "ci_high",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "10.44",
       "cause": "method"
      }
     },
@@ -214628,6 +214992,7 @@
        "G": -1.0
       },
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "3.49",
       "cause": "method"
      }
     },
@@ -214657,6 +215022,7 @@
       },
       "bound": "ci_low",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "2.14",
       "cause": "method"
      }
     },
@@ -214686,6 +215052,7 @@
       },
       "bound": "ci_high",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "4.84",
       "cause": "method"
      }
     },
@@ -214717,6 +215084,7 @@
       "bound": "predicted",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "11.69",
       "cause": "method"
      }
     },
@@ -214748,6 +215116,7 @@
       "bound": "ci_low",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "4.09",
       "cause": "method"
      }
     },
@@ -214779,6 +215148,7 @@
       "bound": "ci_high",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "22.96",
       "cause": "method"
      }
     },
@@ -214873,6 +215243,7 @@
        "G": -1.0
       },
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "1.95",
       "cause": "method"
      }
     },
@@ -214902,6 +215273,7 @@
       },
       "bound": "ci_low",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "0.60",
       "cause": "method"
      }
     },
@@ -214960,6 +215332,7 @@
       "bound": "predicted",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "3.34",
       "cause": "method"
      }
     },
@@ -215020,6 +215393,7 @@
       "bound": "ci_high",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "10.44",
       "cause": "method"
      }
     },
@@ -215114,6 +215488,7 @@
        "G": 1.0
       },
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "3.49",
       "cause": "method"
      }
     },
@@ -215143,6 +215518,7 @@
       },
       "bound": "ci_low",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "2.14",
       "cause": "method"
      }
     },
@@ -215172,6 +215548,7 @@
       },
       "bound": "ci_high",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "4.84",
       "cause": "method"
      }
     },
@@ -215203,6 +215580,7 @@
       "bound": "predicted",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "11.69",
       "cause": "method"
      }
     },
@@ -215234,6 +215612,7 @@
       "bound": "ci_low",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "4.09",
       "cause": "method"
      }
     },
@@ -215265,6 +215644,7 @@
       "bound": "ci_high",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "22.96",
       "cause": "method"
      }
     },
@@ -215359,6 +215739,7 @@
        "G": -1.0
       },
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "1.07",
       "cause": "method"
      }
     },
@@ -215415,6 +215796,7 @@
       },
       "bound": "ci_high",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "2.42",
       "cause": "method"
      }
     },
@@ -215446,6 +215828,7 @@
       "bound": "predicted",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "0.70",
       "cause": "method"
      }
     },
@@ -215477,6 +215860,7 @@
       "bound": "ci_high",
       "back_transform": "freeman_tukey_sqrt",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "5.37",
       "cause": "method"
      }
     },
@@ -215611,6 +215995,7 @@
       },
       "bound": "ci_high",
       "disagreement": "Table 15.3's least-squares columns are those of Bisgaard and Fuller's fit, 2.513 − 0.996x4 − 1.21x6 − 0.772x2x7, which the counts of Table P8.14 do not give exactly: the library's fit of [√c + √(c + 1)]/2 to them is 2.509 − 0.998x4 − 1.211x6 − 0.768x2x7, so the predictions and limits differ in the second decimal, more so read back as counts",
+      "found": "0.88",
       "cause": "method"
      }
     },
@@ -216421,6 +216806,7 @@
       "model": "x1 + x2 + x3",
       "transform": "log",
       "disagreement": "the fit to Table 15.4 gives 0.832 and −0.392, as the generalized linear model's 0.84 and −0.39 are near; the text prints 0.82 and −0.38",
+      "found": "0.83",
       "cause": "unexplained"
      }
     },
@@ -216455,6 +216841,7 @@
       "model": "x1 + x2 + x3",
       "transform": "log",
       "disagreement": "the fit to Table 15.4 gives 0.832 and −0.392, as the generalized linear model's 0.84 and −0.39 are near; the text prints 0.82 and −0.38",
+      "found": "-0.39",
       "cause": "unexplained"
      }
     },
@@ -216567,6 +216954,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "573.90",
       "cause": "unexplained"
      }
     },
@@ -216591,6 +216979,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "811.66",
       "cause": "unexplained"
      }
     },
@@ -216759,6 +217148,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "460.94",
       "cause": "unexplained"
      }
     },
@@ -216783,6 +217173,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "397.61",
       "cause": "unexplained"
      }
     },
@@ -216807,6 +217198,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "534.36",
       "cause": "unexplained"
      }
     },
@@ -216975,6 +217367,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "311.31",
       "cause": "unexplained"
      }
     },
@@ -216999,6 +217392,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "261.77",
       "cause": "unexplained"
      }
     },
@@ -217023,6 +217417,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "370.22",
       "cause": "unexplained"
      }
     },
@@ -217191,6 +217586,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "363.13",
       "cause": "unexplained"
      }
     },
@@ -217215,6 +217611,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "313.24",
       "cause": "unexplained"
      }
     },
@@ -217239,6 +217636,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "420.98",
       "cause": "unexplained"
      }
     },
@@ -217407,6 +217805,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "245.25",
       "cause": "unexplained"
      }
     },
@@ -217431,6 +217830,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "218.20",
       "cause": "unexplained"
      }
     },
@@ -217455,6 +217855,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "275.65",
       "cause": "unexplained"
      }
     },
@@ -217623,6 +218024,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "165.63",
       "cause": "unexplained"
      }
     },
@@ -217647,6 +218049,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "142.88",
       "cause": "unexplained"
      }
     },
@@ -217671,6 +218074,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "192.02",
       "cause": "unexplained"
      }
     },
@@ -217839,6 +218243,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "193.21",
       "cause": "unexplained"
      }
     },
@@ -217863,6 +218268,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "162.47",
       "cause": "unexplained"
      }
     },
@@ -217887,6 +218293,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "229.77",
       "cause": "unexplained"
      }
     },
@@ -218055,6 +218462,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "130.49",
       "cause": "unexplained"
      }
     },
@@ -218079,6 +218487,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "112.56",
       "cause": "unexplained"
      }
     },
@@ -218103,6 +218512,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "151.27",
       "cause": "unexplained"
      }
     },
@@ -218205,6 +218615,7 @@
       },
       "log10": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "1.95",
       "cause": "unexplained"
      }
     },
@@ -218273,6 +218684,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "88.13",
       "cause": "unexplained"
      }
     },
@@ -218297,6 +218709,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "74.10",
       "cause": "unexplained"
      }
     },
@@ -218321,6 +218734,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "104.81",
       "cause": "unexplained"
      }
     },
@@ -218489,6 +218903,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "1568.93",
       "cause": "unexplained"
      }
     },
@@ -218513,6 +218928,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "1353.36",
       "cause": "unexplained"
      }
     },
@@ -218537,6 +218953,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "1818.83",
       "cause": "unexplained"
      }
     },
@@ -218640,6 +219057,7 @@
       },
       "log10": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "3.03",
       "cause": "unexplained"
      }
     },
@@ -218708,6 +219126,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "1059.61",
       "cause": "unexplained"
      }
     },
@@ -218732,6 +219151,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "942.76",
       "cause": "unexplained"
      }
     },
@@ -218756,6 +219176,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "1190.95",
       "cause": "unexplained"
      }
     },
@@ -218925,6 +219346,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "715.63",
       "cause": "unexplained"
      }
     },
@@ -218949,6 +219371,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "617.30",
       "cause": "unexplained"
      }
     },
@@ -218973,6 +219396,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "829.62",
       "cause": "unexplained"
      }
     },
@@ -219141,6 +219565,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "834.77",
       "cause": "unexplained"
      }
     },
@@ -219165,6 +219590,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "742.71",
       "cause": "unexplained"
      }
     },
@@ -219189,6 +219615,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "938.24",
       "cause": "unexplained"
      }
     },
@@ -219357,6 +219784,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "563.78",
       "cause": "unexplained"
      }
     },
@@ -219381,6 +219809,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "523.62",
       "cause": "unexplained"
      }
     },
@@ -219405,6 +219834,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "607.02",
       "cause": "unexplained"
      }
     },
@@ -219573,6 +220003,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "380.76",
       "cause": "unexplained"
      }
     },
@@ -219597,6 +220028,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "338.77",
       "cause": "unexplained"
      }
     },
@@ -219621,6 +220053,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "427.95",
       "cause": "unexplained"
      }
     },
@@ -219789,6 +220222,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "444.15",
       "cause": "unexplained"
      }
     },
@@ -219813,6 +220247,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "383.13",
       "cause": "unexplained"
      }
     },
@@ -219837,6 +220272,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "514.90",
       "cause": "unexplained"
      }
     },
@@ -220005,6 +220441,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "299.97",
       "cause": "unexplained"
      }
     },
@@ -220029,6 +220466,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "266.89",
       "cause": "unexplained"
      }
     },
@@ -220053,6 +220491,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "337.15",
       "cause": "unexplained"
      }
     },
@@ -220221,6 +220660,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "202.59",
       "cause": "unexplained"
      }
     },
@@ -220245,6 +220685,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "174.75",
       "cause": "unexplained"
      }
     },
@@ -220269,6 +220710,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "234.86",
       "cause": "unexplained"
      }
     },
@@ -220437,6 +220879,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "3606.65",
       "cause": "unexplained"
      }
     },
@@ -220461,6 +220904,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "3032.74",
       "cause": "unexplained"
      }
     },
@@ -220485,6 +220929,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "4289.16",
       "cause": "unexplained"
      }
     },
@@ -220654,6 +221099,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "2435.82",
       "cause": "unexplained"
      }
     },
@@ -220678,6 +221124,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "2101.15",
       "cause": "unexplained"
      }
     },
@@ -220702,6 +221149,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "2823.81",
       "cause": "unexplained"
      }
     },
@@ -220871,6 +221319,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "1645.08",
       "cause": "unexplained"
      }
     },
@@ -220895,6 +221344,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "1383.31",
       "cause": "unexplained"
      }
     },
@@ -220919,6 +221369,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "1956.39",
       "cause": "unexplained"
      }
     },
@@ -221088,6 +221539,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "1918.97",
       "cause": "unexplained"
      }
     },
@@ -221112,6 +221564,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "1655.31",
       "cause": "unexplained"
      }
     },
@@ -221136,6 +221589,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "2224.62",
       "cause": "unexplained"
      }
     },
@@ -221305,6 +221759,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "1296.01",
       "cause": "unexplained"
      }
     },
@@ -221329,6 +221784,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "1153.09",
       "cause": "unexplained"
      }
     },
@@ -221353,6 +221809,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "1456.65",
       "cause": "unexplained"
      }
     },
@@ -221522,6 +221979,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "875.29",
       "cause": "unexplained"
      }
     },
@@ -221546,6 +222004,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "755.03",
       "cause": "unexplained"
      }
     },
@@ -221570,6 +222029,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "1014.71",
       "cause": "unexplained"
      }
     },
@@ -221739,6 +222199,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "1021.01",
       "cause": "unexplained"
      }
     },
@@ -221763,6 +222224,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "858.54",
       "cause": "unexplained"
      }
     },
@@ -221787,6 +222249,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "1214.23",
       "cause": "unexplained"
      }
     },
@@ -221956,6 +222419,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "689.56",
       "cause": "unexplained"
      }
     },
@@ -221980,6 +222444,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "594.82",
       "cause": "unexplained"
      }
     },
@@ -222004,6 +222469,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "799.40",
       "cause": "unexplained"
      }
     },
@@ -222172,6 +222638,7 @@
       },
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "465.71",
       "cause": "unexplained"
      }
     },
@@ -222196,6 +222663,7 @@
       "bound": "ci_low",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "391.60",
       "cause": "unexplained"
      }
     },
@@ -222220,6 +222688,7 @@
       "bound": "ci_high",
       "exp": true,
       "disagreement": "Table 15.5's least-squares columns are those of ln ŷ = 6.3338 + 0.8327x1 − 0.6307x2 − 0.3940x3, which gives all 27 of its predictions to 0.0001; the fit to Table 15.4's cycles is ln ŷ = 6.3347 + 0.8324x1 − 0.6310x2 − 0.3925x3, from which they differ by up to 0.4%",
+      "found": "553.84",
       "cause": "unexplained"
      }
     },
@@ -223053,6 +223522,7 @@
       "term": "temperature",
       "model": "material * temperature",
       "disagreement": "16,090.88/2 = 8,045.44, 8,045.4 rounded; the table halves its sum of squares as printed, 16,090.9",
+      "found": "8045.4",
       "cause": "source_rounding"
      }
     },
@@ -223709,6 +224179,7 @@
        15
       ],
       "disagreement": "machine 3's strengths total 180, as Table 15.10 prints; the formula for Txy writes (106)(184), though its 96.00 is worked with 180",
+      "found": "180",
       "cause": "source_error"
      }
     },
@@ -224302,6 +224773,7 @@
       "term": "diameter",
       "model": "strength ~ diameter + C(machine, Sum)",
       "disagreement": "178.01/2.5442 = 69.97, as Minitab prints it in Table 15.15; the text divides by the error mean square rounded to 2.54",
+      "found": "69.97",
       "cause": "source_rounding"
      }
     },
@@ -226571,6 +227043,7 @@
       "kind": "ms_residual",
       "model": "A + B + C + A:B + A:C",
       "disagreement": "the residual mean square of this model is 4708.56/10 = 470.86",
+      "found": "470.86",
       "cause": "source_error"
      }
     },
@@ -232869,6 +233342,7 @@
       ],
       "model": "x1 * x2",
       "disagreement": "the median of the unscaled prediction variance (1 + x1²)(1 + x2²)/4 over the square is 0.421, as the library's 0.4210 and a fine grid both give; 0.425 is read off JMP's plot at its crosshair",
+      "found": "0.421",
       "cause": "method"
      }
     }
@@ -234134,6 +234608,7 @@
         }
        },
        "disagreement": "the library's blocking confounds three two-factor interactions; the table's ABF, ACF, BDF and DEF confound four (BC, AD, CE and BE)",
+       "found": "AB, ACD, BCD, ACE, BCE, DE, ABDE, CF, ABCF, ADF, BDF, AEF, BEF, CDEF, ABCDEF",
        "cause": "method"
       },
       {
@@ -234246,12 +234721,14 @@
         }
        },
        "disagreement": "the column prints the generalized interactions of ABC, DEF and AFG; those of the chosen ABCD, CDEF and ADFG are ABCD, CDEF, ADFG, ABEF, BCFG, ACEG and BDEG, seven four-factor interactions",
+       "found": "ABCD, ABEF, CDEF, ACEG, BDEG, BCFG, ADFG",
        "cause": "source_error"
       },
       {
        "kind": "generalized_interactions",
        "of": "ABCD, CDEF, ADFG",
        "disagreement": "the column prints the generalized interactions of ABC, DEF and AFG; those of the chosen ABCD, CDEF and ADFG are ABCD, CDEF, ADFG, ABEF, BCFG, ACEG and BDEG, seven four-factor interactions",
+       "found": "ABCD, ABEF, ACEG, ADFG, BCFG, BDEG, CDEF",
        "cause": "source_error"
       }
      ]
@@ -234304,6 +234781,7 @@
         }
        },
        "disagreement": "the library's blocking confounds five two-factor interactions; the table's ABG, BCG, CDG, DEG and EFG confound six (AC, BD, CE, DF, AE and BF)",
+       "found": "AB, ACD, BCD, ACE, BCE, DE, ABDE, ACF, BCF, DF, ABDF, EF, ABEF, ACDEF, BCDEF, CG, ABCG, ADG, BDG, AEG, BEG, CDEG, ABCDEG, AFG, BFG, CDFG, ABCDFG, CEFG, ABCEFG, ADEFG, BDEFG",
        "cause": "method"
       },
       {
@@ -241211,6 +241689,7 @@
       "expression": true,
       "printed": "-1 / 3",
       "disagreement": "in the design of Table 8.24 the weights of BD and BE in A's alias chain are +1/3 and that of BF −1/3, the sum over the runs of A times the interaction's column over 12; the text prints the opposite signs for these three, and agrees with the table for BC and KL",
+      "found": "0.333333",
       "cause": "source_error"
      }
     },
@@ -241231,6 +241710,7 @@
       "expression": true,
       "printed": "-1 / 3",
       "disagreement": "in the design of Table 8.24 the weights of BD and BE in A's alias chain are +1/3 and that of BF −1/3, the sum over the runs of A times the interaction's column over 12; the text prints the opposite signs for these three, and agrees with the table for BC and KL",
+      "found": "0.333333",
       "cause": "source_error"
      }
     },
@@ -241251,6 +241731,7 @@
       "expression": true,
       "printed": "1 / 3",
       "disagreement": "in the design of Table 8.24 the weights of BD and BE in A's alias chain are +1/3 and that of BF −1/3, the sum over the runs of A times the interaction's column over 12; the text prints the opposite signs for these three, and agrees with the table for BC and KL",
+      "found": "-0.333333",
       "cause": "source_error"
      }
     },
@@ -249556,6 +250037,7 @@
       "block": "block",
       "of": "6",
       "disagreement": "every run of block 6 has L1 = 1 and L2 = 0; a value modulo 3 is 0, 1 or 2, so (1,6) misprints (1,0), the one pair no other block has",
+      "found": "(1, 0)",
       "cause": "source_error"
      }
     },
@@ -254000,6 +254482,7 @@
       "printed": "1",
       "decimals": 6,
       "disagreement": "run 6 prints 1 in column G; with −1 there, and run 12 restored as the row that completes the design, each column is balanced and every pair of the fifteen columns is orthogonal. The columns D, E, H, K, M and Q that Table 9.20 takes do not change, and Table 9.20's run 12 is the restored run's",
+      "found": "1.285714",
       "cause": "source_error"
      }
     }
@@ -254523,6 +255006,7 @@
       "printed": "1",
       "decimals": 6,
       "disagreement": "run 16 prints 1 in column N; with −1 there each column is balanced and every pair of the fifteen columns is orthogonal",
+      "found": "1.285714",
       "cause": "source_error"
      }
     }
@@ -255046,6 +255530,7 @@
       "printed": "1",
       "decimals": 6,
       "disagreement": "run 11 prints 1 in column H; with −1 there each column is balanced and every pair of the fifteen columns is orthogonal, and Table 9.22, whose column E is Hall IV's H, has −1 in run 11",
+      "found": "1.285714",
       "cause": "source_error"
      }
     }
@@ -256540,6 +257025,7 @@
        "Q"
       ],
       "disagreement": "the fifth column of Table 9.21 is Hall III's K: its J differs in eight runs",
+      "found": "not in runs 5, 6, 7, 8, 9, 10, 15, 16",
       "cause": "source_error"
      }
     },
@@ -256670,6 +257156,7 @@
        }
       },
       "disagreement": "The regular design's E(s²) is 21 × 16²/378 = 14.22, which the table prints as 14.20",
+      "found": "14.22",
       "cause": "source_rounding"
      }
     },
@@ -257025,6 +257512,7 @@
        "P"
       ],
       "disagreement": "Table 9.22's sixth column is Hall IV's K, not J, and its eighth is P: Hall's designs have no column O",
+      "found": "not in runs 5, 6, 7, 8, 9, 11, 13, 15",
       "cause": "source_error"
      }
     },
@@ -260490,6 +260978,7 @@
        "X2": "L1"
       },
       "disagreement": "Table 9.35's column X2 holds L1 four times (runs 3, 4, 5 and 11) and L3 three times (runs 1, 7 and 9); the text exchanges the two counts",
+      "found": "4",
       "cause": "source_error",
       "printed": "3"
      }
@@ -260526,6 +261015,7 @@
        "X2": "L3"
       },
       "disagreement": "Table 9.35's column X2 holds L1 four times (runs 3, 4, 5 and 11) and L3 three times (runs 1, 7 and 9); the text exchanges the two counts",
+      "found": "3",
       "cause": "source_error",
       "printed": "4"
      }
@@ -270138,6 +270628,7 @@
       },
       "property": "n_runs",
       "disagreement": "the blocks hold 8 × 9 + 18 = 90 runs, as the library's design with 12 centre runs has; 80 is a misprint",
+      "found": "90",
       "cause": "source_error"
      }
     },
@@ -270696,6 +271187,7 @@
       ],
       "printed": "3.71e-4",
       "disagreement": "|(X'X)^-1| is 3.7169e-4 with the two runs at the centre (−1/12, −1/12), 3.72e-4 to three figures; the book's 3.71e-4 is cut, not rounded, or the runs moved to (0, 0), where it is 3.7122e-4 but the trace is 2.473",
+      "found": "0.000372",
       "cause": "source_rounding"
      }
     },
@@ -276408,6 +276900,7 @@
       ],
       "relabel": "columns and signs",
       "disagreement": "the printed design is not the library's, made from a conference matrix of order 12, in any order or sign of its columns: its main effects are not orthogonal, ten pairs of columns having x_i'x_j = ±4",
+      "found": "no relabelling of the library's columns gives the printed runs",
       "cause": "source_error"
      }
     }
@@ -277234,6 +277727,7 @@
        "G"
       ],
       "disagreement": "the sixth column prints G as −, the fifth's setting; a 2^3 needs + there, as the pattern − + − + of the other columns has it",
+      "found": "7",
       "cause": "source_error"
      }
     }
@@ -280024,6 +280518,7 @@
        39
       ],
       "disagreement": "the starred samples hold only 15 different pairs of viscosity and molecular weight: samples 2 and 22, 4 and 24, 5 and 25, 9 and 29, and 18 and 38 are the same, and no sample with (44, 1260), (58, 1359), (33, 1275), (58.3, 1330) or (31.9, 1250) is starred; Table 15.22 holds each of the 20 different pairs once",
+      "found": "15",
       "cause": "source_error"
      }
     },
@@ -281053,6 +281548,7 @@
       "key": "matrix.5.2",
       "decimals": 2,
       "disagreement": "the runs of Table 15.22 give +0.040; the table prints its sign as minus",
+      "found": "0.04",
       "cause": "source_error"
      }
     },
@@ -281091,6 +281587,7 @@
       "key": "matrix.5.4",
       "decimals": 2,
       "disagreement": "the runs of Table 15.22 give +0.042; the table prints its sign as minus",
+      "found": "0.042",
       "cause": "source_error"
      }
     },
@@ -292457,6 +292954,7 @@
       ],
       "printed": "I = ABCE = BCDF = ADEF = ACDG = BDEG = ABFG = CEFG = ABDH = CDEH = ACFH = BEFH = BCGH = AEGH = DFGH = ABCDEFGH = ABCDJ = DEJ = AFJ = BCEFJ = BGJ = ACEGJ = CDFGI = ABDEFGJ = CHJ = ABEHJ = BDFHJ = ACDEFHJ = ADGHJ = BCDEGHJ = ABCFGHJ = EFGHJ = ABK = CEK = ACDFK = BDEFK = BCDGK = ADEGK = FGK = ABCEFGK = DHK = ABCDEHK = BCFHK = AEFHK = ACGHK = BEGHK = ABDFGHK = CDEFGHK = CDJK = ABDEJK = BFJK = ACEFJK = AGJK = BCEGJK = ABCDFGJK = DEFGJK = ABCHJK = EHJK = ADFHJK = BCDEFHJK = BDGHJK = ACDEGHJK = CFGHJK = ABEFGHJK",
       "disagreement": "the relation prints CDFGI, with I, the identity, for the factor J: the word is CDFGJ, the product of the generators' words BCDF, ACDG and ABCDJ, printed so in the relations of designs (o) and (u)",
+      "found": "ABCDEFGH, ABCDEHK, ABCDFGJK, ABCDJ, ABCE, ABCEFGK, ABCFGHJ, ABCHJK, ABDEFGJ, ABDEJK, ABDFGHK, ABDH, ABEFGHJK, ABEHJ, ABFG, ABK, ACDEFHJ, ACDEGHJK, ACDFK, ACDG, ACEFJK, ACEGJ, ACFH, ACGHK, ADEF, ADEGK, ADFHJK, ADGHJ, AEFHK, AEGH, AFJ, AGJK, BCDEFHJK, BCDEGHJ, BCDF, BCDGK, BCEFJ, BCEGJK, BCFHK, BCGH, BDEFK, BDEG, BDFHJ, BDGHJK, BEFH, BEGHK, BFJK, BGJ, CDEFGHK, CDEH, CDFGJ, CDJK, CEFG, CEK, CFGHJK, CHJ, DEFGJK, DEJ, DFGH, DHK, EFGHJ, EHJK, FGK",
       "cause": "source_error"
      }
     },
@@ -299587,6 +300085,7 @@
        }
       },
       "disagreement": "the heading prints 5 factors in 16 runs for 15: the label 2^(15−11) and the generators, which name the factors A to P without I, make fifteen, as Table 8.14 lists this design",
+      "found": "15",
       "cause": "source_error"
      }
     },
