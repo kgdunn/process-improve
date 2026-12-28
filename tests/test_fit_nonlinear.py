@@ -1,5 +1,5 @@
 # (c) Kevin Dunn, 2010-2026. MIT License.
-"""The maximum likelihood fit of a nonlinear model, checked against scipy's and statsmodels' fits."""
+"""The maximum likelihood fit of a nonlinear model, checked against scipy, statsmodels and a published fit."""
 
 from __future__ import annotations
 
@@ -51,6 +51,23 @@ def test_a_normal_response_matches_least_squares(runs: pd.DataFrame) -> None:
     assert fit["residual_sd"] == pytest.approx(np.sqrt((residuals**2).sum() / (len(runs) - 2)), rel=1e-10)
     pd.testing.assert_series_equal(fit["fitted"], (runs["rate"] - residuals).rename("rate"), rtol=1e-6)
     assert list(fit["estimates"].index) == list(fit["covariance"].columns) == ["v_max", "k_m"]
+
+
+def test_the_puromycin_fit_of_bates_and_watts() -> None:
+    """Bates and Watts (1988), "Nonlinear Regression Analysis and Its Applications", Wiley: the treated enzyme.
+
+    The rate of the reaction against the concentration of the substrate, two runs at each of six. The published
+    least squares fit has a maximum rate of 212.68, a half-rate concentration of 0.0641 and s = 10.93.
+    """
+    concentration = np.repeat([0.02, 0.06, 0.11, 0.22, 0.56, 1.10], 2)
+    rate = [76, 47, 97, 107, 123, 139, 159, 152, 191, 201, 207, 200]
+    treated = pd.DataFrame({"substrate": concentration, "rate": rate})
+
+    fit = nonlinear.fit_nonlinear(MICHAELIS_MENTEN, SUBSTRATE, treated, "rate", {"v_max": 200.0, "k_m": 0.1})
+
+    assert fit["estimates"]["v_max"] == pytest.approx(212.68, abs=0.005)
+    assert fit["estimates"]["k_m"] == pytest.approx(0.0641, abs=0.00005)
+    assert fit["residual_sd"] == pytest.approx(10.93, abs=0.005)
 
 
 def test_a_callable_model_gives_the_fit_of_the_expression(runs: pd.DataFrame) -> None:
