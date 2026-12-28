@@ -69,7 +69,10 @@ After fitting, every model exposes:
 - ``block_scores_``, ``block_loadings_`` - both ``dict[str, DataFrame]``
 - ``r2_x_per_block_cumulative_``, ``r2_x_per_block_per_component_``
 - ``block_vip_`` - per-block VIPs as ``dict[str, Series]``
-- ``block_spe_``, ``block_hotellings_t2_``, ``super_hotellings_t2_``
+- ``block_spe_``, ``block_hotellings_t2_``, ``super_hotellings_t2_``. The
+  second adds up a block's squared, standardized scores and leaves out their
+  correlation between components; ``block_joint_t2(name)`` counts it, and is
+  the Hotelling's T² to compare with a limit
 - ``diagnose(X_new)`` - returns super-scores, block-scores, per-block SPE,
   the cumulative super Hotelling's T² as ``cumulative_hotellings_t2`` (and Y
   predictions for MBPLS)
