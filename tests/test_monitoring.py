@@ -22,15 +22,20 @@ from process_improve.tool_safety import ToolInputInvalidError
 from process_improve.tool_spec import execute_tool_call
 
 
-class TestValidateAgainstRQccXbarOne:
-    """Validate results against the "qcc" library in R.
+class TestIndividualsChartBesideTheReferenceInR:
+    """The individuals chart takes another sigma than the reference R package does.
 
-    R commands
-    ----------
-    data <- read.csv('https://openmv.net/file/rubber-colour.csv')
-    chart <- qcc(data=data$Colour, type="xbar.one")
-    target = chart$center   # 238.78
-    s = chart$std.dev       # 10.43234
+    On the 100 values of https://openmv.net/file/rubber-colour.csv the reference R package, asked for a chart of
+    type "xbar.one", prints center 238.78 and std.dev 10.43234. The centers agree. The package's sigma is the sample
+    standard deviation of all the values; the reference's is the average moving range divided by 1.128, d2 of two
+    values. The limits at three sigma are therefore not the same:
+
+    ===================  ========  ======  ======
+    Sigma from           Sigma     Lower   Upper
+    ===================  ========  ======  ======
+    all values (ours)    10.84471  206.25  271.31
+    moving range (R)     10.43234  207.48  270.08
+    ===================  ========  ======  ======
     """
 
     folder = pathlib.Path(__file__).parents[1] / "src" / "process_improve" / "datasets" / "monitoring"
@@ -38,21 +43,26 @@ class TestValidateAgainstRQccXbarOne:
     y = cc_values["Colour"]
 
     # A test method, not the class body, so that the tests that reach the chart are known to mutmut.
-    def test_xbar_no_subgroup_matches_qcc(self) -> None:
-        # Do we get similar results to the "chart <- qcc(data=data$Colour, type="xbar.one")" from R?
+    def test_the_regular_chart_takes_the_standard_deviation_of_all_values(self) -> None:
+        y = self.y.to_numpy()
         cc_regular = ControlChart(variant="xbar.no.subgroup", style="regular")
         cc_regular.calculate_limits(self.y)
-        assert cc_regular.target == pytest.approx(238.78, abs=1e-2)
-        # cannot get this more precise, since the R code used in QCC follows a different approach:
-        # calculates the std dev from a sequence of differences from point to point.
-        assert round(cc_regular.s) == 11
+        assert cc_regular.target == pytest.approx(238.78, abs=1e-9)  # also what the reference prints
+        assert cc_regular.s == pytest.approx(y.std(ddof=1), rel=1e-12)
+        assert cc_regular.s == pytest.approx(10.84471, abs=5e-6)
 
+        # What the reference R package takes instead, reproduced to the digits it prints.
+        from_moving_range = np.abs(np.diff(y)).mean() / 1.128
+        assert from_moving_range == pytest.approx(10.43234, abs=5e-6)
+        limits = [y.mean() + side * 3 * sigma for sigma in (cc_regular.s, from_moving_range) for side in (-1, 1)]
+        assert limits == pytest.approx([206.25, 271.31, 207.48, 270.08], abs=5e-3)
+
+    def test_the_robust_chart_takes_the_median_and_the_scaled_mad(self) -> None:
+        y = self.y.to_numpy()
         cc_robust = ControlChart(variant="xbar.no.subgroup", style="robust")
         cc_robust.calculate_limits(self.y)
-        assert cc_robust.target == pytest.approx(239.5, abs=1e-1)
-        # cannot get this more precise, since the R code used in QCC follows a different approach:
-        # calculates the std dev from a sequence of differences from point to point.
-        assert cc_robust.s == pytest.approx(14.0847, abs=1e-3)
+        assert cc_robust.target == pytest.approx(np.median(y), rel=1e-12)
+        assert cc_robust.s == pytest.approx(1.4826 * np.median(np.abs(y - np.median(y))), rel=1e-12)
 
 
 class TestControlChart:
