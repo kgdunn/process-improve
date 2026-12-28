@@ -1254,13 +1254,14 @@ class TPLS(RegressorMixin, BaseEstimator):
                 constant_columns(block, f'F["{key}"]', self)
 
     def _name_values_in_columns_left_out(self, X: DataFrameDict) -> None:
-        """Warn about each group of F and Z whose new rows differ from the training data in a column the fit left out.
+        """Warn once about the groups of F and Z whose rows differ from the training data in a column the fit left out.
 
         The fit leaves out a column with no variance or no observed value: its scale is NaN, so
         :meth:`diagnose` reads every cell of it as missing. A row that has another value there than
         the training rows had is then judged without that value (#2051). F used as given is not
         scaled, so none of its columns is left out.
         """
+        found = []
         for block in ("F", "Z"):
             if block == "F" and self.skip_f_matrix_preprocessing_:
                 continue
@@ -1274,15 +1275,16 @@ class TPLS(RegressorMixin, BaseEstimator):
                 differs = ~as_trained & scale.isna().to_numpy()
                 if differs.any():
                     named = ", ".join(repr(name) for name in scale.index[differs.any(axis=0)])
-                    warnings.warn(
-                        f'Block {block}["{key}"] differs from the training data in columns that the fit left out, '
-                        f"because they had no variance or no observed value: {named} ({differs.any(axis=1).sum()} of "
-                        f"the {len(values)} rows). The model does not see those values: the scores, the predictions "
-                        "and the SPE of those rows are computed without them. To use them, fit the model to data in "
-                        "which those columns vary.",
-                        SpecificationWarning,
-                        stacklevel=user_stacklevel(),
-                    )
+                    found.append(f'{block}["{key}"]: {named} ({differs.any(axis=1).sum()} of the {len(values)} rows)')
+        if found:
+            warnings.warn(
+                "Rows differ from the training data in columns that the fit left out, because they had no variance or "
+                f"no observed value: {'; '.join(found)}. The model does not see those values: the scores, the "
+                "predictions and the SPE of those rows are computed without them. To use them, fit the model to data "
+                "in which those columns vary.",
+                SpecificationWarning,
+                stacklevel=user_stacklevel(),
+            )
 
     def _validate_df(self, df: pd.DataFrame, label: str, min_rows: int = 1) -> None:
         """
