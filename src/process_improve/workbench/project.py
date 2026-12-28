@@ -33,7 +33,8 @@ import numpy as np
 
 from process_improve.multivariate import PCA
 
-from .recipe import Recipe, RowId, _is_row_id, _release
+from .._version import __version__
+from .recipe import Recipe, RowId, _is_row_id
 from .variant import Variant
 
 if TYPE_CHECKING:
@@ -133,7 +134,7 @@ class Project:
         return {
             "format": FORMAT,
             "version": FORMAT_VERSION,
-            "library": _release(),
+            "library": __version__,
             "recipe": self.recipe.to_dict(),
             "source": _source_member(self.recipe),
             "variants": [v.to_dict() for v in self.variants],

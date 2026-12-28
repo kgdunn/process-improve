@@ -165,7 +165,9 @@ def test_the_package_s_own_lazy_names_are_the_objects_their_modules_define():
     for name, module in process_improve._LAZY_NAMES.items():
         assert process_improve.__getattr__(name) is getattr(importlib.import_module(module), name)
         assert getattr(process_improve, name) is vars(process_improve)[name]
-    assert set(process_improve._LAZY_NAMES) | {"execute_tool_call", "get_tool_specs"} == set(process_improve.__all__)
+    # A star import takes no dunder, so `__version__` is not in `__all__`.
+    offered = {*process_improve.__all__, "__version__"}
+    assert set(process_improve._LAZY_NAMES) | {"execute_tool_call", "get_tool_specs"} == offered
 
 
 # --------------------------------------------------------------------------- a module is an attribute

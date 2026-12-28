@@ -52,6 +52,8 @@ if TYPE_CHECKING:
     from process_improve.monitoring.metrics import calculate_cpk
     from process_improve.multivariate.methods import PCA, PLS, MCUVScaler
 
+    __version__: str
+
 __all__ = [
     "PCA",
     "PLS",
@@ -71,6 +73,7 @@ _LAZY_NAMES = {
     "PCA": "process_improve.multivariate.methods",
     "PLS": "process_improve.multivariate.methods",
     "MCUVScaler": "process_improve.multivariate.methods",
+    "__version__": "process_improve._version",
 }
 
 

@@ -56,6 +56,7 @@ try:
 except ImportError as exc:
     raise require_extra("mcp", "mcp") from exc
 
+from process_improve._version import __version__
 from process_improve.config import settings
 from process_improve.tool_safety import ToolSafetyError, safe_execute_tool_call
 from process_improve.tool_spec import discover_tools, execute_tool_call, get_tool_specs
@@ -205,6 +206,7 @@ def create_server() -> MCPServer:
     logger.info("Registering %d tools with MCP server", len(specs))
     return MCPServer(
         "process-improve",
+        version=__version__,
         instructions=_INSTRUCTIONS,
         tools=[_build_tool(spec) for spec in specs],
     )
