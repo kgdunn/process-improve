@@ -2149,7 +2149,7 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         # ``press`` under ekf and ckf is the TOTAL PRESS over the folds of one pass (their
         # number times the mean per-fold PRESS); the per-fold SE computed further below must
         # be rescaled by that number so the 1-SE rule compares like with like.
-        press_scale_multiplier: int | np.ndarray = 1
+        press_scale_multiplier: int | np.ndarray = 1  # pragma: no mutate - read where the SE is NaN: ek, sacv, gcv
         if cv_scheme == "ekf":
             press_scale_multiplier = n_folds
             check_at_least_one("n_repeats", n_repeats)

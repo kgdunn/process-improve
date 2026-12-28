@@ -153,7 +153,7 @@ class TestPermutationQ2:
 
     def test_n_perm_below_one_raises(self) -> None:
         x, y = _blocks(n_products=8, n_features=2)
-        with pytest.raises(ValueError, match="n_perm"):
+        with pytest.raises(ValueError, match=r"^n_perm must be >= 1; got 0\.$"):
             check_predictive_signal(x, y, _cv_predict(), n_perm=0)
 
 
@@ -350,7 +350,7 @@ class TestDegenerateInputs:
 
     def test_count_discoveries_under_null_rejects_n_perm_below_one(self) -> None:
         x, y = _blocks(n_products=10, n_features=2)
-        with pytest.raises(ValueError, match="n_perm"):
+        with pytest.raises(ValueError, match=r"^n_perm must be >= 1; got 0\.$"):
             count_discoveries_under_null(lambda _x, _y: [], x, y, n_perm=0)
 
 
@@ -736,7 +736,7 @@ class TestClassEnrichmentByHand:
 
     @pytest.mark.parametrize(
         ("names", "said"),
-        [("abcde", r"\['a', 'b', 'c', 'd', 'e'\]"), ("gfedcba", r"\['a', 'b', 'c', 'd', 'e'\] and 2 more")],
+        [("abcde", r"\['a', 'b', 'c', 'd', 'e'\]"), ("fedcba", r"\['a', 'b', 'c', 'd', 'e'\] and 1 more")],
     )
     def test_at_most_five_repeated_names_are_listed(self, names: str, said: str) -> None:
         with pytest.raises(ValueError, match=rf"^ranked must not contain duplicates; repeated: {said}\.$"):

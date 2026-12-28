@@ -114,8 +114,8 @@ class Resampler:
         self.n_resamples = 0
         # What the resampling that filled ``parameters`` drew, for the plot, and the standard error of an
         # estimate per standard deviation of its resampled values, for ``summary``.
-        self._drew = ""
-        self._error_per_spread = np.nan
+        self._drew = ""  # pragma: no mutate - every resampling sets it before it is read
+        self._error_per_spread = np.nan  # pragma: no mutate - every resampling sets it before it is read
 
     def resample(self, show_progress: bool = True) -> Resampler:
         """Perform the resampling."""
