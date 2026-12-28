@@ -145,6 +145,15 @@ class TestSupplementaryPoints:
         np.testing.assert_allclose(ca.transform(table.to_numpy()), ca.row_coordinates_, atol=1e-12)
         np.testing.assert_allclose(ca.transform_columns(table.to_numpy()), ca.column_coordinates_, atol=1e-12)
 
+    def test_a_label_the_fitted_table_repeats_is_no_obstacle_in_the_fitted_order(self) -> None:
+        """Labels that repeat match no row by name, but a table labelled as the fitted one is already in its order."""
+        repeated = ["line 1", "line 1", "line 2", "line 3"]
+        counts = np.array([[4, 2, 3, 2], [25, 10, 12, 4], [18, 24, 33, 13], [10, 6, 7, 2]])
+        table = pd.DataFrame(counts, index=repeated, columns=repeated)
+        model = CA(n_components=2).fit(table)
+        np.testing.assert_allclose(model.transform(table), model.row_coordinates_, atol=1e-12)
+        np.testing.assert_allclose(model.transform_columns(table), model.column_coordinates_, atol=1e-12)
+
     def test_a_table_with_other_labels_is_refused_by_name(self, smoke: pd.DataFrame) -> None:
         ca = CA().fit(smoke)
         first, row = smoke.columns[0], smoke.index[0]

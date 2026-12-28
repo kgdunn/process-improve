@@ -589,6 +589,19 @@ class TestPRMRejectsWhatItCannotHandle:
             with pytest.raises(NotEnoughVarianceError, match=r"^There is no variance in X: every column is constant"):
                 PRM(n_components=2, scale=scale).fit(X * 0.0 + 2.0, y)
 
+    def test_an_x_too_small_to_square_is_refused_in_the_familys_words(self) -> None:
+        """An X in units of 1e-308 is finite, and is refused as PLS refuses it, with no warning first.
+
+        The L1 median weighs each row by the inverse of its distance, which overflows in such units: the center is
+        found in units of X's spread. Found in X's own, it was not finite, and the error said that X was not.
+        """
+        X, y = _dataset(seed=0)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            for model in (PLS(n_components=2, scale=False, warn_on_uncentered=False), PRM(n_components=2, scale=False)):
+                with pytest.raises(NotEnoughVarianceError, match=r"^There is no variance left in the data array for X"):
+                    model.fit(X * 1e-308, y)
+
 
 class TestRobustScalingByHand:
     """The center and spread PRM fixes once, worked by hand."""

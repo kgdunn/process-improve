@@ -96,6 +96,26 @@ def test_a_tsr_fit_takes_a_column_with_one_value_in_any_units() -> None:
     np.testing.assert_allclose(fits[1].loadings_, fits[0].loadings_, atol=1e-7)
 
 
+def test_a_tsr_fit_with_one_degree_of_freedom_stops_on_the_pass_worked_out_by_hand() -> None:
+    """Two values in one column and one in the other leave one degree of freedom: the observed variance is 2 / 1.
+
+    The columns share no row, so each missing cell takes its column's mean. That of ``a`` is 0. In ``b`` the two
+    missing cells go from 0 towards the one value, 1, by a third of what is left on each pass: after pass k they
+    are 1 - (2/3)**k, and the mean squared change of the three missing cells is 2/27 * (4/9)**(k - 1).
+    """
+    X = pd.DataFrame({"a": [-1.0, 1.0, np.nan], "b": [np.nan, np.nan, 1.0]})
+    tol, variance = 0.002, 2.0
+    passes = next(k for k in range(1, 50) if 2 / 27 * (4 / 9) ** (k - 1) <= tol * variance)
+    assert passes == 5
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # column b has no variance, and a mean far from 0
+        model = PCA(n_components=2, algorithm="tsr", tol=tol).fit(X)
+    assert model.fitting_info_["iterations"] == passes
+    filled = model.scores_.to_numpy() @ model.loadings_.to_numpy().T  # two components hold two columns in full
+    imputed = 1 - (2 / 3) ** passes
+    np.testing.assert_allclose(filled, [[-1.0, imputed], [1.0, imputed], [0.0, 1.0]], atol=1e-12)
+
+
 def test_a_tsr_fit_that_runs_out_of_passes_says_so() -> None:
     """Two passes are too few for these gaps: the fit warned nothing, where NIPALS does (#1986)."""
     block = _blocks_with_gaps()
