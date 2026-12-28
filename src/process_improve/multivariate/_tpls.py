@@ -510,7 +510,9 @@ class TPLS(RegressorMixin, BaseEstimator):
                     index=index,  # pragma: no mutate - the arrays are read by position
                     columns=cols,
                 )
-            out = self.diagnose(DataFrameDict(blocks))
+            # Not diagnose: these points are the search's own, not rows the caller gave, so a value they have
+            # in a column the fit left out is not named.
+            out = self._diagnose(DataFrameDict(blocks))
             y = np.hstack(
                 [out.hat[g].to_numpy(dtype=float) for g in self.quality_names]  # pragma: no mutate - float64 already
             )
@@ -819,7 +821,7 @@ class TPLS(RegressorMixin, BaseEstimator):
         self.is_fitted_ = True
         return self
 
-    def diagnose(self, X: DataFrameDict) -> Bunch:  # noqa: C901
+    def diagnose(self, X: DataFrameDict) -> Bunch:
         """
         Model inference on new data.
 
@@ -867,7 +869,22 @@ class TPLS(RegressorMixin, BaseEstimator):
               preprocessed (centered and scaled) units, keyed like ``spe``. The
               last column of ``spe`` is the length of each row; a missing cell,
               and a column excluded for having no variance, leave 0.
+
+        Warns
+        -----
+        SpecificationWarning
+            If a row differs from the training data in a column of F or Z that the fit left out, for
+            having no variance or no observed value there: a blend that uses a material no training
+            blend used, for one. The model has nothing for such a column, so the row's scores,
+            predictions and SPE are computed without that value, and used to be without a word
+            (#2051). F used as given keeps every column, so its rows are not looked at.
         """
+        result = self._diagnose(X)
+        self._name_values_in_columns_left_out(X)
+        return result
+
+    def _diagnose(self, X: DataFrameDict) -> Bunch:  # noqa: C901
+        """Do the work of :meth:`diagnose`, which adds a warning about the caller's rows."""
         check_is_fitted(self)  # Check if fit had been called
         if not isinstance(X, DataFrameDict):
             raise TypeError(f"X must be a DataFrameDict; got {type(X).__name__}.")
@@ -1235,6 +1252,37 @@ class TPLS(RegressorMixin, BaseEstimator):
             constant_columns(self.d_matrix[key], f'D["{key}"]', self)
             if not self.skip_f_matrix_preprocessing_ or self.preproc_["F"][key]["scale"].isna().all():
                 constant_columns(block, f'F["{key}"]', self)
+
+    def _name_values_in_columns_left_out(self, X: DataFrameDict) -> None:
+        """Warn about each group of F and Z whose new rows differ from the training data in a column the fit left out.
+
+        The fit leaves out a column with no variance or no observed value: its scale is NaN, so
+        :meth:`diagnose` reads every cell of it as missing. A row that has another value there than
+        the training rows had is then judged without that value (#2051). F used as given is not
+        scaled, so none of its columns is left out.
+        """
+        for block in ("F", "Z"):
+            if block == "F" and self.skip_f_matrix_preprocessing_:
+                continue
+            for key, frame in X[block].items():
+                center, scale = self.preproc_[block][key]["center"], self.preproc_[block][key]["scale"]
+                values = frame[scale.index].to_numpy(dtype=float)
+                # The center of a column with no variance is the value its training rows had, to within the
+                # rounding of a mean, in any units. That of a column with no observed value is NaN, which no
+                # value is close to.
+                as_trained = np.isnan(values) | np.isclose(values, center.to_numpy(), rtol=epsqrt, atol=0.0)
+                differs = ~as_trained & scale.isna().to_numpy()
+                if differs.any():
+                    named = ", ".join(repr(name) for name in scale.index[differs.any(axis=0)])
+                    warnings.warn(
+                        f'Block {block}["{key}"] differs from the training data in columns that the fit left out, '
+                        f"because they had no variance or no observed value: {named} ({differs.any(axis=1).sum()} of "
+                        f"the {len(values)} rows). The model does not see those values: the scores, the predictions "
+                        "and the SPE of those rows are computed without them. To use them, fit the model to data in "
+                        "which those columns vary.",
+                        SpecificationWarning,
+                        stacklevel=user_stacklevel(),
+                    )
 
     def _validate_df(self, df: pd.DataFrame, label: str, min_rows: int = 1) -> None:
         """
