@@ -508,14 +508,28 @@ def test_dunnett_skips_attributes_without_a_usable_control() -> None:
     ],
 )
 def test_a_failing_post_hoc_fit_skips_the_attribute(monkeypatch: pytest.MonkeyPatch, helper: str, run) -> None:
-    """A numerical failure inside a post-hoc test drops that attribute instead of aborting the table."""
+    """A numerical failure inside a post-hoc test drops that attribute, with a warning, and does not stop the table."""
     from process_improve.sensory import designed
 
     def fail(*args: object, **kwargs: object) -> None:
         raise np.linalg.LinAlgError("singular")
 
     monkeypatch.setattr(designed, helper, fail)
-    assert run(_degenerate_panel()).empty
+    with pytest.warns(UserWarning, match=r"leaves out the attribute 'A': its fit failed \(LinAlgError: singular\)"):
+        assert run(_degenerate_panel()).empty
+
+
+def test_an_attribute_that_cannot_be_read_is_named_and_the_others_keep_their_numbers(panel: pd.DataFrame) -> None:
+    """One attribute with a word among its scores was missing from the Tukey table without a word."""
+    alone = tukey_hsd(panel[panel["attribute"] == "A"], factor="formulation")
+    spoiled = panel.astype({"score": object})
+    spoiled.loc[spoiled.index[spoiled["attribute"] == "B"][0], "score"] = "absent"
+    with pytest.warns(
+        UserWarning, match=r"tukey_hsd leaves out the attribute 'B': its fit failed \(ValueError: "
+    ) as caught:
+        table = tukey_hsd(spoiled, factor="formulation")
+    assert len(caught) == 1
+    pd.testing.assert_frame_equal(table, alone)
 
 
 def test_a_mean_from_one_score_has_no_interval() -> None:
