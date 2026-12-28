@@ -31,10 +31,11 @@ two blends by 29%.
    the new material to D, with an all-zero column in F, and refitting looks right. But that
    column has no variance, so the default autoscaling of F gives it a NaN scale, and TPLS
    excludes it: at prediction the new material's fraction is multiplied by zero, as if it were
-   not in the blend. The refit also changes the model, because the new row changes the centering
-   and scaling of D and enters the D-block deflation: in the simulation, adding one material
-   that no blend uses moved the predictions of the blends that do not use it by up to 0.023 Y
-   standard deviations (2 components, `results/invariance_checks.csv`).
+   not in the blend. `diagnose` warns when a blend has a fraction in such a column; the
+   prediction is the same. The refit also changes the model, because the new row changes the
+   centering and scaling of D and enters the D-block deflation: in the simulation, adding one
+   material that no blend uses moved the predictions of the blends that do not use it by up to
+   0.023 Y standard deviations (2 components, `results/invariance_checks.csv`).
 3. **Autoscaled F ties a material's effect to how it was used, not to what it is.** With F
    divided by the standard deviation `sigma_j` of each material's fraction, the effect of
    material `j` on Y is `b(d_j) / sigma_j`, where `b(d_j)` depends on its properties alone. A

@@ -241,7 +241,8 @@ class TPLS(RegressorMixin, BaseEstimator):
 
     1. Matrices in F, Z and Y must all have the same number of rows.
     2. Columns in F must be the same as the **rows** in D. They are paired by name, in any order; a
-       material that no blend uses has a column of zeros in F.
+       material that no blend uses has a column of zeros in F. The fit leaves such a column out, so
+       the model does not see an amount that a new blend has in it: :meth:`diagnose` warns of one.
     3. Conditions in Z may be missing (turning it into an L-shaped data structure).
     4. A blend with nothing observed in F, Z or Y, or a material with nothing observed in D, is fitted
        with a zero score or loading in that block and no weight in that block's regressions, as PCA
