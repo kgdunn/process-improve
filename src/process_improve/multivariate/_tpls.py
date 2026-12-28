@@ -876,9 +876,11 @@ class TPLS(RegressorMixin, BaseEstimator):
         SpecificationWarning
             If a row differs from the training data in a column of F or Z that the fit left out, for
             having no variance or no observed value there: a blend that uses a material no training
-            blend used, for one. The model has nothing for such a column, so the row's scores,
+            blend used, for one. Every cell of such a column is read as missing, so the row's scores,
             predictions and SPE are computed without that value, and used to be without a word
-            (#2051). F used as given keeps every column, so its rows are not looked at.
+            (#2051). A value equal to the training value to single precision is not named. Nor is a
+            value that is not read as missing: one in F used as given, which is not scaled, or in a
+            group whose weight is zero because its D has no variation, where the SPE shows it.
         """
         result = self._diagnose(X)
         self._name_values_in_columns_left_out(X)
@@ -1259,8 +1261,9 @@ class TPLS(RegressorMixin, BaseEstimator):
 
         The fit leaves out a column with no variance or no observed value: its scale is NaN, so
         :meth:`diagnose` reads every cell of it as missing. A row that has another value there than
-        the training rows had is then judged without that value (#2051). F used as given is not
-        scaled, so none of its columns is left out.
+        the training rows had is then judged without that value, and no statistic shows it (#2051).
+        Only those cells are looked at. F used as given is not scaled, so none of its cells is read
+        as missing; nor are those of a group whose D has no variation, where the SPE shows the row.
         """
         found = []
         for block in ("F", "Z"):
@@ -1268,15 +1271,21 @@ class TPLS(RegressorMixin, BaseEstimator):
                 continue
             for key, frame in X[block].items():
                 center, scale = self.preproc_[block][key]["center"], self.preproc_[block][key]["scale"]
-                values = frame[scale.index].to_numpy(dtype=float)
-                # The center of a column with no variance is the value its training rows had, to within the
-                # rounding of a mean, in any units. That of a column with no observed value is NaN, which no
-                # value is close to.
-                as_trained = np.isnan(values) | np.isclose(values, center.to_numpy(), rtol=epsqrt, atol=0.0)
-                differs = ~as_trained & scale.isna().to_numpy()
-                if differs.any():
-                    named = ", ".join(repr(name) for name in scale.index[differs.any(axis=0)])
-                    found.append(f'{block}["{key}"]: {named} ({differs.any(axis=1).sum()} of the {len(values)} rows)')
+                left_out = np.isnan(scale.to_numpy())
+                if not left_out.any():
+                    continue  # the usual group, at no cost: selecting columns of a frame is the slow part
+                names = scale.index[left_out]
+                values = frame[names].to_numpy(dtype=float)
+                # The center of a column with no variance is the value its training rows had, in any units, to
+                # single precision: a mean is rounded, and so is a value that was stored in single precision.
+                # The center of a column with no observed value is NaN, which no value is close to.
+                as_trained = np.isnan(values) | np.isclose(
+                    values, center.to_numpy()[left_out], rtol=np.finfo(np.float32).eps, atol=0.0
+                )
+                if not as_trained.all():
+                    named = ", ".join(repr(name) for name in names[~as_trained.all(axis=0)])
+                    rows = (~as_trained).any(axis=1).sum()
+                    found.append(f'{block}["{key}"]: {named} ({rows} row{"s" if rows != 1 else ""} of {len(values)})')
         if found:
             warnings.warn(
                 "Rows differ from the training data in columns that the fit left out, because they had no variance or "

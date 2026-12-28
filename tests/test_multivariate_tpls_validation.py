@@ -994,30 +994,41 @@ def test_diagnose_names_a_material_no_training_blend_used_and_judges_the_row_wit
     result, said = _told(model, new)
     without, said_of_missing = _told(model, missing)
 
-    assert said == [_NOT_SEEN.format(found="F[\"G\"]: 'unused' (2 of the 5 rows)")]
+    assert said == [_NOT_SEEN.format(found="F[\"G\"]: 'unused' (2 rows of 5)")]
     assert said_of_missing == []
     pd.testing.assert_frame_equal(result.t_scores_super, without.t_scores_super)
     pd.testing.assert_frame_equal(result.hat["Y1"], without.hat["Y1"])
     pd.testing.assert_frame_equal(result.spe["F"]["G"], without.spe["F"]["G"])
     pd.testing.assert_frame_equal(result.cumulative_hotellings_t2, without.cumulative_hotellings_t2)
     assert _told(model, blocks)[1] == []  # the training rows hold what the fit saw
+    one = {"F": {"G": new["F"]["G"].loc[["blend1"]]}, "Z": {"Z1": new["Z"]["Z1"].loc[["blend1"]]}}
+    assert _told(model, one)[1] == [_NOT_SEEN.format(found="F[\"G\"]: 'unused' (1 row of 1)")]
 
 
 def test_each_group_is_named_once_with_its_columns_in_the_training_order() -> None:
     """One warning for the call: each group with its columns, in the model's order, and its rows counted.
 
     The rows come with their columns in another order. A condition every training blend ran at is
-    left out of Z as a material no blend used is left out of F.
+    left out of Z as a material no blend used is left out of F. A group with no column left out comes
+    first: it is passed over, and the groups after it are still read. A material that the new rows do
+    not use either is not named.
     """
     d_matrix, blocks = _synthetic()
-    for name in ("first", "second"):
+    other_d, other = _synthetic(seed=1)
+    d_matrix = {"every_material_used": other_d["G"], "G": d_matrix["G"]}
+    blocks["F"] = {"every_material_used": other["F"]["G"], "G": blocks["F"]["G"]}
+    for name in ("first", "second", "used_by_no_row"):
         d_matrix["G"].loc[name] = [0.1, 0.2, 0.3]
         blocks["F"]["G"][name] = 0.0
     blocks["Z"]["Z1"]["z2"] = 30.0
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
         model = TPLS(n_components=2, d_matrix=d_matrix).fit(DataFrameDict(copy.deepcopy(blocks)))
-    new = {"F": {"G": blocks["F"]["G"].iloc[:5, ::-1].copy()}, "Z": {"Z1": blocks["Z"]["Z1"].iloc[:5, ::-1].copy()}}
+    new = {
+        "F": {key: frame.iloc[:5, ::-1].copy() for key, frame in blocks["F"].items()},
+        "Z": {"Z1": blocks["Z"]["Z1"].iloc[:5, ::-1].copy()},
+    }
+    assert list(new["F"]) == ["every_material_used", "G"]
     new["F"]["G"].loc["blend0", "second"] = 0.2
     new["F"]["G"].loc["blend1", "first"] = 0.2
     new["F"]["G"].loc["blend2", ["first", "second"]] = 0.1
@@ -1025,9 +1036,7 @@ def test_each_group_is_named_once_with_its_columns_in_the_training_order() -> No
 
     _, said = _told(model, new)
 
-    assert said == [
-        _NOT_SEEN.format(found="F[\"G\"]: 'first', 'second' (3 of the 5 rows); Z[\"Z1\"]: 'z2' (1 of the 5 rows)")
-    ]
+    assert said == [_NOT_SEEN.format(found="F[\"G\"]: 'first', 'second' (3 rows of 5); Z[\"Z1\"]: 'z2' (1 row of 5)")]
 
 
 @pytest.mark.parametrize("skip_f", [False, True], ids=["F-scaled", "F-as-is"])
@@ -1050,8 +1059,8 @@ def test_f_used_as_given_keeps_its_columns_so_only_z_is_looked_at(skip_f: bool) 
     new["Z"]["Z1"].loc[["blend2", "blend3", "blend4"], "z2"] = 35.0
     in_both = _told(model, new)
 
-    of_z = "Z[\"Z1\"]: 'z2' (3 of the 5 rows)"
-    of_f = "F[\"G\"]: 'unused' (1 of the 5 rows)"
+    of_z = "Z[\"Z1\"]: 'z2' (3 rows of 5)"
+    of_f = "F[\"G\"]: 'unused' (1 row of 5)"
     assert in_f[1] == ([] if skip_f else [_NOT_SEEN.format(found=of_f)])
     assert in_both[1] == [_NOT_SEEN.format(found=of_z if skip_f else f"{of_f}; {of_z}")]
     moved = in_f[0].t_scores_super.loc["blend1"].to_numpy() - model.t_scores_super.loc["blend1"].to_numpy()
@@ -1062,22 +1071,27 @@ def test_f_used_as_given_keeps_its_columns_so_only_z_is_looked_at(skip_f: bool) 
 def test_a_value_is_named_only_when_it_is_not_the_one_the_training_rows_had() -> None:
     """A material at one fraction in every training blend is left out too: only another fraction is named.
 
-    The model keeps the column's mean, and the mean of twenty values of 0.1 is not 0.1 to the last bit,
-    so the comparison allows the rounding of a mean and no more: a fraction a millionth larger is
-    named. A missing value is not a value.
+    The model keeps the column's mean, and the mean of twenty values of 0.3 is not 0.3 to the last bit.
+    Rows read back from a file in single precision are not 0.3 to the last bit either, and the fit
+    refuses that precision while diagnose takes it. So the comparison is to single precision, and no
+    looser: a fraction a millionth larger is named. A missing value is not a value.
     """
     d_matrix, blocks = _synthetic()
-    blocks["F"]["G"]["mat3"] = 0.1
+    blocks["F"]["G"]["mat3"] = 0.3
+    blocks["Z"]["Z1"]["z2"] = 298.15
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
         model = TPLS(n_components=2, d_matrix=d_matrix).fit(DataFrameDict(copy.deepcopy(blocks)))
-    assert model.preproc_["F"]["G"]["center"]["mat3"] != 0.1
+    assert model.preproc_["F"]["G"]["center"]["mat3"] != 0.3
 
     assert _told(model, blocks)[1] == []
+    in_single_precision = {b: {key: frame.astype("float32") for key, frame in blocks[b].items()} for b in ("F", "Z")}
+    assert in_single_precision["F"]["G"]["mat3"].astype(float).iloc[0] != 0.3
+    assert _told(model, in_single_precision)[1] == []
     blocks["F"]["G"].loc["blend0", "mat3"] = np.nan
     assert _told(model, blocks)[1] == []
-    blocks["F"]["G"].loc["blend7", "mat3"] = 0.1 * (1 + 1e-6)
-    assert _told(model, blocks)[1] == [_NOT_SEEN.format(found="F[\"G\"]: 'mat3' (1 of the 20 rows)")]
+    blocks["F"]["G"].loc["blend7", "mat3"] = 0.3 * (1 + 1e-6)
+    assert _told(model, blocks)[1] == [_NOT_SEEN.format(found="F[\"G\"]: 'mat3' (1 row of 20)")]
 
 
 def test_an_amount_is_named_in_any_units() -> None:
@@ -1085,20 +1099,30 @@ def test_an_amount_is_named_in_any_units() -> None:
     model, blocks = _with_materials_no_blend_uses("unused")
     blocks["F"]["G"].loc["blend5", "unused"] = 1e-160
 
-    assert _told(model, blocks)[1] == [_NOT_SEEN.format(found="F[\"G\"]: 'unused' (1 of the 20 rows)")]
+    assert _told(model, blocks)[1] == [_NOT_SEEN.format(found="F[\"G\"]: 'unused' (1 row of 20)")]
 
 
-def test_a_value_in_a_column_the_fit_never_observed_is_named() -> None:
+@pytest.mark.parametrize(("block", "group", "column"), [("F", "G", "mat3"), ("Z", "Z1", "z2")], ids=["F", "Z"])
+def test_a_value_in_a_column_the_fit_never_observed_is_named(block: str, group: str, column: str) -> None:
     """A column with no observed value is left out as a constant one is, and any value a new row has in it is named."""
     d_matrix, blocks = _synthetic()
-    blocks["F"]["G"]["mat3"] = np.nan
+    blocks[block][group][column] = np.nan
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
         model = TPLS(n_components=2, d_matrix=d_matrix).fit(DataFrameDict(copy.deepcopy(blocks)))
 
     assert _told(model, blocks)[1] == []
-    blocks["F"]["G"].loc[["blend2", "blend9"], "mat3"] = [0.0, 0.4]
-    assert _told(model, blocks)[1] == [_NOT_SEEN.format(found="F[\"G\"]: 'mat3' (2 of the 20 rows)")]
+    blocks[block][group].loc[["blend2", "blend9"], column] = [0.0, 0.4]
+    assert _told(model, blocks)[1] == [_NOT_SEEN.format(found=f"{block}[\"{group}\"]: '{column}' (2 rows of 20)")]
+
+
+def test_what_the_fit_did_with_f_decides_and_not_the_parameter_as_it_stands_now() -> None:
+    """A parameter set after the fit changes nothing until the next fit: the fitted model still scales F."""
+    model, blocks = _with_materials_no_blend_uses("unused")
+    blocks["F"]["G"].loc["blend5", "unused"] = 0.3
+    model.set_params(skip_f_matrix_preprocessing=True)
+
+    assert _told(model, blocks)[1] == [_NOT_SEEN.format(found="F[\"G\"]: 'unused' (1 row of 20)")]
 
 
 @pytest.mark.parametrize("judge", [TPLS.score, _score], ids=["score", "scorer"])
@@ -1110,15 +1134,20 @@ def test_scoring_reads_its_rows_through_diagnose_and_says_the_same(judge: Callab
     with pytest.warns(SpecificationWarning) as caught:
         judge(model, DataFrameDict(blocks))
 
-    assert [str(w.message) for w in caught] == [_NOT_SEEN.format(found="F[\"G\"]: 'unused' (1 of the 20 rows)")]
+    assert [str(w.message) for w in caught] == [_NOT_SEEN.format(found="F[\"G\"]: 'unused' (1 row of 20)")]
 
 
 def test_optimal_inversion_is_not_told_about_the_points_it_probes() -> None:
-    """The inversion reads the model at points of its own, which are not rows the caller gave: nothing names them."""
+    """The inversion reads the model at points of its own, which are not rows the caller gave: they are not named.
+
+    Only this warning is looked for. What the inversion says of an answer that uses a material the fit
+    left out is another matter (#2051), and this test leaves it open.
+    """
     model, _ = _with_materials_no_blend_uses("unused")
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", SpecificationWarning)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
         result = model.optimal_inversion(InversionRules(targets={"y": 0.2}, bounds={"z1": (-2, 2), "z2": (-2, 2)}))
 
     assert result.feasible
+    assert not [w for w in caught if str(w.message).startswith("Rows differ from the training data")]

@@ -86,13 +86,14 @@ DataFrames, optionally grouped:
   which formulation amounts. They are paired by name, in any order. A material
   that no batch uses has a column of zeros in F; a name that only one of the two
   has is refused.
-- The fit scales each column of F and Z, so it leaves out a column with no
-  variance, a column of zeros among them, and names it in a warning. The model
-  then does not see what a new batch has in that column: ``diagnose`` computes
-  the batch's scores, predictions and SPE without that value, and warns when a
-  batch has another value there than the training batches had. To predict batches
-  that use a material, fit the model to batches that use it. F used as given
-  (``skip_f_matrix_preprocessing=True``) is not scaled and keeps its columns.
+- The fit scales each column of F and Z, so it leaves out a column that has no
+  variance, such as a column of zeros, and says so in a warning. The model then
+  does not see what a new batch has in that column: ``diagnose`` computes the
+  batch's scores, predictions and SPE without that value, and warns when a batch
+  has another value there than the training batches had. To use such values, fit
+  the model to data in which the column varies. F used as given
+  (``skip_f_matrix_preprocessing=True``) is not scaled, so no column of it is left
+  out this way.
 - All F, Z, and Y DataFrames must have the same number of rows.
 - Y holds one DataFrame; D, F and Z may hold several groups, and Z may be left
   out.
