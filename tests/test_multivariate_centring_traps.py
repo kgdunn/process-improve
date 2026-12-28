@@ -170,14 +170,34 @@ class TestTheRestOfTheFamily:
             # ASCA fits a PCA to the matrix of each term, and that of a measured factor is not centered.
             ASCA(model="dose").fit(raw, pd.DataFrame({"dose": np.linspace(1.0, 2.0, len(raw))}, index=raw.index))
 
-    def test_opls_without_scaling_warns_of_each_raw_block(self) -> None:
+    @pytest.mark.parametrize("raw", [("Y",), ("X",), ("Y", "X")], ids=["y-alone", "x-alone", "y-then-x"])
+    def test_opls_without_scaling_warns_of_each_raw_block(self, raw: tuple[str, ...]) -> None:
+        """One message for each raw block, Y first, in full: which model, which columns, what follows, what to do."""
         x = self._raw()
         y = pd.DataFrame({"y": 2 * x["a"] - x["b"] + 5.0})
         with pytest.warns(UncenteredDataWarning) as record:
-            OPLS(n_orthogonal_components=1, scale=False).fit(x, y)
+            OPLS(n_orthogonal_components=1, scale=False).fit(
+                x if "X" in raw else x - x.mean(), y if "Y" in raw else y - y.mean()
+            )
+        head = "OPLS(scale=False) fits no intercept and centers nothing, but column(s) "
+        middle = " have a mean that is large relative to their own spread. The consequence is not an error: "
+        tail = (
+            ". Center both blocks first (MCUVScaler().fit_transform(...), or X - X.mean()), or pass scale=True and "
+            "let the model do it. Fitting un-centered on purpose? Filter the category UncenteredDataWarning."
+        )
+        columns = {"Y": "'y' of the Y block", "X": "'a', 'b', 'c', 'd' of the X block"}
+        symptoms = {
+            "Y": "every prediction is offset by roughly the response mean, so R2 and Q2 go large and negative and the "
+            "fit reads as 'no relationship in this data' even when the relationship is strong",
+            "X": "the un-centered columns act as an uncontrolled constant term, so the loadings and R2 describe the "
+            "offset rather than the variation around it",
+        }
         messages = [str(w.message) for w in record if w.category is UncenteredDataWarning]
-        assert [m.partition(" block")[0][-1] for m in messages] == ["Y", "X"]
-        assert all(m.startswith("OPLS(scale=False) fits no intercept and centers nothing, but") for m in messages)
+        assert messages == [head + columns[block] + middle + symptoms[block] + tail for block in raw]
+
+    def test_opls_is_quiet_where_it_centers_the_blocks_or_is_given_them_centered(self) -> None:
+        x = self._raw()
+        y = pd.DataFrame({"y": 2 * x["a"] - x["b"] + 5.0})
         with warnings.catch_warnings():
             warnings.simplefilter("error", UncenteredDataWarning)
             OPLS(n_orthogonal_components=1).fit(x, y)
