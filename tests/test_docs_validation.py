@@ -9,10 +9,19 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
+import pytest
+
 from process_improve.experiments.reference_catalogue import reference_sources
+from process_improve.monitoring.control_charts import ControlChart
+from process_improve.multivariate.methods import PLS, MCUVScaler
+from tests.test_multivariate import fixture_pls_model_simca_1_component  # noqa: F401 - a fixture, used by its name
 from tests.web._support import catalog_counts
 
-RECORD = (Path(__file__).parents[1] / "docs" / "validation.rst").read_text(encoding="utf-8")
+ROOT = Path(__file__).parents[1]
+DATASETS = ROOT / "src" / "process_improve" / "datasets"
+RECORD = (ROOT / "docs" / "validation.rst").read_text(encoding="utf-8")
 #: The page's words, each run of white space as one space.
 TEXT = " ".join(RECORD.split())
 
@@ -67,3 +76,68 @@ def test_what_the_comparisons_found_repeats_the_same_counts():
         f"{differs['unexplained']:,} that differ for a cause not known yet, and {differs['library']:,} that differs "
         "for a bug or limit of the library."
     ) in TEXT
+
+
+def test_the_individuals_chart_differs_from_the_reference_r_package_as_the_page_says():
+    """The reference's own values, printed by R: center 238.78, standard deviation 10.43234."""
+    y = pd.read_csv(DATASETS / "monitoring" / "rubber-colour.csv")["Colour"].to_numpy()
+    chart = ControlChart(variant="xbar.no.subgroup", style="regular")
+    chart.calculate_limits(y)
+    from_moving_range = np.abs(np.diff(y)).mean() / 1.128
+    assert from_moving_range == pytest.approx(10.43234, abs=5e-6)
+    ours, theirs = (
+        f"{chart.target - 3 * sigma:.2f} to {chart.target + 3 * sigma:.2f}" for sigma in (chart.s, from_moving_range)
+    )
+    assert (
+        f"On the {len(y)} values of the test the two are {chart.s:.2f} and {from_moving_range:.2f}, so the limits at "
+        f"three standard deviations are {ours} here and {theirs} there. The center line is {chart.target:.2f} in both."
+    ) in TEXT
+
+
+def test_the_pls_of_the_ldpe_data_is_as_near_the_reference_as_the_page_says():
+    """Element by element, each component turned to the reference's sign."""
+    folder = DATASETS / "multivariate" / "LDPE"
+    values = pd.read_csv(folder / "LDPE.csv", index_col=0).to_numpy()
+    model = PLS(n_components=6).fit(*(MCUVScaler().fit_transform(block) for block in (values[:, :14], values[:, 14:])))
+    expected = {name: pd.read_csv(folder / f"{name}.csv", header=None).to_numpy() for name in "TPWCU"}
+    fitted = {
+        "T": model.scores_,
+        "P": model.x_loadings_,
+        "W": model.x_weights_,
+        "C": model.y_loadings_,
+        "U": model.y_scores_,
+    }
+    turn = np.sign(np.sum(fitted["T"].to_numpy() * expected["T"], axis=0))
+    for name, frame in fitted.items():
+        np.testing.assert_allclose(frame.to_numpy() * turn, expected[name], rtol=0, atol=3e-4, err_msg=name)
+    for a in (3, 6):
+        t2 = pd.read_csv(folder / f"Hotellings_T2_A{a}.csv", header=None).to_numpy().ravel()
+        np.testing.assert_allclose(model.hotellings_t2_.iloc[:, a - 1], t2, rtol=0, atol=1e-3)
+    assert "each score, loading and weight to 0.0003, and T2 of each row to 0.001." in TEXT
+
+    # The reference prints 15.2017 for the 95% limit of T2; the package's is (N + 1) / N times it.
+    ratio = model.hotellings_t2_limit(0.95, judged_rows="new") / 15.2017
+    assert ratio == pytest.approx(55 / 54, abs=1e-5)
+    assert f"{ratio - 1:.1%} more on the 54 rows of the LDPE data" in TEXT
+
+
+def test_the_distance_to_the_model_agrees_once_weighted_by_the_modeling_power(fixture_pls_model_simca_1_component):  # noqa: F811
+    """The values recorded for 11 rows weight each residual by ``1 - sd(residuals) / sd(variable)``, at least 0.
+
+    The two standard deviations have ``N - A - 1`` and ``N - 1`` degrees of freedom.
+    """
+    data = fixture_pls_model_simca_1_component
+    x, y = (MCUVScaler().fit_transform(np.asarray(data[key], dtype=float)).to_numpy() for key in ("X", "y"))
+    model = PLS(n_components=1).fit(x, y)
+    residuals = x - model.scores_.to_numpy() @ model.x_loadings_.to_numpy().T
+    n = len(x)
+    power = 1 - np.sqrt(np.sum(residuals**2, axis=0) / (n - 2)) / x.std(axis=0, ddof=1)
+
+    def relative(distance: np.ndarray) -> np.ndarray:
+        return distance / np.sqrt(np.mean(distance**2))
+
+    weighted = relative(np.linalg.norm(residuals * power.clip(min=0), axis=1))
+    np.testing.assert_allclose(weighted, data["DModX"], rtol=0, atol=1e-4)
+    as_it_is = relative(model.spe_.to_numpy().ravel())
+    assert np.abs(as_it_is - data["DModX"]).max() > 0.5, "without the weight the two differ, as the page says"
+    assert f"the {n} values agree to 0.0001" in TEXT

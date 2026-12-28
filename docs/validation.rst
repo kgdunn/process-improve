@@ -329,7 +329,8 @@ Against other software: analysis
 --------------------------------
 
 Outside design construction, the tests hold values that other software computed, on data sets
-kept with the tests. A change that moves one of them fails the test.
+kept with the tests. A change that moves one of them fails the test. Three quantities differ, each
+for a known cause: they are :ref:`below the table <validation-analysis-differs>`.
 
 .. list-table::
    :header-rows: 1
@@ -352,10 +353,14 @@ kept with the tests. A change that moves one of them fails the test.
    * - Partial robust M-regression
      - chemometrics 1.4.4
      - Coefficients, intercept and observation weights
-   * - PCA and PLS
+   * - PLS
      - SIMCA-P 14.1
-     - Scores, loadings, R2, the squared prediction error (DModX) and Hotelling's T2, on the
-       LDPE data among others
+     - On two small data sets, each score, X loading and weight, Hotelling's T2 of each row and
+       the R2 of Y, to 0.00001. On one of the two (14 rows, 2 components), also each prediction,
+       and the distance of each row to the model in X (DModX): the square root of the sum of the
+       row's squared residuals, divided by the root mean square of that distance over the rows. On
+       the LDPE data (54 rows, 6 components), each score, loading and weight to 0.0003, and T2 of
+       each row to 0.001. No test compares a PCA with this software
    * - PCA and PLS
      - scikit-learn
      - The same fit as ``PCA`` and ``PLSRegression``
@@ -364,7 +369,7 @@ kept with the tests. A change that moves one of them fails the test.
      - Scores, loadings and R2 on simulated styrene-butadiene rubber batches
    * - Control charts
      - qcc (R)
-     - Center line, standard deviation and limits of the individuals chart
+     - Center line of the individuals chart. The standard deviation and the limits differ
    * - Least squares, t-tests and analysis of variance
      - R (``lm``, ``t.test``), statsmodels, SciPy
      - Coefficients, standard errors, p-values, sums of squares, adjusted p-values
@@ -385,6 +390,21 @@ The tests, in the order of the table, are in ``tests/``:
 ``test_univariate.py``,
 ``test_analysis.py``.
 The last row is checked through the reference catalog.
+
+.. _validation-analysis-differs:
+
+What differs, and why:
+
+- **The limits of the individuals chart.** The package takes the standard deviation of all the
+  values; the reference R package takes the average moving range divided by 1.128. On the 100
+  values of the test the two are 10.84 and 10.43, so the limits at three standard deviations are
+  206.25 to 271.31 here and 207.48 to 270.08 there. The center line is 238.78 in both.
+- **The limit for Hotelling's T2 of a new row.** The package's limit is (N + 1) / N times that of
+  the commercial software, for N fitted rows: 1.9% more on the 54 rows of the LDPE data. The factor allows for the
+  center of the model, which is itself estimated from the N rows.
+- **DModX on the other small data set.** The values recorded from the commercial software weight
+  each variable's residual by the variable's modeling power, which the package's distance to the
+  model does not. With that weight put on the package's residuals, the 11 values agree to 0.0001.
 
 The R values are recomputed in a Docker image with dated snapshots of CRAN (``tools/r``), so a
 fixture can be made again with the same versions.
