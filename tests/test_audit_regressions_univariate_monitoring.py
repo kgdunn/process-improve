@@ -5,6 +5,8 @@ Each test pins a specific defect found and fixed in the audit.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -114,13 +116,24 @@ class TestBiweightMidvariance:
     def test_consistent_with_variance_on_normal_data(self) -> None:
         """With c = 9 the estimator tracks sigma^2 on clean Gaussian data.
 
-        The previous c = 6 (the biweight LOCATION constant) rejected too much
-        of the sample and was biased low.
+        In a large normal sample it settles at 1.0184 sigma^2 with c = 9, and at 1.094 sigma^2 with the
+        previous c = 6 (the biweight LOCATION constant): the ratio of the two integrals in its definition.
         """
         rng = np.random.default_rng(5)
         sample = rng.normal(0.0, 2.0, size=5000)
         bw = univariate.biweight_midvariance(sample)
-        assert bw == pytest.approx(4.0, rel=0.10)
+        reach = 9.0 * stats.norm.ppf(0.75)  # nine MADs of a standard normal
+
+        def expected(of: Callable[[float], float]) -> float:
+            return integrate.quad(lambda z: of(z) * stats.norm.pdf(z), -reach, reach)[0]
+
+        limit = (
+            expected(lambda z: z**2 * (1 - (z / reach) ** 2) ** 4)
+            / expected(lambda z: (1 - (z / reach) ** 2) * (1 - 5 * (z / reach) ** 2)) ** 2
+        )
+        assert limit == pytest.approx(1.0184, abs=1e-4)
+        # Three standard errors of a variance from 5000 normal values, sqrt(2 / 5000) = 2% each.
+        assert bw / 4.0 == pytest.approx(limit, abs=0.06)
 
 
 class TestHoltWintersChart:
@@ -139,6 +152,7 @@ class TestHoltWintersChart:
         y = pd.Series(rng.normal(100.0, 2.0, size=400))
         cc = ControlChart(variant="HW")
         cc.calculate_limits(y)
+        # A robust scale from 400 values varies by 5% (one standard deviation, over 40 seeds); this is three.
         assert cc.s == pytest.approx(2.0, rel=0.15)
 
     def test_warm_up_residuals_remove_the_trend(self) -> None:
@@ -194,7 +208,9 @@ class TestCpkTool:
         result_b = calculate_cpk(df, "v", specifications=(50.0, 150.0))
         # Moving the spec limits must not change the data's RSD.
         assert result_a.rsd == pytest.approx(result_b.rsd, rel=1e-9)
-        assert result_a.rsd == pytest.approx(2.0, rel=0.25)  # ~ 2/100 * 100%
+        # 2 / 100 as a percentage. The spread is Sn, 58% efficient on normal data, so its relative standard error
+        # from 200 values is 1 / sqrt(2 * 199 * 0.58) = 6.6%; this is three.
+        assert result_a.rsd == pytest.approx(2.0, rel=0.20)
 
     def test_nan_cpk_reports_undefined_not_poor(self) -> None:
         from process_improve.monitoring.tools import ProcessCapabilityInput, process_capability

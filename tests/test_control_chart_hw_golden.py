@@ -58,8 +58,11 @@ def _fit(case: dict[str, Any]) -> tuple[ControlChart, BaseException | None, set[
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
-def test_holt_winters_matches_golden_output(name: str) -> None:
-    """The fit reproduces the recorded output of the original implementation."""
+def test_holt_winters_regression_pin(name: str) -> None:
+    """The fit reproduces what this package's original implementation gave.
+
+    A regression pin: it shows that a number moved, not that it was right.
+    """
     case = CASES[name]
     chart, error, emitted = _fit(case)
 

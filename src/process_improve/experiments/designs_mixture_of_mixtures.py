@@ -132,6 +132,8 @@ def crossed_scheffe_model(factors: list[Factor], model_type: str) -> MixtureProc
 
     Examples
     --------
+    >>> from process_improve.experiments import Factor
+    >>> from process_improve.experiments.designs_mixture_of_mixtures import crossed_scheffe_model
     >>> fat = [Factor(name=n, type="mixture", group="fat") for n in ("butter", "palm", "shea")]
     >>> sugar = [Factor(name=n, type="mixture", group="sugar") for n in ("sucrose", "glucose")]
     >>> crossed_scheffe_model(fat + sugar, "scheffe_quadratic * scheffe_linear").n_parameters

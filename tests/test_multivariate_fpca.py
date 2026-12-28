@@ -245,8 +245,10 @@ def test_the_methoxylation_scores_match_the_sources_up_to_its_time_unit():
     model = FPCA().fit(wide)
     assert model.explained_variance_ratio_.iloc[0] > 0.9  # the source keeps one component at 90.717%
     ours = model.scores_.iloc[:, 0]
-    assert abs(np.corrcoef(ours, scored)[0, 1]) > 0.99
-    assert scored.std() / ours.std() == pytest.approx(np.sqrt(24), rel=0.05)
+    # Another smoother than the source's, so not its digits: a correlation of 0.99927 and a ratio 1.5% below
+    # sqrt(24), each held to three times its distance.
+    assert abs(np.corrcoef(ours, scored)[0, 1]) > 0.9978
+    assert scored.std() / ours.std() == pytest.approx(np.sqrt(24), rel=0.046)
 
 
 @pytest.mark.dataset

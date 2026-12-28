@@ -575,7 +575,9 @@ def _assert_same(got, recorded, path="result"):
 
 @pytest.mark.parametrize("case", GOLDEN["cases"], ids=lambda case: case["name"])
 def test_without_a_region_the_comparison_is_what_it_was(case):
-    """Recorded before ``region`` was added: every value, note and definition is unchanged.
+    """Regression pin, recorded from this package before ``region`` was added: values, notes and definitions stand.
+
+    It shows a change, not an error; the tests that work a value out another way are elsewhere in this file.
 
     See tests/fixtures/compare_designs_golden/README.md; on the platform that recorded the
     fixture the result is bit-identical. One definition was reworded since: max_r says which

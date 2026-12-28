@@ -5,9 +5,9 @@ The expected values are pinned numerical oracles. Those marked with a page
 number come from the published Wold, Esbensen & Geladi (1987) PCA paper and
 can be re-derived from it. The remainder were captured from an earlier
 implementation of these methods; the software that produced them is no longer
-available, so they cannot be re-derived and are kept purely as regression
-pins: they lock in behavior that was correct when recorded, and a change to
-any of them needs justifying on the mathematics, not by appeal to a source.
+available, so they are kept as regression pins. Those of the Wold matrix are
+also worked out from it with numpy and scipy, in
+``test_the_regression_pins_follow_from_the_data``.
 
 The strategy is:
 
@@ -261,6 +261,29 @@ class TestWold1987PCA:
         new_pp = scaler.transform(pd.DataFrame(WOLD_X_NEW))
         result = model.diagnose(new_pp)
         np.testing.assert_array_almost_equal(result.scores.values, WOLD_T_NEW_2COMP, decimal=3)
+
+    def test_the_regression_pins_follow_from_the_data(self) -> None:
+        """The pins that no page of the paper prints, worked out from its matrix with numpy and scipy alone."""
+        center, spread = WOLD_X.mean(axis=0), WOLD_X.std(axis=0, ddof=1)
+        scaled = (WOLD_X - center) / spread
+        loadings = np.linalg.svd(scaled)[2][:2]
+        loadings = loadings * np.sign(loadings[np.arange(2), np.abs(loadings).argmax(axis=1)])[:, np.newaxis]
+        scores = scaled @ loadings[0]
+        spe = np.sum((scaled - np.outer(scores, loadings[0])) ** 2, axis=1)
+        np.testing.assert_allclose(REF_SPE_AFTER_PC1, spe, rtol=0, atol=1e-6)
+        # The VIP of one component is sqrt(K) times the size of its loading; of all of them, 1 for each variable
+        # when each has the same variance to explain, as autoscaled ones do.
+        np.testing.assert_allclose(REF_VIP_AFTER_PC1, 2 * np.abs(loadings[0]), rtol=0, atol=1e-3)
+        np.testing.assert_allclose(REF_VIP_AFTER_PC2, 1.0, rtol=0, atol=1e-12)
+        # T2 of a new row, A (N^2 - 1) / (N (N - A)) F(A, N - A); SPE by Box (1954); the score by Student's t.
+        assert pytest.approx(8 / 6 * stats.f.ppf(0.95, 1, 2), abs=1e-3) == WOLD_T2_LIMIT_PC1
+        mean, variance = spe.mean(), spe.var(ddof=1)
+        box = variance / (2 * mean) * stats.chi2.ppf(0.95, 2 * mean**2 / variance)
+        assert pytest.approx(box, abs=1e-4) == WOLD_SPE_LIMIT_PC1
+        assert pytest.approx(stats.t.ppf(0.975, 2) * scores.std(ddof=1), abs=1e-4) == WOLD_SCORE_LIMIT_PC1
+        new_scores = (WOLD_X_NEW - center) / spread @ loadings.T
+        np.testing.assert_allclose(WOLD_T_NEW_PC1, new_scores[:, 0], rtol=0, atol=1e-4)
+        np.testing.assert_allclose(WOLD_T_NEW_2COMP, new_scores, rtol=0, atol=1e-4)
 
     def test_predict_training_data_returns_training_scores(self) -> None:
         """Applying the fitted model to its own training data must reproduce
@@ -635,10 +658,9 @@ class TestMBPCAMissingData:
         # working space slightly. Score correlation isolates that shift.
         assert not with_nan.super_scores_.isna().any().any()
         assert not with_nan.super_loadings_.isna().any().any()
-        np.testing.assert_array_almost_equal(
-            np.abs(complete.super_loadings_.values),
-            np.abs(with_nan.super_loadings_.values),
-            decimal=1,
+        # The super-loadings move by 0.019 with these gaps, and by 0.057 at the most over 20 other draws of them.
+        np.testing.assert_allclose(
+            np.abs(with_nan.super_loadings_.to_numpy()), np.abs(complete.super_loadings_.to_numpy()), rtol=0, atol=0.06
         )
         for a in range(complete.super_scores_.shape[1]):
             corr = abs(np.corrcoef(complete.super_scores_.iloc[:, a], with_nan.super_scores_.iloc[:, a])[0, 1])
@@ -3289,7 +3311,9 @@ def _chance_by_hand(
     for a in range(model.n_components_):
         for k, order in enumerate(orders):
             permuted = y_left[order]
-            u = permuted[:, np.argmax((permuted**2).sum(axis=0))]
+            size = (permuted**2).sum(axis=0)
+            # The first of the columns that tie, as autoscaled ones do: the largest among them is round-off.
+            u = permuted[:, np.flatnonzero(size >= size.max() * (1 - 1e-9))[0]]
             for _ in range(passes):
                 scores = []
                 for block in scaled.values():

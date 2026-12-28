@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from sklearn.cross_decomposition import PLSRegression
 
 from tests._multiblock_oracles import (
     mbpca_full_multiblock,
@@ -175,3 +176,34 @@ class TestOracleSanity:
         for w in result.block_weights:
             norms = np.linalg.norm(w, axis=0)
             np.testing.assert_array_almost_equal(norms, np.ones_like(norms), decimal=8)
+
+
+# ---------------------------------------------------------------------------
+# Against numpy and scikit-learn
+# ---------------------------------------------------------------------------
+
+
+def _side_by_side(blocks: list[np.ndarray]) -> np.ndarray:
+    """Return the blocks in one matrix, each divided by the square root of its number of columns."""
+    return np.hstack([block / np.sqrt(block.shape[1]) for block in blocks])
+
+
+def test_the_mbpca_oracle_is_a_pca_of_the_blocks_side_by_side(two_block_synthetic) -> None:
+    """Both oracles are our own; numpy's singular value decomposition is not. Its scores ``U S`` are theirs."""
+    blocks, _ = two_block_synthetic
+    u, s, _ = np.linalg.svd(_side_by_side(blocks), full_matrices=False)
+    for oracle in (mbpca_merged_then_recover, mbpca_full_multiblock):
+        scores = oracle(blocks, 2).super_scores
+        np.testing.assert_allclose(scores * np.sign(np.sum(scores * u[:, :2], axis=0)), u[:, :2] * s[:2], atol=1e-6)
+
+
+def test_the_mbpls_oracle_is_a_pls_of_the_blocks_side_by_side(two_block_synthetic) -> None:
+    """The same for PLS, against scikit-learn: the scores, and the predictions of the scaled Y."""
+    blocks, y_block = two_block_synthetic
+    x = _side_by_side(blocks)
+    pls = PLSRegression(n_components=2, scale=False, tol=1e-14, max_iter=5000).fit(x, y_block)
+    for oracle in (mbpls_merged_then_recover, mbpls_full_multiblock):
+        found = oracle(blocks, y_block, 2)
+        turn = np.sign(np.sum(found.super_scores * pls.x_scores_, axis=0))
+        np.testing.assert_allclose(found.super_scores * turn, pls.x_scores_, atol=1e-6)
+        np.testing.assert_allclose(found.y_predictions, pls.predict(x), atol=1e-6)
