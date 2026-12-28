@@ -23,7 +23,7 @@ import pytest
 from sklearn.base import clone
 from sklearn.model_selection import KFold
 
-from process_improve.multivariate import OPLS, PCA, PLS, vip
+from process_improve.multivariate import ASCA, OPLS, PCA, PLS, vip
 from process_improve.multivariate._common import SpecificationWarning, UncenteredDataWarning
 from process_improve.multivariate._preprocessing import _looks_prescaled, _uncentred_columns, _warn_scaling_traps
 
@@ -167,6 +167,8 @@ class TestTheRestOfTheFamily:
             PCA(n_components=1).fit(raw - raw.mean())
             PCA(n_components=1).fit(raw.mask(raw > raw.quantile(0.9)) - raw.mask(raw > raw.quantile(0.9)).mean())
             PCA.select_n_components(raw, max_components=2, cv=3, random_state=0)  # each fold is centered inside
+            # ASCA fits a PCA to the matrix of each term, and that of a measured factor is not centered.
+            ASCA(model="dose").fit(raw, pd.DataFrame({"dose": np.linspace(1.0, 2.0, len(raw))}, index=raw.index))
 
     def test_opls_without_scaling_warns_of_each_raw_block(self) -> None:
         x = self._raw()

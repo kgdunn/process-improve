@@ -35,6 +35,7 @@ from sklearn.pipeline import Pipeline
 from process_improve.multivariate._common import FoldsByClass
 from process_improve.multivariate._plsda import (
     _bayes_threshold,
+    _freedom,
     _gaussian_log_density,
     _indicator_matrix,
     _mean_and_sd,
@@ -254,6 +255,46 @@ def test_plsda_rows_of_weight_0_are_left_out_of_the_decision_layer(n_classes: in
         np.testing.assert_allclose(getattr(weighted, name), getattr(dropped, name), rtol=1e-6, err_msg=name)
     np.testing.assert_array_equal(weighted.predict(X), dropped.predict(X))
     np.testing.assert_allclose(weighted.predict_proba(X), dropped.predict_proba(X), atol=1e-6)
+
+
+def test_rows_that_count_as_one_by_their_weights_have_a_mean_and_no_spread() -> None:
+    """Two rows at weights 1 and 1e-20 are one row in effect: 0 degrees of freedom, its value, and a spread of 0."""
+    values, weights = np.array([1.0, 5.0]), np.array([1.0, 1e-20])
+    assert _freedom(values, weights) == 0.0
+    assert _freedom(values, None) == 1.0
+    assert _mean_and_sd(values, weights) == (1.0, 0.0)
+    assert _mean_and_sd(values) == (3.0, pytest.approx(np.sqrt(8.0), rel=1e-12))
+
+
+@pytest.mark.parametrize("classes", ["a", "z", "ab"])
+def test_plsda_a_class_left_with_one_row_by_its_weights_is_a_class_of_one_member(classes: str) -> None:
+    """Two rows at weights 1 and 1e-12 are one row in effect, with no spread of its own: the pooled one stands in.
+
+    Of two classes the probability is Bayes' rule on those statistics, whether the lone class sorts last
+    (``"a"``) or first (``"z"``).
+    """
+    X, y = _with_a_lone_member(classes)
+    X.loc[len(X)] = [9.0, 9.0, 9.0, 9.0]
+    y = np.append(y, "solo")
+    weights = np.ones(len(y))
+    weights[-1] = 1e-12
+    model = PLSDA(n_components=2, decision_rule="bayes").fit(X, y, sample_weight=weights)
+
+    column = model.predictions_["solo"].to_numpy()
+    squares = sum(np.sum((column[y == klass] - column[y == klass].mean()) ** 2) for klass in classes)
+    solo = model.class_statistics_.loc["solo"]
+    assert solo.sd_in == pytest.approx(np.sqrt(squares / (29 * len(classes))), rel=1e-9)
+    assert solo.mean_in == pytest.approx(column[-2], rel=1e-9)
+    if len(classes) == 1:
+        first = model.class_statistics_.loc[model.classes_[0]]
+        new = pd.DataFrame(np.linspace([0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 6.5], 14))
+        values = model.decision_function(new)[model.classes_[0]].to_numpy()
+        log_odds = np.log(first.prior / (1 - first.prior)) + (
+            norm.logpdf(values, first.mean_in, first.sd_in) - norm.logpdf(values, first.mean_out, first.sd_out)
+        )
+        np.testing.assert_allclose(
+            model.predict_proba(new)[:, 0], 1.0 / (1.0 + np.exp(-log_odds)), rtol=1e-8, atol=1e-12
+        )
 
 
 def test_plsda_weights_the_decision_layer_by_hand() -> None:

@@ -63,7 +63,8 @@ def _freedom(values: np.ndarray, weights: np.ndarray | None) -> float:
 def _mean_and_sd(values: np.ndarray, weights: np.ndarray | None = None) -> tuple[float, float]:
     """Mean and sample standard deviation, in the rows' weights, with a single value giving a spread of zero."""
     mean = float(np.average(values, weights=weights))
-    if _freedom(values, weights) <= epsqrt:  # one observation has a mean but no spread
+    # One observation has a mean but no spread.
+    if _freedom(values, weights) <= epsqrt:  # pragma: no mutate - < differs only at a freedom of exactly epsqrt
         return mean, 0.0
     if weights is None:
         return mean, float(values.std(ddof=1))
@@ -85,7 +86,7 @@ def _gaussian_of(
         return values[members], None if weights is None else weights[members]
 
     mean, sd = _mean_and_sd(*part(rows))
-    if _freedom(*part(rows)) > epsqrt:
+    if _freedom(*part(rows)) > epsqrt:  # pragma: no mutate - >= differs only at a freedom of exactly epsqrt
         return mean, sd
     classes = [part(labels == klass) for klass in np.unique(labels)]
     freedom = np.array([_freedom(*members) for members in classes])
