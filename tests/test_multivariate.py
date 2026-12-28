@@ -3793,6 +3793,22 @@ def _check_t2_limits_of_the_ldpe_reference(
         assert limit == pytest.approx(6 * (54**2 - 1) / (54 * (54 - 6)) * f_dist.ppf(level, 6, 54 - 6), rel=1e-9)
 
 
+def _check_t2_values_of_the_ldpe_reference(
+    model: PLS, data: dict[str, pd.DataFrame | np.ndarray | float | int], *, atol_a3: float, atol_a6: float
+) -> None:
+    """Compare the T2 of each of the 54 rows with the reference's, after 3 and after 6 components.
+
+    Row by row, because the mean over the rows a model was fitted to is ``A (N - 1) / N`` for every PLS
+    model of complete data, a wrong one included.
+
+    The reference prints seven figures and does not carry them: the exact solution, from the singular
+    value decomposition of ``X'Y`` at each component, is 3.4e-5 (``A = 3``) and 3.1e-4 (``A = 6``) from it,
+    and so is the package. A tolerance for the complete data is three times that.
+    """
+    for a, name, atol in ((3, "expected_hotellings_t2_a3", atol_a3), (6, "expected_hotellings_t2_a6", atol_a6)):
+        np.testing.assert_allclose(model.hotellings_t2_.iloc[:, a - 1], np.ravel(data[name]), rtol=0, atol=atol)
+
+
 def test_pls_simca_ldpe(fixture_pls_ldpe_example: dict[str, pd.DataFrame | np.ndarray | float | int]) -> None:
     """Unit test for LDPE case study.
 
@@ -3825,12 +3841,7 @@ def test_pls_simca_ldpe(fixture_pls_ldpe_example: dict[str, pd.DataFrame | np.nd
     assert np.mean(np.abs(np.array(data["expected_U"])) - np.abs(plsmodel.y_scores_.values)) == pytest.approx(
         0, abs=1e-5
     )
-    assert np.mean(
-        np.array(data["expected_hotellings_t2_a3"]).ravel() - plsmodel.hotellings_t2_.iloc[:, 2].values.ravel()
-    ) == pytest.approx(0, abs=1e-6)
-    assert np.mean(
-        np.array(data["expected_hotellings_t2_a6"]).ravel() - plsmodel.hotellings_t2_.iloc[:, 5].values.ravel()
-    ) == pytest.approx(0, abs=1e-6)
+    _check_t2_values_of_the_ldpe_reference(plsmodel, data, atol_a3=1e-4, atol_a6=1e-3)
     assert np.mean(
         np.array(data["expected_sd_t"]).ravel() - plsmodel.scaling_factor_for_scores_.values.ravel()
     ) == pytest.approx(0, abs=1e-5)
@@ -3879,12 +3890,7 @@ def test_pls_simca_ldpe_missing_data(
     assert np.mean(np.abs(np.array(data["expected_U"])) - np.abs(plsmodel.y_scores_.values)) == pytest.approx(
         0, abs=5e-1
     )
-    assert np.mean(
-        np.array(data["expected_hotellings_t2_a3"]).ravel() - plsmodel.hotellings_t2_.iloc[:, 2].values.ravel()
-    ) == pytest.approx(0, abs=1e-6)
-    assert np.mean(
-        np.array(data["expected_hotellings_t2_a6"]).ravel() - plsmodel.hotellings_t2_.iloc[:, 5].values.ravel()
-    ) == pytest.approx(0, abs=1e-6)
+    _check_t2_values_of_the_ldpe_reference(plsmodel, data, atol_a3=0.5, atol_a6=1.5)
     assert np.mean(
         np.array(data["expected_sd_t"]).ravel() - plsmodel.scaling_factor_for_scores_.values.ravel()
     ) == pytest.approx(0, abs=1e-2)
