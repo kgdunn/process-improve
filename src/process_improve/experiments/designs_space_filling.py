@@ -1227,6 +1227,11 @@ def _log_maxpro_and_gradient(
 
     ``flat`` holds the ``n`` runs being placed. Runs ``fixed`` count in the sum through
     their pairs with those ``n`` runs, and have no gradient.
+
+    shortcut: where two runs are within 1e-6 of each other in a factor, the sum is held at a floor and is flat in that
+    difference, but the gradient returned there is that of a difference of +1e-6, whichever run is the higher. The
+    search's first steps put runs on one face of the box, so a slope of 0 there, which is the function's own, changes
+    the designs a seed returns, in the fifth decimal; upgrade when a release may change them.
     """
     n_fixed = 0 if fixed is None else len(fixed)
     x = flat.reshape(n, k) if fixed is None else np.vstack([fixed, flat.reshape(n, k)])
