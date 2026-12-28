@@ -1926,6 +1926,7 @@
       "term": "X4",
       "model": "X1 + X2 + X3 + X4 + X5 + X1:X2 + X1:X3 + X1:X4 + X2:X4 + X3:X4 + X4:X5 + X1:X2:X4",
       "disagreement": "The library finds 1407.4388 (315132.65 / 223.905), as the page's own R code prints; the page's 1407.4390 is off in its last digit.",
+      "found": "1407.4388",
       "cause": "source_rounding"
      }
     },
@@ -2526,6 +2527,7 @@
       "model": "X1 + X2 + X1:X2 + X3 + X1:X3 + X4 + X1:X4 + X2:X4 + X1:X2:X4 + X3:X4 + X5",
       "response": "new_strength",
       "disagreement": "The fit gives +14.467, as the page's R code prints (sr 14.467): the page reverses the sign of five two-factor interactions, X1·X2, X1·X3, X1·X4, X2·X4 and X3·X4, while X1·X2·X4 and the main effects agree. The page's own optimum (speed and feed rate high, grit and direction low) is the 11-effect model's maximum over the 16 corners only with the fitted signs; with the printed ones it would put table speed low.",
+      "found": "14.467",
       "cause": "source_error"
      }
     },
@@ -2600,6 +2602,7 @@
       "model": "X1 + X2 + X1:X2 + X3 + X1:X3 + X4 + X1:X4 + X2:X4 + X1:X2:X4 + X3:X4 + X5",
       "response": "new_strength",
       "disagreement": "The fit gives -7.339, as the page's R code prints (sg -7.339): the page reverses the sign of five two-factor interactions, X1·X2, X1·X3, X1·X4, X2·X4 and X3·X4, while X1·X2·X4 and the main effects agree. The page's own optimum (speed and feed rate high, grit and direction low) is the 11-effect model's maximum over the 16 corners only with the fitted signs; with the printed ones it would put table speed low.",
+      "found": "-7.339",
       "cause": "source_error"
      }
     },
@@ -2674,6 +2677,7 @@
       "model": "X1 + X2 + X1:X2 + X3 + X1:X3 + X4 + X1:X4 + X2:X4 + X1:X2:X4 + X3:X4 + X5",
       "response": "new_strength",
       "disagreement": "The fit gives +7.18854, as the page's R code prints (ds 7.189): the page reverses the sign of five two-factor interactions, X1·X2, X1·X3, X1·X4, X2·X4 and X3·X4, while X1·X2·X4 and the main effects agree. The page's own optimum (speed and feed rate high, grit and direction low) is the 11-effect model's maximum over the 16 corners only with the fitted signs; with the printed ones it would put table speed low. Its 7.188 also drops the rounding: 7.18854 is 7.189.",
+      "found": "7.189",
       "cause": "source_error"
      }
     },
@@ -2712,6 +2716,7 @@
       "model": "X1 + X2 + X1:X2 + X3 + X1:X3 + X4 + X1:X4 + X2:X4 + X1:X2:X4 + X3:X4 + X5",
       "response": "new_strength",
       "disagreement": "The fit gives +9.160, as the page's R code prints (rd 9.160): the page reverses the sign of five two-factor interactions, X1·X2, X1·X3, X1·X4, X2·X4 and X3·X4, while X1·X2·X4 and the main effects agree. The page's own optimum (speed and feed rate high, grit and direction low) is the 11-effect model's maximum over the 16 corners only with the fitted signs; with the printed ones it would put table speed low.",
+      "found": "9.160",
       "cause": "source_error"
      }
     },
@@ -2786,6 +2791,7 @@
       "model": "X1 + X2 + X1:X2 + X3 + X1:X3 + X4 + X1:X4 + X2:X4 + X1:X2:X4 + X3:X4 + X5",
       "response": "new_strength",
       "disagreement": "The fit gives -12.965, as the page's R code prints (gd -12.965): the page reverses the sign of five two-factor interactions, X1·X2, X1·X3, X1·X4, X2·X4 and X3·X4, while X1·X2·X4 and the main effects agree. The page's own optimum (speed and feed rate high, grit and direction low) is the 11-effect model's maximum over the 16 corners only with the fitted signs; with the printed ones it would put table speed low.",
+      "found": "-12.965",
       "cause": "source_error"
      }
     },
@@ -7602,6 +7608,7 @@
       "kind": "ms_regression",
       "model": "h + s + b + l + e + b:l",
       "disagreement": "22148.55 / 6 = 3691.4, the library's 3691.42; the page's 3691.6 is not its own sum of squares over its degrees of freedom, and its F, 3691.6 / 162.1 = 22.77, follows from it (R's summary prints 22.78).",
+      "found": "3691.4",
       "cause": "source_error"
      }
     },
@@ -7668,6 +7675,7 @@
       "model": "h + s + b + l + e + b:l",
       "kind": "f_regression",
       "disagreement": "Dataplot prints 22.77 for 22.776, which R's summary prints as 22.78",
+      "found": "22.78",
       "cause": "source_rounding"
      }
     },
@@ -8999,6 +9007,7 @@
       "model": "(h + s + b + l + e)**2",
       "response": "ln_distance",
       "disagreement": "The fit gives -0.0139547 (-0.01395); R, whose output the page copies, prints -0.01396, apparently rounding twice: to -0.013955, then to the printed decimals.",
+      "found": "-0.01395",
       "cause": "source_rounding"
      }
     },
@@ -9361,6 +9370,7 @@
       "model": "(h + s + b + l + e)**2",
       "response": "ln_distance",
       "disagreement": "The fit gives 0.0149847 (0.01498); R, whose output the page copies, prints 0.01499, apparently rounding twice: to 0.014985, then to the printed decimals.",
+      "found": "0.01498",
       "cause": "source_rounding"
      }
     },
@@ -9729,6 +9739,7 @@
       "model": "h + s + b + l + e",
       "response": "ln_distance",
       "disagreement": "The fit's regression sum of squares is 8.020780; 8.02079 is the sum of R's five rounded sums of squares, 1.05968 + 0.93505 + 2.43324 + 2.48839 + 1.10443.",
+      "found": "8.02078",
       "cause": "source_rounding"
      }
     },
@@ -9765,6 +9776,7 @@
       "response": "ln_distance",
       "kind": "f_regression",
       "disagreement": "Dataplot prints 36.285 for 36.284, which R's summary prints as 36.28",
+      "found": "36.284",
       "cause": "source_rounding"
      }
     },
@@ -11841,6 +11853,7 @@
       "model": "h + s + b + l + e",
       "response": "ln_distance",
       "disagreement": "The fit gives 55.03651 (55.037); R, whose output the page copies, prints 55.036, apparently rounding twice: to 55.0365, then to the printed decimals.",
+      "found": "55.037",
       "cause": "source_rounding"
      }
     },
@@ -11951,6 +11964,7 @@
       "model": "h + s + b + l + e",
       "response": "ln_distance",
       "disagreement": "The fit gives 24.98054 (24.981); R, whose output the page copies, prints 24.980, apparently rounding twice: to 24.9805, then to the printed decimals.",
+      "found": "24.981",
       "cause": "source_rounding"
      }
     },
@@ -12125,6 +12139,7 @@
       "model": null,
       "printed": "13",
       "disagreement": "The printed design has 11 runs: 4 corners, 4 axial runs and 3 centre runs. 13 runs is the size of the CCI with 5 centre runs that the page says is typically recommended (checked beside), not of this one.",
+      "found": "11",
       "cause": "source_error"
      }
     },
@@ -12867,6 +12882,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6",
       "response": "uniformity",
       "disagreement": "17.73884 / 3 = 5.91295, which rounds to 5.9129; the page's 5.9130 is its rounded 17.739 divided by 3.",
+      "found": "5.9129",
       "cause": "source_rounding"
      }
     },
@@ -13090,6 +13106,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6",
       "response": "uniformity",
       "disagreement": "1.146667 / 2 = 0.573333; the page's 0.5734 is its rounded 1.1467 divided by 2.",
+      "found": "0.5733",
       "cause": "source_rounding"
      }
     },
@@ -13449,6 +13466,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 7.79004.",
+      "found": "7.790040",
       "cause": "method"
      }
     },
@@ -13469,6 +13487,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 0.0444951.",
+      "found": "0.044495",
       "cause": "method"
      }
     },
@@ -13489,6 +13508,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 175.076.",
+      "found": "175.076",
       "cause": "method"
      }
     },
@@ -13509,6 +13529,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 1.1535e-10.",
+      "found": "1.15E-10",
       "cause": "method"
      }
     },
@@ -13547,6 +13568,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 0.038456.",
+      "found": "0.038456",
       "cause": "method"
      }
     },
@@ -13567,6 +13589,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 19.137.",
+      "found": "19.137",
       "cause": "method"
      }
     },
@@ -13587,6 +13610,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 7.18312e-06.",
+      "found": "0.00000718",
       "cause": "method"
      }
     },
@@ -13607,6 +13631,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 0.496863.",
+      "found": "0.496863",
       "cause": "method"
      }
     },
@@ -13627,6 +13652,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 0.038456.",
+      "found": "0.038456",
       "cause": "method"
      }
     },
@@ -13647,6 +13673,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 12.9203.",
+      "found": "12.920",
       "cause": "method"
      }
     },
@@ -13667,6 +13694,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 4.94841e-05.",
+      "found": "0.00005",
       "cause": "method"
      }
     },
@@ -13705,6 +13733,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 0.0764427.",
+      "found": "0.076443",
       "cause": "method"
      }
     },
@@ -13725,6 +13754,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 0.90827.",
+      "found": "0.908",
       "cause": "method"
      }
     },
@@ -13745,6 +13775,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 0.405385.",
+      "found": "0.40538",
       "cause": "method"
      }
     },
@@ -13765,6 +13796,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds -0.528728.",
+      "found": "-0.528728",
       "cause": "method"
      }
     },
@@ -13785,6 +13817,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 0.0646912.",
+      "found": "0.064691",
       "cause": "method"
      }
     },
@@ -13805,6 +13838,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds -8.1731.",
+      "found": "-8.173",
       "cause": "method"
      }
     },
@@ -13843,6 +13877,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds -0.118728.",
+      "found": "-0.118728",
       "cause": "method"
      }
     },
@@ -13863,6 +13898,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 0.0646912.",
+      "found": "0.064691",
       "cause": "method"
      }
     },
@@ -13883,6 +13919,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds -1.8353.",
+      "found": "-1.835",
       "cause": "method"
      }
     },
@@ -13903,6 +13940,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 0.125906.",
+      "found": "0.12591",
       "cause": "method"
      }
     },
@@ -13922,6 +13960,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 0.0770696.",
+      "found": "0.07707",
       "cause": "method"
      }
     },
@@ -13958,6 +13997,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 0.991751.",
+      "found": "0.9918",
       "cause": "method"
      }
     },
@@ -13977,6 +14017,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 0.983501.",
+      "found": "0.9835",
       "cause": "method"
      }
     },
@@ -14180,6 +14221,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 0.0296986.",
+      "found": "0.029699",
       "cause": "method"
      }
     },
@@ -14199,6 +14241,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 0.00593972.",
+      "found": "0.00594",
       "cause": "method"
      }
     },
@@ -14884,6 +14927,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6",
       "response": "uniformity",
       "disagreement": "With the printed coded corners (+/-0.71) the fit gives 1.6862, as the page's own table prints, which rounds to 1.69. 1.70 is the coefficient with exact coding (corners at +/-1/sqrt(2)), which the R code's natural-unit fit also gives: 0.011178 per torr and unit of ratio x 38 x 4 = 1.699.",
+      "found": "1.69",
       "cause": "source_rounding"
      }
     },
@@ -18064,6 +18108,7 @@
       "model": null,
       "runs": [1, 2, 5, 6],
       "disagreement": "the four runs at X2 = - average 73.75; the page truncates to 73 (rounded, 74)",
+      "found": "74",
       "cause": "source_rounding"
      }
     },
@@ -18082,6 +18127,7 @@
       "model": null,
       "runs": [3, 4, 7, 8],
       "disagreement": "the four runs at X2 = + average 68.75; the page truncates to 68 (rounded, 69)",
+      "found": "69",
       "cause": "source_rounding"
      }
     },
@@ -19168,6 +19214,7 @@
       "term": "X1",
       "model": "X1*X2*X3",
       "disagreement": "the X1 effect is +3.1025 (the coefficient 1.55125 doubled): the sign is reversed, as in the figure, whose R code computes e1 = x1lo - x1hi, low minus high",
+      "found": "3.1025",
       "cause": "method"
      }
     },
@@ -19218,6 +19265,7 @@
       "term": "X1",
       "model": "X1*X2*X3",
       "disagreement": "the least-squares effect (high minus low) is 3.1025: every legend of the R figure has its sign reversed, because the R code computes the effect as the low-level mean minus the high-level mean (e1 = x1lo - x1hi)",
+      "found": "3.1",
       "cause": "method"
      }
     },
@@ -19237,6 +19285,7 @@
       "term": "X1·X2",
       "model": "X1*X2*X3",
       "disagreement": "the least-squares effect (high minus low) is 0.1275: every legend of the R figure has its sign reversed, because the R code computes the effect as the low-level mean minus the high-level mean (e1 = x1lo - x1hi)",
+      "found": "0.13",
       "cause": "method"
      }
     },
@@ -19256,6 +19305,7 @@
       "term": "X1·X3",
       "model": "X1*X2*X3",
       "disagreement": "the least-squares effect (high minus low) is 0.2475: every legend of the R figure has its sign reversed, because the R code computes the effect as the low-level mean minus the high-level mean (e1 = x1lo - x1hi)",
+      "found": "0.25",
       "cause": "method"
      }
     },
@@ -19275,6 +19325,7 @@
       "term": "X2",
       "model": "X1*X2*X3",
       "disagreement": "the least-squares effect (high minus low) is -0.8675: every legend of the R figure has its sign reversed, because the R code computes the effect as the low-level mean minus the high-level mean (e1 = x1lo - x1hi)",
+      "found": "-0.87",
       "cause": "method"
      }
     },
@@ -19294,6 +19345,7 @@
       "term": "X2·X3",
       "model": "X1*X2*X3",
       "disagreement": "the least-squares effect (high minus low) is 0.2975: every legend of the R figure has its sign reversed, because the R code computes the effect as the low-level mean minus the high-level mean (e1 = x1lo - x1hi)",
+      "found": "0.3",
       "cause": "method"
      }
     },
@@ -19313,6 +19365,7 @@
       "term": "X3",
       "model": "X1*X2*X3",
       "disagreement": "the least-squares effect (high minus low) is 0.2125: every legend of the R figure has its sign reversed, because the R code computes the effect as the low-level mean minus the high-level mean (e1 = x1lo - x1hi)",
+      "found": "0.21",
       "cause": "method"
      }
     },
@@ -19825,6 +19878,7 @@
        "model": "X1*X2*X3",
        "printed": "0.14875",
        "disagreement": "0.14875 is the X2*X3 coefficient, as the page's summary 'X1 X2 X2*X3' says; X1*X2's is 0.06375",
+       "found": "0.06375",
        "cause": "source_error"
       }
      ]
@@ -21286,6 +21340,7 @@
       "model": null,
       "runs": [1, 4, 6, 7],
       "disagreement": "row 7 should be the X1*X2*X3 averages (the Youden plot labels it x1:x2:x3), 2.5875 at -1; the script computes q7 from fx23 instead of fx123, so it repeats row 6, the X2*X3 averages",
+      "found": "2.5875",
       "cause": "source_error"
      }
     },
@@ -21305,6 +21360,7 @@
       "model": null,
       "runs": [2, 3, 5, 8],
       "disagreement": "row 7 should be the X1*X2*X3 averages (the Youden plot labels it x1:x2:x3), 2.73 at +1; the script computes q7 from fx23 instead of fx123, so it repeats row 6, the X2*X3 averages",
+      "found": "2.7300",
       "cause": "source_error"
      }
     },
@@ -22699,6 +22755,7 @@
       "term": "X2·X3",
       "model": "X1 + X2 + X3 + X4 + X5 + X6 + X7 + X1:X2 + X1:X3 + X1:X4 + X1:X5 + X2:X3 + X2:X4 + X3:X4 + X1:X2:X4",
       "disagreement": "the effect is -63.4625: the page drops the minus sign that the legends (23 : -63.5) print",
+      "found": "-63.5",
       "cause": "source_error"
      }
     },
@@ -22828,6 +22885,7 @@
       "term": "X2",
       "model": "X1 + X2 + X3 + X4 + X5 + X6 + X7 + X1:X2 + X1:X3 + X1:X4 + X1:X5 + X2:X3 + X2:X4 + X3:X4 + X1:X2:X4",
       "disagreement": "Dataplot's single-precision arithmetic: the effect is -78.6125 exactly, the mean difference of two groups of 8 runs",
+      "found": "-78.6125",
       "cause": "source_rounding"
      }
     },
@@ -22847,6 +22905,7 @@
       "term": "X7",
       "model": "X1 + X2 + X3 + X4 + X5 + X6 + X7 + X1:X2 + X1:X3 + X1:X4 + X1:X5 + X2:X3 + X2:X4 + X3:X4 + X1:X2:X4",
       "disagreement": "Dataplot's single-precision arithmetic: the effect is -78.1125 exactly, the mean difference of two groups of 8 runs",
+      "found": "-78.1125",
       "cause": "source_rounding"
      }
     },
@@ -22883,6 +22942,7 @@
       "term": "X1",
       "model": "X1 + X2 + X3 + X4 + X5 + X6 + X7 + X1:X2 + X1:X3 + X1:X4 + X1:X5 + X2:X3 + X2:X4 + X3:X4 + X1:X2:X4",
       "disagreement": "Dataplot's single-precision arithmetic: the effect is 66.2125 exactly, the mean difference of two groups of 8 runs",
+      "found": "66.21250",
       "cause": "source_rounding"
      }
     },
@@ -22919,6 +22979,7 @@
       "term": "X1·X5",
       "model": "X1 + X2 + X3 + X4 + X5 + X6 + X7 + X1:X2 + X1:X3 + X1:X4 + X1:X5 + X2:X3 + X2:X4 + X3:X4 + X1:X2:X4",
       "disagreement": "the table's confounding tag is wrong: this is the 23 = 17 = 45 effect (-63.4625; the axis below its spike reads 23), while the 15 group's effect is -0.5625; Dataplot's confounding labels for the 23, 34 and 24 columns are shifted",
+      "found": "-0.5625",
       "cause": "source_error"
      }
     },
@@ -22938,6 +22999,7 @@
       "term": "X1·X2",
       "model": "X1 + X2 + X3 + X4 + X5 + X6 + X7 + X1:X2 + X1:X3 + X1:X4 + X1:X5 + X2:X3 + X2:X4 + X3:X4 + X1:X2:X4",
       "disagreement": "Dataplot's single-precision arithmetic: the effect is -59.5625 exactly, the mean difference of two groups of 8 runs",
+      "found": "-59.5625",
       "cause": "source_rounding"
      }
     },
@@ -22957,6 +23019,7 @@
       "term": "X1·X7",
       "model": "X1 + X2 + X3 + X4 + X5 + X6 + X7 + X1:X2 + X1:X3 + X1:X4 + X1:X5 + X1:X7 + X2:X4 + X3:X4 + X1:X2:X4",
       "disagreement": "the table's confounding tag is wrong: this is the 34 = 16 = 25 effect (-16.3375; the axis below its spike reads 34), while the 17 group's effect is -63.4625; Dataplot's confounding labels for the 23, 34 and 24 columns are shifted",
+      "found": "-63.4625",
       "cause": "source_error"
      }
     },
@@ -22976,6 +23039,7 @@
       "term": "X1·X4",
       "model": "X1 + X2 + X3 + X4 + X5 + X6 + X7 + X1:X2 + X1:X3 + X1:X4 + X1:X5 + X2:X3 + X2:X4 + X3:X4 + X1:X2:X4",
       "disagreement": "Dataplot's single-precision arithmetic: the effect is -10.4875 exactly, the mean difference of two groups of 8 runs",
+      "found": "-10.4875",
       "cause": "source_rounding"
      }
     },
@@ -22995,6 +23059,7 @@
       "term": "X6",
       "model": "X1 + X2 + X3 + X4 + X5 + X6 + X7 + X1:X2 + X1:X3 + X1:X4 + X1:X5 + X2:X3 + X2:X4 + X3:X4 + X1:X2:X4",
       "disagreement": "Dataplot's single-precision arithmetic: the effect is -9.0375 exactly, the mean difference of two groups of 8 runs",
+      "found": "-9.03750",
       "cause": "source_rounding"
      }
     },
@@ -23048,6 +23113,7 @@
       "term": "X4",
       "model": "X1 + X2 + X3 + X4 + X5 + X6 + X7 + X1:X2 + X1:X3 + X1:X4 + X1:X5 + X2:X3 + X2:X4 + X3:X4 + X1:X2:X4",
       "disagreement": "Dataplot's single-precision arithmetic: the effect is 3.7125 exactly, the mean difference of two groups of 8 runs",
+      "found": "3.71250",
       "cause": "source_rounding"
      }
     },
@@ -23067,6 +23133,7 @@
       "term": "X1·X6",
       "model": "X1 + X2 + X3 + X4 + X5 + X6 + X7 + X1:X2 + X1:X3 + X1:X4 + X1:X5 + X2:X3 + X2:X4 + X1:X6 + X1:X2:X4",
       "disagreement": "the table's confounding tag is wrong: this is the 24 = 35 = 67 effect (1.6875; the axis below its spike reads 24), while the 16 group's effect is -16.3375; Dataplot's confounding labels for the 23, 34 and 24 columns are shifted",
+      "found": "-16.3375",
       "cause": "source_error"
      }
     },
@@ -23189,6 +23256,7 @@
       "term": "X2",
       "model": "X1 + X2 + X3 + X4 + X5 + X6 + X7 + X1:X2 + X1:X3 + X1:X4 + X1:X5 + X2:X3 + X2:X4 + X3:X4 + X1:X2:X4",
       "disagreement": "Dataplot's single-precision arithmetic: the effect is -78.6125 exactly, the mean difference of two groups of 8 runs",
+      "found": "-78.6125",
       "cause": "source_rounding"
      }
     },
@@ -23276,6 +23344,7 @@
       "term": "X1",
       "model": "X2 + X7 + X1:X3 + X1 + X3 + X1:X5 + X1:X2",
       "disagreement": "a typo: the X1 coefficient is 33.10625 (half of 66.2125, printed 66.21249 in the |effects| plot)",
+      "found": "33.106250",
       "cause": "source_error"
      }
     },
@@ -23312,6 +23381,7 @@
       "term": "X1·X5",
       "model": "X2 + X7 + X1:X3 + X1 + X3 + X1:X5 + X1:X2",
       "disagreement": "the term is mislabelled: -31.7313 is the coefficient of the X2*X3 = X4*X5 = X1*X7 group (-31.73125; the R script calls it x17), the sixth term of the cumulative model; X1*X5's coefficient is -0.28125. The |effects| plot's table tags the X2*X3 row 15+26+47, which the page copied",
+      "found": "-0.2812",
       "cause": "source_error"
      }
     },
@@ -23566,6 +23636,7 @@
       "term": "X3",
       "model": "X1 + X2 + X3 + X4 + X5 + X6 + X7 + X1:X2 + X1:X3 + X1:X4 + X1:X5 + X2:X3 + X2:X4 + X3:X4 + X1:X2:X4",
       "disagreement": "the X3 effect is 63.8125 (63.8 in the legends and the |effects| table); 63.5 is the size of the next group, X2*X3",
+      "found": "63.8",
       "cause": "source_error"
      }
     },
@@ -24583,6 +24654,7 @@
       "from_centre": true,
       "printed": "-3.456",
       "disagreement": "the page multiplies the rounded -0.1152 by 30; the unrounded step is -0.11523 x 30 = -3.457",
+      "found": "-3.457",
       "cause": "source_rounding"
      },
      "analysis": "the library's path of steepest ascent of the first-order fit, one coded unit out from the centre: rho b / ||b|| with rho = 1, in degrees"
@@ -24606,6 +24678,7 @@
       "from_centre": true,
       "printed": "49.66",
       "disagreement": "the page multiplies the rounded 0.9933 by 50 (49.665) and prints 49.66; the unrounded step is 0.99334 x 50 = 49.667",
+      "found": "49.67",
       "cause": "source_rounding"
      },
      "analysis": "the library's path of steepest ascent of the first-order fit, one coded unit out from the centre: rho b / ||b|| with rho = 1, in minutes"
@@ -24691,6 +24764,7 @@
       "key": "fraction_of_directions",
       "complement": true,
       "disagreement": "the page takes the coefficients' variance, 13.1145, from the fit with the curvature term (5 degrees of freedom) but F from 6 (F0.05,1,6 = 5.99); the library takes both from that fit, F(0.05; 1, 5) = 6.61, and excludes 0.688 of all directions (0.738 on the first-order fit, x1 + x2)",
+      "found": "0.69",
       "cause": "method"
      }
     },
@@ -24740,6 +24814,7 @@
       "key": "angle_degrees",
       "printed": "52.2",
       "disagreement": "the page takes the coefficients' variance, 13.1145, from the fit with the curvature term (5 degrees of freedom) but F from 6 (F0.05,1,6 = 5.99); the library takes both from that fit, F(0.05; 1, 5) = 6.61, and gives 56.1 degrees (47.1 on the first-order fit, x1 + x2)",
+      "found": "56.1",
       "cause": "method"
      }
     },
@@ -24757,6 +24832,7 @@
       "kind": "r_squared",
       "model": "x1 + x2",
       "disagreement": "5.5.3.1.1 gives R2 = 0.6504 for the same first-order fit (503.3035/773.8660); 0.6580 matches no fit of these runs (x1 + x2 + I(x1**2) gives 0.6611), so it looks like a typo",
+      "found": "0.6504",
       "cause": "source_error"
      }
     },
@@ -25278,6 +25354,7 @@
       "kind": "lack_of_fit_f",
       "model": "x1 + x2 + I(x1**2)",
       "disagreement": "the page truncates: 93.896/43.295 = 2.16875, which rounds to 2.169",
+      "found": "2.169",
       "cause": "source_rounding"
      }
     },
@@ -25295,6 +25372,7 @@
       "kind": "lack_of_fit_p",
       "model": "x1 + x2 + I(x1**2)",
       "disagreement": "the p-value of the truncated F, 2.168 (0.21489); the unrounded F, 2.16875, gives 0.21483",
+      "found": "0.2148",
       "cause": "source_rounding"
      }
     },
@@ -26446,6 +26524,7 @@
        "key": "stationary_point.stationary_point_coded.x1",
        "printed": "-0.9285",
        "disagreement": "(-0.9285, 0.3472) is the stationary point of the rounded coefficients printed (-11.78, 0.74, -7.25, -7.55, -4.85); the unrounded fit's, the library's, is (-0.9279, 0.3468), as the page itself gives later",
+       "found": "-0.9279",
        "cause": "source_rounding"
       },
       {
@@ -26455,6 +26534,7 @@
        "key": "stationary_point.stationary_point_coded.x2",
        "printed": "0.3472",
        "disagreement": "(-0.9285, 0.3472) is the stationary point of the rounded coefficients printed (-11.78, 0.74, -7.25, -7.55, -4.85); the unrounded fit's, the library's, is (-0.9279, 0.3468), as the page itself gives later",
+       "found": "0.3468",
        "cause": "source_rounding"
       }
      ],
@@ -26497,6 +26577,7 @@
       "key": "stationary_point.stationary_point_actual.x1",
       "printed": "161.64",
       "disagreement": "the page converts its rounded stationary point: 189.5 + 30(-0.9285) = 161.64; the library's x*1 = -0.9279 gives 161.66",
+      "found": "161.66",
       "cause": "source_rounding"
      },
      "analysis": "the library's stationary point in original units, 189.5 + 30 x*1 and 350 + 50 x*2"
@@ -26518,6 +26599,7 @@
       "key": "stationary_point.stationary_point_actual.x2",
       "printed": "367.32",
       "disagreement": "the page prints 367.32 here and 367.36 below; 350 + 50(0.3472) = 367.36, and the library's x*2 = 0.3468 gives 367.34",
+      "found": "367.34",
       "cause": "source_error"
      },
      "note": "350 + 50(0.3472) = 367.36, the value Technical Appendix 5C prints; 367.32 looks like a typo",
@@ -26681,6 +26763,7 @@
       "model": "x1*x2 + I(x1**2) + I(x2**2)",
       "key": "stationary_point.stationary_point_coded.x1",
       "disagreement": "(-0.9285, 0.3472) is the stationary point of the rounded coefficients printed (-11.78, 0.74, -7.25, -7.55, -4.85); the unrounded fit's, the library's, is (-0.9279, 0.3468), as the page itself gives later",
+      "found": "-0.9279",
       "cause": "source_rounding"
      },
      "analysis": "the library's stationary point of the fitted quadratic, x* = -B^-1 b / 2"
@@ -26701,6 +26784,7 @@
       "model": "x1*x2 + I(x1**2) + I(x2**2)",
       "key": "stationary_point.stationary_point_coded.x2",
       "disagreement": "(-0.9285, 0.3472) is the stationary point of the rounded coefficients printed (-11.78, 0.74, -7.25, -7.55, -4.85); the unrounded fit's, the library's, is (-0.9279, 0.3468), as the page itself gives later",
+      "found": "0.3468",
       "cause": "source_rounding"
      },
      "analysis": "the library's stationary point of the fitted quadratic, x* = -B^-1 b / 2"
@@ -26722,6 +26806,7 @@
       "key": "stationary_point.stationary_point_actual.x1",
       "printed": "161.64",
       "disagreement": "the page converts its rounded stationary point: 189.5 + 30(-0.9285) = 161.64; the library's x*1 = -0.9279 gives 161.66",
+      "found": "161.66",
       "cause": "source_rounding"
      },
      "analysis": "the library's stationary point in original units, 189.5 + 30 x*1 and 350 + 50 x*2"
@@ -26743,6 +26828,7 @@
       "key": "stationary_point.stationary_point_actual.x2",
       "printed": "367.36",
       "disagreement": "350 + 50(0.3472) = 367.36, from the stationary point of the rounded coefficients; the library's x*2 = 0.3468 gives 367.34",
+      "found": "367.34",
       "cause": "source_rounding"
      },
      "analysis": "the library's stationary point in original units, 189.5 + 30 x*1 and 350 + 50 x*2"
@@ -26897,6 +26983,7 @@
        "key": "stationary_point.stationary_point_coded.x1",
        "printed": "-0.9278",
        "disagreement": "the stationary point of the unrounded fit has x1 = -0.92785, which rounds to -0.9279; the page prints -0.9278",
+       "found": "-0.9279",
        "cause": "source_rounding"
       },
       {
@@ -26928,6 +27015,7 @@
        "key": "stationary_point.stationary_point_actual.x1",
        "printed": "161.64",
        "disagreement": "the page pairs x*1 = -0.9278 with 161.64, which is 189.5 + 30(-0.9285); -0.9278 gives 161.67, and the library's -0.9279 161.66",
+       "found": "161.66",
        "cause": "source_rounding"
       },
       {
@@ -26937,6 +27025,7 @@
        "key": "stationary_point.stationary_point_actual.x2",
        "printed": "367.36",
        "disagreement": "350 + 50(0.3472) = 367.36, from the stationary point of the rounded coefficients; the library's x*2 = 0.3468 gives 367.34",
+       "found": "367.34",
        "cause": "source_rounding"
       }
      ],
@@ -26961,6 +27050,7 @@
        "sign_of": "canonical_analysis.canonical_axes.1.coefficients.x1",
        "printed": "0.9143",
        "disagreement": "the page's own sum 0.7285(0.9278) + 0.6851(0.3468) is 0.9135, as the library finds; 0.9143 is the same sum at its first stationary point (-0.9285, 0.3472)",
+       "found": "0.9135",
        "cause": "source_rounding"
       },
       {
@@ -27002,6 +27092,7 @@
        "sign_of": "canonical_analysis.canonical_axes.0.coefficients.x1",
        "printed": "0.8830",
        "disagreement": "with v2 = (0.6851, 0.7285), w2 = 0.6851(x1 + 0.9278) + 0.7285(x2 - 0.3468) = 0.3830 + 0.6851x1 + 0.7285x2, as the library finds (0.3830); the page writes -0.7285(x2 - 0.3468) in the middle, and its 0.8830 follows from neither sign (the other gives 0.8883)",
+       "found": "0.3830",
        "cause": "source_error"
       },
       {
@@ -27804,6 +27895,7 @@
       "model": "x1 + x2 + x3 + x1:x2 + x1:x3 + x2:x3 + I(x1**2) + I(x2**2) + I(x3**2)",
       "response": "Y1",
       "disagreement": "with the axial runs at sqrt(8/3), which reproduce every coefficient and adjusted R2, R2 is 0.8370; the page's 0.8369 is R2 with the axial runs at the printed 1.63 (0.8369), so its R2 and adjusted R2 come from different fits",
+      "found": "0.8370",
       "cause": "source_rounding"
      }
     },
@@ -27924,6 +28016,7 @@
       "model": "x1 + x2 + x3 + x1:x2 + x1:x3 + x2:x3 + I(x1**2) + I(x2**2) + I(x3**2)",
       "response": "Y2",
       "disagreement": "the fit gives -124.82 (and -125.59 with the axial runs at the printed 1.63); the page's -124.92 differs in one digit, likely a transcription slip",
+      "found": "-124.82",
       "cause": "source_error"
      }
     },
@@ -28010,6 +28103,7 @@
       "model": "x1 + x2 + x3 + x1:x2 + x1:x3 + x2:x3 + I(x1**2) + I(x2**2) + I(x3**2)",
       "response": "Y2",
       "disagreement": "with the axial runs at sqrt(8/3), which reproduce every coefficient and adjusted R2, R2 is 0.71377; the page's 0.7137 is R2 with the axial runs at the printed 1.63 (0.71375), so its R2 and adjusted R2 come from different fits",
+      "found": "0.7138",
       "cause": "source_rounding"
      }
     },
@@ -28314,6 +28408,7 @@
       "model": "x1 + x2 + x3 + x1:x2 + x1:x3 + x2:x3 + I(x1**2) + I(x2**2) + I(x3**2)",
       "response": "Y4",
       "disagreement": "with the axial runs at sqrt(8/3), which reproduce every coefficient and adjusted R2, R2 is 0.8666; the page's 0.8667 is R2 with the axial runs at the printed 1.63 (0.8667), so its R2 and adjusted R2 come from different fits",
+      "found": "0.8666",
       "cause": "source_rounding"
      }
     },
@@ -28353,6 +28448,7 @@
        "x3": -1.0
       },
       "disagreement": "x* is printed rounded to (-0.10, 0.15, -1.0); there the fitted model gives 136.46, and the page's value is the model at its unrounded optimum, which it does not print",
+      "found": "136.5",
       "cause": "source_rounding"
      }
     },
@@ -28391,6 +28487,7 @@
        "x3": -1.0
       },
       "disagreement": "x* is printed rounded to (-0.10, 0.15, -1.0); there the fitted model gives 1572.09, and the page's value is the model at its unrounded optimum, which it does not print",
+      "found": "1572.09",
       "cause": "source_rounding"
      }
     },
@@ -28429,6 +28526,7 @@
        "x3": -1.0
       },
       "disagreement": "x* is printed rounded to (-0.10, 0.15, -1.0); there the fitted model gives 450.18, and the page's value is the model at its unrounded optimum, which it does not print",
+      "found": "450.18",
       "cause": "source_rounding"
      }
     },
@@ -28471,6 +28569,7 @@
       },
       "key": "d.0",
       "disagreement": "at the printed optimum the page's first-order fit gives Y3 = 450.18 and d3 = 0.502, and the page's own printed Y3 of 450.56 gives (450.56 - 400)/100 = 0.506; neither rounds to the printed 0.49",
+      "found": "0.50",
       "cause": "unexplained"
      },
      "note": "with L3 = 400, T3 = 500 and s = 1 as stated, the printed Y3 of 450.56 gives d3 = 0.506, not 0.49; the overall 0.596 is the geometric mean of the printed 0.34, 1.0, 0.49 and 0.76"
@@ -28535,6 +28634,7 @@
       },
       "key": "d.1",
       "disagreement": "at the printed optimum the fit gives Y4 = 69.26, as the page prints it, and d4 = (75 - 69.26)/7.5 = 0.765; the printed 0.76 is not that value rounded",
+      "found": "0.77",
       "cause": "source_rounding"
      }
     },
@@ -29319,6 +29419,7 @@
       "kind": "ss_regression",
       "model": "X1 + X2 + X3 + X1:X2 + X1:X3 + X2:X3 - 1",
       "disagreement": "the page's model sum of squares is uncorrected for the mean, sum(y^2) - SSE = 2884.83 - 6.56 = 2878.27; the library adds the Type II rows of its no-intercept ANOVA, 1952.33",
+      "found": "128.30",
       "cause": "method"
      }
     },
@@ -29336,6 +29437,7 @@
       "kind": "ms_regression",
       "model": "X1 + X2 + X3 + X1:X2 + X1:X3 + X2:X3 - 1",
       "disagreement": "2878.27/6, the uncorrected model sum of squares over 6 terms; the library divides the sum of its Type II rows by their 6 degrees of freedom, 1952.33/6",
+      "found": "25.6592",
       "cause": "method"
      }
     },
@@ -29369,6 +29471,7 @@
       "model": "X1 + X2 + X3 + X1:X2 + X1:X3 + X2:X3 - 1",
       "kind": "f_uncorrected_p",
       "disagreement": "the page's p-value does not follow from F = 658.14 on 6 and 9 degrees of freedom, which gives 2.27e-11, as R's summary on the same page prints; no pair of degrees of freedom of this fit gives 1.55e-13",
+      "found": "2.2707E-11",
       "cause": "unexplained"
      },
      "analysis": "the library's fit of the quadratic mixture model without an intercept: the p-value of the F statistic on uncorrected sums of squares"
@@ -29450,6 +29553,7 @@
       "kind": "ss_total",
       "model": "X1 + X2 + X3 + X1:X2 + X1:X3 + X2:X3 - 1",
       "disagreement": "the uncorrected total, sum(y^2) = 2884.83; the library's total adds its Type II model rows and the residual, 1958.89 (the corrected total is 134.86)",
+      "found": "134.86",
       "cause": "method"
      }
     },
@@ -29947,6 +30051,7 @@
       "kind": "df_model",
       "model": "X1 + X2 + X3 + X1:X2 + X1:X3 + X2:X3 - 1",
       "disagreement": "R counts all six terms of a model without an intercept; the library, whose blending terms span the constant, counts 5",
+      "found": "5",
       "cause": "method"
      }
     },
@@ -29964,6 +30069,7 @@
       "kind": "ss_regression",
       "model": "X1 + X2 + X3 + X1:X2 + X1:X3 + X2:X3 - 1",
       "disagreement": "the page's model sum of squares is uncorrected for the mean, sum(y^2) - SSE = 2884.83 - 6.56 = 2878.27; the library adds the Type II rows of its no-intercept ANOVA, 1952.33",
+      "found": "128.30",
       "cause": "method"
      }
     },
@@ -29981,6 +30087,7 @@
       "kind": "ms_regression",
       "model": "X1 + X2 + X3 + X1:X2 + X1:X3 + X2:X3 - 1",
       "disagreement": "2878.27/6, the uncorrected model sum of squares over 6 terms; the library gives the sum of its Type II rows over 6, 1952.33/6",
+      "found": "25.6592000",
       "cause": "method"
      }
     },
@@ -30014,6 +30121,7 @@
       "model": "X1 + X2 + X3 + X1:X2 + X1:X3 + X2:X3 - 1",
       "kind": "f_uncorrected_p",
       "disagreement": "the page's p-value does not follow from F = 658.14 on 6 and 9 degrees of freedom, which gives 2.27e-11, as R's summary on the same page prints; no pair of degrees of freedom of this fit gives 1.55e-13",
+      "found": "2.27067425E-11",
       "cause": "unexplained"
      },
      "analysis": "the library's fit of the quadratic mixture model without an intercept: the p-value of the F statistic on uncorrected sums of squares"
@@ -30576,6 +30684,7 @@
       "kind": "r_squared",
       "model": "X1 + X2 + X3 + X1:X2 + X1:X3 + X2:X3 - 1",
       "disagreement": "R reports the uncentred R-squared of a model without an intercept, 1 - SSE/sum(y^2) = 1 - 6.56/2884.83; the library's is corrected for the mean, as JMP's 0.951356 above",
+      "found": "0.9514",
       "cause": "method"
      }
     },
@@ -30593,6 +30702,7 @@
       "kind": "r_squared_adj",
       "model": "X1 + X2 + X3 + X1:X2 + X1:X3 + X2:X3 - 1",
       "disagreement": "R reports the uncentred R-squared of a model without an intercept, 1 - SSE/sum(y^2) = 1 - 6.56/2884.83; the library's is corrected for the mean, as JMP's 0.951356 above (adjusted for 6 and 9 degrees of freedom)",
+      "found": "0.9243",
       "cause": "method"
      }
     },
@@ -30626,6 +30736,7 @@
       "kind": "df_model",
       "model": "X1 + X2 + X3 + X1:X2 + X1:X3 + X2:X3 - 1",
       "disagreement": "R counts all six terms of a model without an intercept; the library, whose blending terms span the constant, counts 5",
+      "found": "5",
       "cause": "method"
      }
     },
@@ -32881,6 +32992,7 @@
       "key": "model_terms.len",
       "printed": "3",
       "disagreement": "the printed 4-level design has 4 levels of X1: the page repeats the line of the 3-level design above it",
+      "found": "4",
       "cause": "source_error"
      }
     },
@@ -32901,6 +33013,7 @@
       "key": "model_terms.len",
       "printed": "3",
       "disagreement": "the printed 4-level design has 4 levels of X2: the page repeats the line of the 3-level design above it",
+      "found": "4",
       "cause": "source_error"
      }
     },
@@ -32921,6 +33034,7 @@
       "key": "model_terms.len",
       "printed": "3",
       "disagreement": "the printed 4-level design has 4 levels of X3: the page repeats the line of the 3-level design above it",
+      "found": "4",
       "cause": "source_error"
      }
     },
@@ -32941,6 +33055,7 @@
       "key": "model_terms.len",
       "printed": "3",
       "disagreement": "the printed 4-level design has 4 levels of X4: the page repeats the line of the 3-level design above it",
+      "found": "4",
       "cause": "source_error"
      }
     },
@@ -33117,6 +33232,7 @@
       "key": "model_terms.len",
       "printed": "3",
       "disagreement": "the printed 5-level design has 5 levels of X1: the page repeats the line of the 3-level design above it",
+      "found": "5",
       "cause": "source_error"
      }
     },
@@ -33137,6 +33253,7 @@
       "key": "model_terms.len",
       "printed": "3",
       "disagreement": "the printed 5-level design has 5 levels of X2: the page repeats the line of the 3-level design above it",
+      "found": "5",
       "cause": "source_error"
      }
     },
@@ -33157,6 +33274,7 @@
       "key": "model_terms.len",
       "printed": "3",
       "disagreement": "the printed 5-level design has 5 levels of X3: the page repeats the line of the 3-level design above it",
+      "found": "5",
       "cause": "source_error"
      }
     },
@@ -33177,6 +33295,7 @@
       "key": "model_terms.len",
       "printed": "3",
       "disagreement": "the printed 5-level design has 5 levels of X4: the page repeats the line of the 3-level design above it",
+      "found": "5",
       "cause": "source_error"
      }
     },
@@ -35709,6 +35828,7 @@
       "runs": [1, 2, 3, 4, 5, 6, 7, 8],
       "printed": "1, 2, 3, 4, 5, 6, 7, 8",
       "disagreement": "run 7 is printed 12, 12, 18 (X2 low), the settings of run 5, so it codes to standard order 5; standard order 7 is 12, 18, 18, as the CCC beside it (10, 20, 20): a typo in Table 3.25",
+      "found": "1, 2, 3, 4, 5, 6, 5, 8",
       "cause": "source_error"
      }
     },
@@ -39773,6 +39893,7 @@
       "generators": ["5=234", "6=134", "7=123"],
       "printed": "15, 26, 47",
       "disagreement": "Dataplot's confounding label for column 23 is wrong: 23's aliases are 17, 45; the labels of the 23, 34 and 24 columns are shifted by one group, here and in the Youden, half-normal and cumulative residual SD plots",
+      "found": "123457, 1246, 1356, 17, 2567, 3467, 45",
       "cause": "source_error"
      },
      "note": "the far-right margin of the |effects| plot, Factor: Confound"
@@ -39795,6 +39916,7 @@
       "generators": ["5=234", "6=134", "7=123"],
       "printed": "17, 23, 45",
       "disagreement": "Dataplot's confounding label for column 34 is wrong: 34's aliases are 16, 25; the labels of the 23, 34 and 24 columns are shifted by one group, here and in the Youden, half-normal and cumulative residual SD plots",
+      "found": "123456, 1247, 1357, 16, 2367, 25, 4567",
       "cause": "source_error"
      },
      "note": "the far-right margin of the |effects| plot, Factor: Confound"
@@ -39817,6 +39939,7 @@
       "generators": ["5=234", "6=134", "7=123"],
       "printed": "16, 25, 34",
       "disagreement": "Dataplot's confounding label for column 24 is wrong: 24's aliases are 35, 67; the labels of the 23, 34 and 24 columns are shifted by one group, here and in the Youden, half-normal and cumulative residual SD plots",
+      "found": "1236, 1257, 1347, 1456, 234567, 35, 67",
       "cause": "source_error"
      },
      "note": "the far-right margin of the |effects| plot, Factor: Confound"
@@ -40071,6 +40194,7 @@
       "model": "X1 + X2 + X3 + I(X1**2)",
       "printed": "0.6825575",
       "disagreement": "a convention: the page gives the D-efficiency as a fraction, det(X'X)^(1/5)/12 = 0.6825575; the library gives it in percent, 68.25575, the same number times 100",
+      "found": "68.2557504",
       "cause": "method"
      }
     },
@@ -40090,6 +40214,7 @@
       "model": "X1 + X2 + X3 + I(X1**2)",
       "printed": "2.2",
       "disagreement": "a convention: the page's A is N trace((X'X)^-1)/p = 12 x 0.916667/5 = 2.2, the reciprocal of the library's a_efficiency as a fraction; the library gives 100 p/(N trace) = 45.4545",
+      "found": "45.5",
       "cause": "method"
      }
     },
@@ -40109,6 +40234,7 @@
       "model": "X1 + X2 + X3 + I(X1**2)",
       "printed": "1",
       "disagreement": "a convention: the page's G, N max d(x)/p over the design points, is 1; the library's g_efficiency, 100 p/(N max d(x)) over the cube and its vertices, is 100. Both say no point has a prediction variance above p/N = 5/12",
+      "found": "100",
       "cause": "method"
      }
     },
@@ -43067,6 +43193,7 @@
        }
       },
       "disagreement": "with Table 3.28's 6 centre points a 4-factor CCD has 30 runs (16 + 8 + 6), as Table 3.28 says; 31 is the uniform-precision CCD with 7",
+      "found": "30",
       "cause": "method"
      }
     },
@@ -43093,6 +43220,7 @@
        }
       },
       "disagreement": "Table 3.28 gives 33 runs for 5 factors with a fractional cube (16 + 10 + 7); 32 is the same design with 6 centre runs",
+      "found": "33",
       "cause": "method"
      }
     }
@@ -44252,6 +44380,7 @@
       },
       "printed": "3",
       "disagreement": "5.3.3.2.4 calls the three generating relations the defining relation and counts their words; the defining relation they generate has 2^3 - 1 = 7 words, as 5.3.3.4.4 says",
+      "found": "7",
       "cause": "source_error"
      },
      "note": "the count is printed as the word 'three'"
@@ -44851,6 +44980,7 @@
       "generators": ["6=345", "7=1245", "8=1235"],
       "printed": "V",
       "disagreement": "no 2^(8-3) fraction has resolution V: the best, of minimum aberration, is this resolution IV fraction (5.3.3.4.7's Table 3.17 lists 2_IV^(8-3) and 2_V^(8-2), 64 runs). The page's \\( 2_{V}^{8-3} \\) comes from the HTML comment it replaced, an image res5.gif with alt text '2(V)**(8-3)'",
+      "found": "4",
       "cause": "source_error"
      },
      "note": "checked on this page's 2^(8-3), the fraction of minimum aberration; a resolution V design for 8 factors is the 64-run 2^(8-2)"
@@ -44872,6 +45002,7 @@
       "generators": ["6=345", "7=1245", "8=1235"],
       "printed": "V",
       "disagreement": "no 2^(8-3) fraction has resolution V: the best, of minimum aberration, is this resolution IV fraction (5.3.3.4.7's Table 3.17 lists 2_IV^(8-3) and 2_V^(8-2), 64 runs). The page's \\( 2_{V}^{8-3} \\) comes from the HTML comment it replaced, an image res5.gif with alt text '2(V)**(8-3)'",
+      "found": "4",
       "cause": "source_error"
      }
     }
@@ -44908,6 +45039,7 @@
       "generators": ["6=12345", "7=135", "8=245"],
       "printed": "V",
       "disagreement": "its defining relation, as the page itself prints it, has five words of length four, so its resolution is IV; no 2^(8-3) fraction has resolution V",
+      "found": "4",
       "cause": "source_error"
      }
     },
@@ -44981,6 +45113,7 @@
        }
       },
       "disagreement": "27 is not estimable: the word 2467, which the page lists in the defining relation, aliases 27 with 46. 24 of the 28 two-factor interactions are confounded, and four (12, 14, 23 and 34) are clear",
+      "found": "4",
       "cause": "source_error"
      }
     }
@@ -48559,6 +48692,7 @@
       "generators": ["4=12", "5=13", "6=23"],
       "printed": "25",
       "disagreement": "15 is aliased with 3 (word 135) and 26 (word 1256), not 25: the file's own chains print 3 + 15 + 26 and 26 + 15, so 25 is a typo for 26",
+      "found": "1234, 12356, 146, 245, 26, 3, 3456",
       "cause": "source_error"
      }
     },
@@ -51959,6 +52093,7 @@
       "generators": ["8=1234567"],
       "printed": "1234568",
       "disagreement": "8 times the word 12345678 is 1234567, the DEFINITION the file gives for 8; 1234568 is a typo",
+      "found": "1234567",
       "cause": "source_error"
      }
     },
@@ -52980,6 +53115,7 @@
       "generators": ["6=123", "7=124", "8=2345"],
       "printed": "57",
       "disagreement": "34 is aliased with 67 through the word 3467, as the file's own chain 67 + 34 says, and 57 is clear (its chain prints 57 + Higher); 57 is a typo for 67",
+      "found": "1237, 1246, 13568, 14578, 2345678, 258, 67",
       "cause": "source_error"
      }
     },
@@ -53190,6 +53326,7 @@
       "generators": ["6=123", "7=124", "8=2345"],
       "printed": "V",
       "disagreement": "Figure 3.8 itself labels this fraction 2_IV^(8-3); no 2^(8-3) fraction has resolution V: the best, of minimum aberration, is this resolution IV fraction (5.3.3.4.7's Table 3.17 lists 2_IV^(8-3) and 2_V^(8-2), 64 runs). The page's \\( 2_{V}^{8-3} \\) comes from the HTML comment it replaced, an image res5.gif with alt text '2(V)**(8-3)'",
+      "found": "4",
       "cause": "source_error"
      }
     },
@@ -56152,6 +56289,7 @@
       "generators": ["6=2345", "7=1345", "8=1245", "9=1235"],
       "printed": "I +",
       "disagreement": "the file prints 'I +' and no word: the defining relation of its generators (6 = 2345, 7 = 1345, 8 = 1245, 9 = 1235) has 15 words, which the library lists",
+      "found": "12346789, 12359, 12458, 1267, 13457, 1368, 1469, 15789, 23456, 2378, 2479, 25689, 3489, 35679, 45678",
       "cause": "source_error"
      }
     }
@@ -56473,6 +56611,7 @@
       "generators": ["5=123", "6=234", "7=134", "8=124", "9=1234"],
       "printed": "169, 279, 389, 459, 1456, 2457, 3458, 1267, 1368, 2379, 3562, 2568, 1578, 4678, 1235, 2346, 1347, 1248, 12349, 23569, 13579, 12589, 34678, 24689, 14789, 56789, 12345678, 1245679, 1345689, 2345789, 1236789",
       "disagreement": "three of the 31 words are misprinted: 2379 for 2378, 3562 for 3567 and 34678 for 34679; the other 28 are words of the relation of 5 = 123, 6 = 234, 7 = 134, 8 = 124, 9 = 1234",
+      "found": "12345678, 12349, 1235, 1236789, 1245679, 1248, 12589, 1267, 1345689, 1347, 13579, 1368, 1456, 14789, 1578, 169, 2345789, 2346, 23569, 2378, 2457, 24689, 2568, 279, 3458, 34679, 3567, 389, 459, 4678, 56789",
       "cause": "source_error"
      }
     }
@@ -56889,6 +57028,7 @@
        "generators": ["8=1237", "9=2345", "K=1346"],
        "printed": "12378, 23459, 1346K",
        "disagreement": "the file lists only the 3 generator words, without saying 'all products' as the other files do; the whole relation has 7 words",
+       "found": "12378, 12569K, 1346K, 145789, 23459, 24678K, 356789K",
        "cause": "method"
       }
      ]
@@ -61824,6 +61964,7 @@
       "generators": ["G=ABCD", "H=ABEF"],
       "printed": "C=ABCD",
       "disagreement": "the image prints C = ±ABCD, which defines the base factor C by itself; the 2^(8-2) of Box, Hunter and Hunter and of 2to8m2.txt (5.3.3.4.7) has G = ABCD (7 = 1234), so C is a typo for G",
+      "found": "ABCDG, ABEFH",
       "cause": "source_error"
      },
      "note": "the resolution and run count of this row are checked on the fraction with G = ABCD"
@@ -62146,6 +62287,7 @@
       "generators": ["H=ABCG", "J=ACDE", "K=ACDF"],
       "printed": "V",
       "disagreement": "with J = ACDE and K = ACDF the product JK = EFJK is a word of length four, so the fraction is of resolution IV; 2to10m3.txt (5.3.3.4.7) has 9 = 2345, J = BCDE, which gives resolution V, so ACDE is a typo for BCDE",
+      "found": "4",
       "cause": "source_error"
      },
      "note": "TABLE 3.17 is printed as images (eqns/fractab3.gif); the ± fraction with all signs + is checked"
@@ -64531,6 +64673,7 @@
       "printed": "1, 2, 3, 4, 5, 6, 7, 8",
       "runs": [9, 10, 11, 12, 13, 14, 15, 16],
       "disagreement": "no run of TABLE 3.36 has X5 = -X1X3: every run has X5 = X1X3, so the column heading is a typo",
+      "found": "",
       "cause": "source_error"
      }
     },

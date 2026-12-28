@@ -596,6 +596,7 @@
       "generators": ["P=WCR", "M=-TWCR", "A=-TR", "O=-TC", "H=TCR"],
       "up_to": 2,
       "disagreement": "the defining relation of P = WCR, M = -TWCR, A = -TR, O = -TC and H = TCR makes WC = RP = MA, so the printed chain 'WC, RP, WC' has WC twice where MA belongs; every other chain of Table 3 agrees as printed",
+      "found": "AM, PR",
       "cause": "source_error"
      }
     },
@@ -884,6 +885,7 @@
       "kind": "lenth_me",
       "model": "T*W*C*R",
       "disagreement": "the text works it out as ME = 2.57 x .225 = .58, which agrees; the footnote's .56 is a misprint",
+      "found": "0.58",
       "cause": "source_error"
      }
     },
@@ -1167,6 +1169,7 @@
       "function": "z_value",
       "args": [0.7475],
       "disagreement": "the .495th quantile of |C| is z(.7475) = 0.6666; the printed .665 is the quantile at .5(1 - .0124) = .4938, the share of |C| below its median once the 1.24% beyond 2.5 tau is trimmed (Pr(|Z| > 2.5) = .0124), z(.7469) = 0.6648, of which '.495' is the rounded label",
+      "found": "0.667",
       "cause": "source_rounding"
      }
     }

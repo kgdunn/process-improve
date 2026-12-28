@@ -1,7 +1,7 @@
 # (c) Kevin Dunn, 2010-2026. MIT License.
 """Optimal designs for nonlinear models, checked against optima that follow from the model itself.
 
-No number here is taken from a paper or from other software. Each expected design is either the
+One design is a published one, Box and Lucas's (1959). Each other expected design is either the
 solution of the criterion's stationarity condition, written out in the test, or the result of a
 second, slower computation in this file: analytic derivatives, a grid over the region, and the
 multiplicative algorithm for the best design measure.
@@ -89,6 +89,23 @@ def test_michaelis_menten_support(k_m: float, high: float) -> None:
     assert _support(result) == pytest.approx(np.array([[k_m * high / (2 * k_m + high)], [high]]), rel=1e-6)
     assert result["support_points"]["n_runs"].tolist() == [3, 3]
     assert result["d_efficiency_lower_bound"] == pytest.approx(1.0, abs=1e-9)
+
+
+def test_the_two_reactions_of_box_and_lucas() -> None:
+    """Box and Lucas (1959), "Design of experiments in non-linear situations", Biometrika 46, 77-90.
+
+    A turns into B and B into C, each at a rate in proportion to what is left. The amount of B is measured,
+    and for rates of 0.7 and 0.2 the published design has its runs at times 1.23 and 6.86.
+    """
+    result = nonlinear_design(
+        "first / (first - second) * (exp(-second * time) - exp(-first * time))",
+        [Factor(name="time", low=0, high=20)],
+        {"first": 0.7, "second": 0.2},
+        n_runs=4,
+    )
+
+    assert _support(result).ravel() == pytest.approx([1.23, 6.86], abs=0.005)
+    assert result["support_points"]["n_runs"].tolist() == [2, 2]
 
 
 def test_logistic_runs_sit_where_the_stationarity_condition_puts_them() -> None:

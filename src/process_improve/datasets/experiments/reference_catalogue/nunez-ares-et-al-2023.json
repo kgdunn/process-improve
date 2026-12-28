@@ -384,6 +384,7 @@
       "key": "mean_abs_r",
       "model": "(Q1 + Q2 + Q3 + Q4 + C1 + C2 + C3 + C4) ** 2 + I(Q1 ** 2) + I(Q2 ** 2) + I(Q3 ** 2) + I(Q4 ** 2)",
       "disagreement": "found 0.1739 over all 32 second-order columns (496 pairs). The correlations are those of the centred columns; the maximum quadratic correlation of 0.2 printed alongside reproduces with the same definition. Leaving out the six interactions of two categorical factors gives 0.1503, which would print as 0.15, but the paper says all second-order effects; with the quadratic columns not centred the full set gives 0.1564. Design 2's average (0.138) does not reproduce under either definition, so the paper's exact definition is unclear.",
+      "found": "0.17",
       "cause": "method"
      }
     }
@@ -767,6 +768,7 @@
       "key": "mean_abs_r",
       "model": "(Q1 + Q2 + Q3 + Q4 + Q5 + C1 + C2 + C3 + C4 + C5 + C6 + C7 + C8 + C9 + C10 + C11 + C12 + C13 + C14) ** 2 + I(Q1 ** 2) + I(Q2 ** 2) + I(Q3 ** 2) + I(Q4 ** 2) + I(Q5 ** 2)",
       "disagreement": "found 0.1358 (absolute correlations of the centred columns over all 176 second-order columns); without the quadratics 0.1360, with uncentred quadratics 0.1339, and without the interactions of two categorical factors 0.1576. The maximum printed alongside, 0.5, reproduces. The printed matrix passes every OMARS property, so a copying error is unlikely; the paper's definition of the average is not stated precisely enough to reproduce it.",
+      "found": "0.136",
       "cause": "method"
      }
     },

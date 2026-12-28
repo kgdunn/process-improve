@@ -439,6 +439,7 @@
       "key": "max_abs",
       "model": "main_effects",
       "disagreement": "the printed Figure 1a design gives 0.4286 (6/14, the intercept's alias with x5:x6, since x5'x6 = 6). Table 4 and Table 3 fit the design with z2 reversed (rows 11 and 12 of x6 swapped), for which every intercept-row entry is 2/14 = 0.1429; generate_design(design_type='dsd') with 4 continuous and 2 categorical factors also gives 0.1429",
+      "found": "0.4286",
       "cause": "source_error"
      }
     },
@@ -479,6 +480,7 @@
       "rows": 1,
       "printed": ["0", "10", "0", "0", "0", "2", "-2"],
       "disagreement": "the printed Figure 1a design gives the row 0 10 0 0 0 2 2: the printed X'X is that of the design with z2's runs 11 and 12 reversed in x6",
+      "found": ["0", "10", "0", "0", "0", "2", "2"],
       "cause": "source_error"
      }
     },
@@ -500,6 +502,7 @@
       "rows": 2,
       "printed": ["0", "0", "10", "0", "0", "-2", "-2"],
       "disagreement": "the printed Figure 1a design gives the row 0 0 10 0 0 −2 2: the printed X'X is that of the design with z2's runs 11 and 12 reversed in x6",
+      "found": ["0", "0", "10", "0", "0", "-2", "2"],
       "cause": "source_error"
      }
     },
@@ -521,6 +524,7 @@
       "rows": 3,
       "printed": ["0", "0", "0", "10", "0", "-2", "2"],
       "disagreement": "the printed Figure 1a design gives the row 0 0 0 10 0 −2 −2: the printed X'X is that of the design with z2's runs 11 and 12 reversed in x6",
+      "found": ["0", "0", "0", "10", "0", "-2", "-2"],
       "cause": "source_error"
      }
     },
@@ -542,6 +546,7 @@
       "rows": 4,
       "printed": ["0", "0", "0", "0", "10", "2", "2"],
       "disagreement": "the printed Figure 1a design gives the row 0 0 0 0 10 2 −2: the printed X'X is that of the design with z2's runs 11 and 12 reversed in x6",
+      "found": ["0", "0", "0", "0", "10", "2", "-2"],
       "cause": "source_error"
      }
     },
@@ -563,6 +568,7 @@
       "rows": 5,
       "printed": ["0", "2", "-2", "-2", "2", "14", "2"],
       "disagreement": "the printed Figure 1a design gives the row 0 2 −2 −2 2 14 6: the printed X'X is that of the design with z2's runs 11 and 12 reversed in x6",
+      "found": ["0", "2", "-2", "-2", "2", "14", "6"],
       "cause": "source_error"
      }
     },
@@ -584,6 +590,7 @@
       "rows": 6,
       "printed": ["0", "-2", "-2", "2", "2", "2", "14"],
       "disagreement": "the printed Figure 1a design gives the row 0 2 2 −2 −2 6 14: the printed X'X is that of the design with z2's runs 11 and 12 reversed in x6",
+      "found": ["0", "2", "2", "-2", "-2", "6", "14"],
       "cause": "source_error"
      }
     },
@@ -651,6 +658,7 @@
        ["2"]
       ],
       "disagreement": "as printed, x5'x6 = 6, the case the paper says is usually eliminated; equation (2) has +2 or -2",
+      "found": [["6"]],
       "cause": "source_error"
      }
     },
@@ -803,6 +811,7 @@
       "key": "matrix.0.4",
       "model": "main_effects",
       "disagreement": "the printed Figure 1a c = 2 design gives +0.1429. Table 3 is the alias matrix of the design with z2 reversed (rows 11 and 12 of x6 swapped), which reproduces every entry, as does equation (2)'s X'X",
+      "found": "0.1429",
       "cause": "source_error"
      }
     },
@@ -841,6 +850,7 @@
       "key": "matrix.0.8",
       "model": "main_effects",
       "disagreement": "the printed Figure 1a c = 2 design gives +0.1429. Table 3 is the alias matrix of the design with z2 reversed (rows 11 and 12 of x6 swapped), which reproduces every entry, as does equation (2)'s X'X",
+      "found": "0.1429",
       "cause": "source_error"
      }
     },
@@ -879,6 +889,7 @@
       "key": "matrix.0.11",
       "model": "main_effects",
       "disagreement": "the printed Figure 1a c = 2 design gives -0.1429. Table 3 is the alias matrix of the design with z2 reversed (rows 11 and 12 of x6 swapped), which reproduces every entry, as does equation (2)'s X'X",
+      "found": "-0.1429",
       "cause": "source_error"
      }
     },
@@ -917,6 +928,7 @@
       "key": "matrix.0.13",
       "model": "main_effects",
       "disagreement": "the printed Figure 1a c = 2 design gives -0.1429. Table 3 is the alias matrix of the design with z2 reversed (rows 11 and 12 of x6 swapped), which reproduces every entry, as does equation (2)'s X'X",
+      "found": "-0.1429",
       "cause": "source_error"
      }
     },
@@ -937,6 +949,7 @@
       "key": "matrix.0.14",
       "model": "main_effects",
       "disagreement": "the printed Figure 1a c = 2 design gives 0.4286 (x5'x6/14 = 6/14). Table 3 is the alias matrix of the design with z2 reversed (rows 11 and 12 of x6 swapped), which reproduces every entry, as does equation (2)'s X'X",
+      "found": "0.4286",
       "cause": "source_error"
      }
     },
@@ -3526,6 +3539,7 @@
        "printed": "16 - 4",
        "expression": true,
        "disagreement": "these 16 runs give 10, n - 6: each continuous column is 0 in the two conference-matrix runs and the four centre runs. n - 4 holds for the 14-run DSD-augment design of the same size, two centre runs fewer",
+       "found": "10",
        "cause": "source_error"
       },
       {
@@ -3535,6 +3549,7 @@
        "printed": "16 - 4",
        "expression": true,
        "disagreement": "these 16 runs give 10, n - 6: each continuous column is 0 in the two conference-matrix runs and the four centre runs. n - 4 holds for the 14-run DSD-augment design of the same size, two centre runs fewer",
+       "found": "10",
        "cause": "source_error"
       },
       {
@@ -3544,6 +3559,7 @@
        "printed": "16 - 4",
        "expression": true,
        "disagreement": "these 16 runs give 10, n - 6: each continuous column is 0 in the two conference-matrix runs and the four centre runs. n - 4 holds for the 14-run DSD-augment design of the same size, two centre runs fewer",
+       "found": "10",
        "cause": "source_error"
       },
       {
@@ -3553,6 +3569,7 @@
        "printed": "16 - 4",
        "expression": true,
        "disagreement": "these 16 runs give 10, n - 6: each continuous column is 0 in the two conference-matrix runs and the four centre runs. n - 4 holds for the 14-run DSD-augment design of the same size, two centre runs fewer",
+       "found": "10",
        "cause": "source_error"
       }
      ]

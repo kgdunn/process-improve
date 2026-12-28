@@ -510,6 +510,7 @@
       "model": "x1 + x2 + x3 + x1:x2 + x1:x3 + x2:x3 + I(x1**2) + I(x2**2) + I(x3**2)",
       "response": "Y2",
       "disagreement": "With the axial runs' squares exactly 1.633^2 = 2.666689 this coefficient is 1261.133. The paper's program evidently squared the axial setting as 2.667, rounded to three decimals, while the linear columns kept 1.633: refitted that way it is 1261.113, and all ten of Y2's coefficients agree to their printed digits. Single precision, an axial setting of sqrt(8/3), 1.63 or 1.682, and a change to any one of the twenty Y2 values each leave a coefficient at least 0.02 off; the linear and cross-product coefficients and the standard error agree as printed.",
+      "found": "1261.13",
       "cause": "source_rounding"
      }
     },
@@ -580,6 +581,7 @@
       "model": "x1 + x2 + x3 + x1:x2 + x1:x3 + x2:x3 + I(x1**2) + I(x2**2) + I(x3**2)",
       "response": "Y2",
       "disagreement": "With the axial runs' squares exactly 1.633^2 = 2.666689 this coefficient is -83.566. The paper's program evidently squared the axial setting as 2.667, rounded to three decimals, while the linear columns kept 1.633: refitted that way it is -83.546, and all ten of Y2's coefficients agree to their printed digits. Single precision, an axial setting of sqrt(8/3), 1.63 or 1.682, and a change to any one of the twenty Y2 values each leave a coefficient at least 0.02 off; the linear and cross-product coefficients and the standard error agree as printed.",
+      "found": "-83.57",
       "cause": "source_rounding"
      }
     },
@@ -599,6 +601,7 @@
       "model": "x1 + x2 + x3 + x1:x2 + x1:x3 + x2:x3 + I(x1**2) + I(x2**2) + I(x3**2)",
       "response": "Y2",
       "disagreement": "With the axial runs' squares exactly 1.633^2 = 2.666689 this coefficient is -124.816. The paper's program evidently squared the axial setting as 2.667, rounded to three decimals, while the linear columns kept 1.633: refitted that way it is -124.791, and all ten of Y2's coefficients agree to their printed digits. Single precision, an axial setting of sqrt(8/3), 1.63 or 1.682, and a change to any one of the twenty Y2 values each leave a coefficient at least 0.02 off; the linear and cross-product coefficients and the standard error agree as printed.",
+      "found": "-124.82",
       "cause": "source_rounding"
      }
     },
@@ -618,6 +621,7 @@
       "model": "x1 + x2 + x3 + x1:x2 + x1:x3 + x2:x3 + I(x1**2) + I(x2**2) + I(x3**2)",
       "response": "Y2",
       "disagreement": "With the axial runs' squares exactly 1.633^2 = 2.666689 this coefficient is 199.182. The paper's program evidently squared the axial setting as 2.667, rounded to three decimals, while the linear columns kept 1.633: refitted that way it is 199.169, and all ten of Y2's coefficients agree to their printed digits. Single precision, an axial setting of sqrt(8/3), 1.63 or 1.682, and a change to any one of the twenty Y2 values each leave a coefficient at least 0.02 off; the linear and cross-product coefficients and the standard error agree as printed.",
+      "found": "199.18",
       "cause": "source_rounding"
      }
     },
@@ -1079,6 +1083,7 @@
        "x3": -0.868
       },
       "disagreement": "Table 3 prints the optimum rounded to three decimals, and its predictions come from the unrounded optimum, which it does not print. At the printed point the fitted model gives Y1 = 129.43 (d1 = 0.1887, which agrees).",
+      "found": "129.4",
       "cause": "source_rounding"
      }
     },
@@ -1306,6 +1311,7 @@
       },
       "key": "d.2",
       "disagreement": "Table 3 prints the optimum rounded to three decimals, and its predictions come from the unrounded optimum, which it does not print. At the printed point the fitted model gives Y3 = 465.74 and d3 = 0.6574. Table 3 is not consistent with itself here: it prints Y3 = 465.7, and (465.7 - 400)/100 = 0.657; no value of Y3 rounds both to 465.7 and to d3 = 0.656.",
+      "found": "0.657",
       "cause": "source_rounding"
      }
     },
@@ -1363,6 +1369,7 @@
       },
       "key": "d.3",
       "disagreement": "Table 3 prints the optimum rounded to three decimals, and its predictions come from the unrounded optimum, which it does not print. At the printed point the fitted model gives Y4 = 68.002 and d4 = 0.9330. The printed 0.932 needs Y4 between 68.006 and 68.014.",
+      "found": "0.933",
       "cause": "source_rounding"
      }
     },
@@ -1472,6 +1479,7 @@
       ],
       "key": "optimal_actual.x1",
       "disagreement": "D is flat at its maximum: the library's search finds D = 0.583271 at (-0.053, 0.150, -0.868), and at the printed point D is 0.583263, so the paper's pattern search stopped within 1e-5 of the maximum but about 0.003 from it in x1 and x2. The maximum D itself agrees, as printed.",
+      "found": "-0.053",
       "cause": "method"
      }
     },
@@ -1525,6 +1533,7 @@
       ],
       "key": "optimal_actual.x2",
       "disagreement": "D is flat at its maximum: the library's search finds D = 0.583271 at (-0.053, 0.150, -0.868), and at the printed point D is 0.583263, so the paper's pattern search stopped within 1e-5 of the maximum but about 0.003 from it in x1 and x2. The maximum D itself agrees, as printed.",
+      "found": "0.150",
       "cause": "method"
      }
     },

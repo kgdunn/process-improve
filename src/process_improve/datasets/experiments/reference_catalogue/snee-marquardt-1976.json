@@ -491,6 +491,7 @@
       "model": "scheffe_linear",
       "key": "std_error",
       "disagreement": "the standard error of TE_1 is 15.56 from the residual mean square 32.37 and the covariance of the coefficients; the printed 31.3 is twice that, and equal to component 4's",
+      "found": "15.6",
       "cause": "unexplained"
      }
     },
@@ -598,6 +599,7 @@
       "model": "scheffe_linear",
       "key": "std_error",
       "disagreement": "computed 14.49 from the residual mean square 32.37 and the covariance of the coefficients; components 2 and 4 to 8 are printed 0.06 to 0.14 higher, component 3 agrees. The rounded residual standard deviation 5.7, the exact centre, or 16 or 17 runs in place of 20 do not give the printed values",
+      "found": "14.5",
       "cause": "unexplained"
      }
     },
@@ -625,6 +627,7 @@
       },
       "model": "scheffe_linear",
       "disagreement": "E_2 = .45 × −81.01 = −36.46; the paper's −36.4 is .45 × −81.0 = −36.45 rounded down",
+      "found": "-36.5",
       "cause": "source_rounding"
      }
     },
@@ -812,6 +815,7 @@
       "model": "scheffe_linear",
       "key": "std_error",
       "disagreement": "computed 31.21 from the residual mean square 32.37 and the covariance of the coefficients; components 2 and 4 to 8 are printed 0.06 to 0.14 higher, component 3 agrees. The rounded residual standard deviation 5.7, the exact centre, or 16 or 17 runs in place of 20 do not give the printed values",
+      "found": "31.2",
       "cause": "unexplained"
      }
     },
@@ -919,6 +923,7 @@
       "model": "scheffe_linear",
       "key": "std_error",
       "disagreement": "computed 13.77 from the residual mean square 32.37 and the covariance of the coefficients; components 2 and 4 to 8 are printed 0.06 to 0.14 higher, component 3 agrees. The rounded residual standard deviation 5.7, the exact centre, or 16 or 17 runs in place of 20 do not give the printed values",
+      "found": "13.8",
       "cause": "unexplained"
      }
     },
@@ -1026,6 +1031,7 @@
       "model": "scheffe_linear",
       "key": "std_error",
       "disagreement": "computed 23.02 from the residual mean square 32.37 and the covariance of the coefficients; components 2 and 4 to 8 are printed 0.06 to 0.14 higher, component 3 agrees. The rounded residual standard deviation 5.7, the exact centre, or 16 or 17 runs in place of 20 do not give the printed values",
+      "found": "23.0",
       "cause": "unexplained"
      }
     },
@@ -1133,6 +1139,7 @@
       "model": "scheffe_linear",
       "key": "std_error",
       "disagreement": "computed 57.94 from the residual mean square 32.37 and the covariance of the coefficients; components 2 and 4 to 8 are printed 0.06 to 0.14 higher, component 3 agrees. The rounded residual standard deviation 5.7, the exact centre, or 16 or 17 runs in place of 20 do not give the printed values",
+      "found": "57.9",
       "cause": "unexplained"
      }
     },
@@ -1240,6 +1247,7 @@
       "model": "scheffe_linear",
       "key": "std_error",
       "disagreement": "computed 58.74 from the residual mean square 32.37 and the covariance of the coefficients; components 2 and 4 to 8 are printed 0.06 to 0.14 higher, component 3 agrees. The rounded residual standard deviation 5.7, the exact centre, or 16 or 17 runs in place of 20 do not give the printed values",
+      "found": "58.7",
       "cause": "unexplained"
      }
     },
@@ -1267,6 +1275,7 @@
       },
       "model": "scheffe_linear",
       "disagreement": "E_8 = R_8 × TE_8 = .05 × 146.31 = 7.32; the printed 9.4 is .05 × 188.6, the coefficient β_8 in place of the total effect",
+      "found": "7.3",
       "cause": "source_error"
      }
     },
@@ -1939,6 +1948,7 @@
       "key": "information_matrix.determinant",
       "power": -0.125,
       "disagreement": "the eighth root of |(X'X)^-1| of the sixteen vertex blends of Table 4 is 8.314; the printed 26.291 is that times 3.162, the square root of 10",
+      "found": "8.314",
       "cause": "unexplained"
      }
     },

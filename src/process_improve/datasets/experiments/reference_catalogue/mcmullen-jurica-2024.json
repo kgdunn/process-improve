@@ -1868,6 +1868,7 @@
        "decimals": 2
       },
       "disagreement": "the library finds 993.78. The other ten coefficients agree within the rounding of the printed scores once CuBr's 0.556, 0.667 and 0.778 are read as 5/9, 6/9 and 7/9; this one is 0.68 (0.07%) off, twice what that rounding allows (0.34). The settings the source fitted are not printed beyond these digits.",
+      "found": "993.8",
       "cause": "unexplained"
      }
     },
@@ -2356,6 +2357,7 @@
       ],
       "components": 1,
       "disagreement": "the library smooths each time course by P-splines, with one penalty chosen by generalised cross-validation, and its first component explains 92.9% of the variance; the source smooths the pooled time courses' mean and covariance with a local linear kernel smoother (Eqs. S2 to S8)",
+      "found": "92.925",
       "cause": "method"
      }
     },
@@ -2392,6 +2394,7 @@
       "component": 1,
       "argument_scale": 24,
       "disagreement": "with the time in hours, which the source integrates over, the source's 15 scores are 0.984 times the library's plus 32.7, to within a residual standard deviation of 2.1. Scores about the mean of the curves they come from average zero, and the source's average 32.7; centring on the mean of all 40 reactions, or of rounds 1 to 3, 2 to 4, 3 to 4 or 4 alone, gives 59 to 106 instead. The source also estimates each score by conditional expectation (Eq. S10), not by integration",
+      "found": "51.81",
       "cause": "unexplained"
      }
     },
@@ -2428,6 +2431,7 @@
       "component": 1,
       "argument_scale": 24,
       "disagreement": "with the time in hours, which the source integrates over, the source's 15 scores are 0.984 times the library's plus 32.7, to within a residual standard deviation of 2.1. Scores about the mean of the curves they come from average zero, and the source's average 32.7; centring on the mean of all 40 reactions, or of rounds 1 to 3, 2 to 4, 3 to 4 or 4 alone, gives 59 to 106 instead. The source also estimates each score by conditional expectation (Eq. S10), not by integration",
+      "found": "45.73",
       "cause": "unexplained"
      }
     },
@@ -2464,6 +2468,7 @@
       "component": 1,
       "argument_scale": 24,
       "disagreement": "with the time in hours, which the source integrates over, the source's 15 scores are 0.984 times the library's plus 32.7, to within a residual standard deviation of 2.1. Scores about the mean of the curves they come from average zero, and the source's average 32.7; centring on the mean of all 40 reactions, or of rounds 1 to 3, 2 to 4, 3 to 4 or 4 alone, gives 59 to 106 instead. The source also estimates each score by conditional expectation (Eq. S10), not by integration",
+      "found": "-36.88",
       "cause": "unexplained"
      }
     },
@@ -2500,6 +2505,7 @@
       "component": 1,
       "argument_scale": 24,
       "disagreement": "with the time in hours, which the source integrates over, the source's 15 scores are 0.984 times the library's plus 32.7, to within a residual standard deviation of 2.1. Scores about the mean of the curves they come from average zero, and the source's average 32.7; centring on the mean of all 40 reactions, or of rounds 1 to 3, 2 to 4, 3 to 4 or 4 alone, gives 59 to 106 instead. The source also estimates each score by conditional expectation (Eq. S10), not by integration",
+      "found": "-71.34",
       "cause": "unexplained"
      }
     },
@@ -2536,6 +2542,7 @@
       "component": 1,
       "argument_scale": 24,
       "disagreement": "with the time in hours, which the source integrates over, the source's 15 scores are 0.984 times the library's plus 32.7, to within a residual standard deviation of 2.1. Scores about the mean of the curves they come from average zero, and the source's average 32.7; centring on the mean of all 40 reactions, or of rounds 1 to 3, 2 to 4, 3 to 4 or 4 alone, gives 59 to 106 instead. The source also estimates each score by conditional expectation (Eq. S10), not by integration",
+      "found": "-67.34",
       "cause": "unexplained"
      }
     },
@@ -2572,6 +2579,7 @@
       "component": 1,
       "argument_scale": 24,
       "disagreement": "with the time in hours, which the source integrates over, the source's 15 scores are 0.984 times the library's plus 32.7, to within a residual standard deviation of 2.1. Scores about the mean of the curves they come from average zero, and the source's average 32.7; centring on the mean of all 40 reactions, or of rounds 1 to 3, 2 to 4, 3 to 4 or 4 alone, gives 59 to 106 instead. The source also estimates each score by conditional expectation (Eq. S10), not by integration",
+      "found": "25.02",
       "cause": "unexplained"
      }
     },
@@ -2608,6 +2616,7 @@
       "component": 1,
       "argument_scale": 24,
       "disagreement": "with the time in hours, which the source integrates over, the source's 15 scores are 0.984 times the library's plus 32.7, to within a residual standard deviation of 2.1. Scores about the mean of the curves they come from average zero, and the source's average 32.7; centring on the mean of all 40 reactions, or of rounds 1 to 3, 2 to 4, 3 to 4 or 4 alone, gives 59 to 106 instead. The source also estimates each score by conditional expectation (Eq. S10), not by integration",
+      "found": "4.12",
       "cause": "unexplained"
      }
     },
@@ -2644,6 +2653,7 @@
       "component": 1,
       "argument_scale": 24,
       "disagreement": "with the time in hours, which the source integrates over, the source's 15 scores are 0.984 times the library's plus 32.7, to within a residual standard deviation of 2.1. Scores about the mean of the curves they come from average zero, and the source's average 32.7; centring on the mean of all 40 reactions, or of rounds 1 to 3, 2 to 4, 3 to 4 or 4 alone, gives 59 to 106 instead. The source also estimates each score by conditional expectation (Eq. S10), not by integration",
+      "found": "39.83",
       "cause": "unexplained"
      }
     },
@@ -2680,6 +2690,7 @@
       "component": 1,
       "argument_scale": 24,
       "disagreement": "with the time in hours, which the source integrates over, the source's 15 scores are 0.984 times the library's plus 32.7, to within a residual standard deviation of 2.1. Scores about the mean of the curves they come from average zero, and the source's average 32.7; centring on the mean of all 40 reactions, or of rounds 1 to 3, 2 to 4, 3 to 4 or 4 alone, gives 59 to 106 instead. The source also estimates each score by conditional expectation (Eq. S10), not by integration",
+      "found": "24.30",
       "cause": "unexplained"
      }
     },
@@ -2716,6 +2727,7 @@
       "component": 1,
       "argument_scale": 24,
       "disagreement": "with the time in hours, which the source integrates over, the source's 15 scores are 0.984 times the library's plus 32.7, to within a residual standard deviation of 2.1. Scores about the mean of the curves they come from average zero, and the source's average 32.7; centring on the mean of all 40 reactions, or of rounds 1 to 3, 2 to 4, 3 to 4 or 4 alone, gives 59 to 106 instead. The source also estimates each score by conditional expectation (Eq. S10), not by integration",
+      "found": "72.76",
       "cause": "unexplained"
      }
     },
@@ -2752,6 +2764,7 @@
       "component": 1,
       "argument_scale": 24,
       "disagreement": "with the time in hours, which the source integrates over, the source's 15 scores are 0.984 times the library's plus 32.7, to within a residual standard deviation of 2.1. Scores about the mean of the curves they come from average zero, and the source's average 32.7; centring on the mean of all 40 reactions, or of rounds 1 to 3, 2 to 4, 3 to 4 or 4 alone, gives 59 to 106 instead. The source also estimates each score by conditional expectation (Eq. S10), not by integration",
+      "found": "-136.30",
       "cause": "unexplained"
      }
     },
@@ -2788,6 +2801,7 @@
       "component": 1,
       "argument_scale": 24,
       "disagreement": "with the time in hours, which the source integrates over, the source's 15 scores are 0.984 times the library's plus 32.7, to within a residual standard deviation of 2.1. Scores about the mean of the curves they come from average zero, and the source's average 32.7; centring on the mean of all 40 reactions, or of rounds 1 to 3, 2 to 4, 3 to 4 or 4 alone, gives 59 to 106 instead. The source also estimates each score by conditional expectation (Eq. S10), not by integration",
+      "found": "-8.49",
       "cause": "unexplained"
      }
     },
@@ -2824,6 +2838,7 @@
       "component": 1,
       "argument_scale": 24,
       "disagreement": "with the time in hours, which the source integrates over, the source's 15 scores are 0.984 times the library's plus 32.7, to within a residual standard deviation of 2.1. Scores about the mean of the curves they come from average zero, and the source's average 32.7; centring on the mean of all 40 reactions, or of rounds 1 to 3, 2 to 4, 3 to 4 or 4 alone, gives 59 to 106 instead. The source also estimates each score by conditional expectation (Eq. S10), not by integration",
+      "found": "33.05",
       "cause": "unexplained"
      }
     },
@@ -2860,6 +2875,7 @@
       "component": 1,
       "argument_scale": 24,
       "disagreement": "with the time in hours, which the source integrates over, the source's 15 scores are 0.984 times the library's plus 32.7, to within a residual standard deviation of 2.1. Scores about the mean of the curves they come from average zero, and the source's average 32.7; centring on the mean of all 40 reactions, or of rounds 1 to 3, 2 to 4, 3 to 4 or 4 alone, gives 59 to 106 instead. The source also estimates each score by conditional expectation (Eq. S10), not by integration",
+      "found": "-32.06",
       "cause": "unexplained"
      }
     },
@@ -2896,6 +2912,7 @@
       "component": 1,
       "argument_scale": 24,
       "disagreement": "with the time in hours, which the source integrates over, the source's 15 scores are 0.984 times the library's plus 32.7, to within a residual standard deviation of 2.1. Scores about the mean of the curves they come from average zero, and the source's average 32.7; centring on the mean of all 40 reactions, or of rounds 1 to 3, 2 to 4, 3 to 4 or 4 alone, gives 59 to 106 instead. The source also estimates each score by conditional expectation (Eq. S10), not by integration",
+      "found": "55.78",
       "cause": "unexplained"
      }
     },
