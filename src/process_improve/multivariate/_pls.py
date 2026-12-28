@@ -253,6 +253,19 @@ def _bootstrap_rows(rng: np.random.Generator, X: pd.DataFrame, Y: pd.DataFrame, 
     return resamples
 
 
+def _warn_of_resamples_drawn_again(refused: int, n_resamples: int, n_components: int) -> None:
+    """Say how many bootstrap resamples the fit refused: the intervals rest on those it could fit."""
+    if refused:
+        warnings.warn(
+            f"{refused} bootstrap resample(s) could not be fitted with {n_components} component(s) and were drawn "
+            f"again, to give {n_resamples} that could: the rows such a resample repeats leave too little variance. "
+            "The intervals are those of the resamples that were fitted. Fewer components, or more rows, need none "
+            "drawn again.",
+            SpecificationWarning,
+            stacklevel=user_stacklevel(),
+        )
+
+
 def _fit_fold(
     model: PLS, X_train: pd.DataFrame, Y_train: pd.DataFrame, *, scale_inside_folds: bool
 ) -> tuple[tuple[np.ndarray | float, np.ndarray | float], tuple[np.ndarray | float, np.ndarray | float]]:
@@ -2997,6 +3010,40 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         results.sort(key=lambda d: d["severity"], reverse=True)
         return results
 
+    def _resample_fit(
+        self,
+        X: pd.DataFrame,
+        Y: pd.DataFrame,
+        rows: np.ndarray,
+        sample_weight: np.ndarray | None,
+        redraw: np.random.Generator | None,
+    ) -> tuple[PLS, int]:
+        """Fit a clone on ``rows``, and return it with the number of resamples its fit refused first.
+
+        With ``redraw``, the bootstrap's generator, a resample whose fit runs out of variance is drawn again. The
+        rows a resample repeats carry no new direction, so one of few distinct rows cannot hold the components
+        asked for, and PRM's row weights can leave fewer still. The new draws come after those
+        :func:`_bootstrap_rows` made, so a seed whose resamples could all be fitted gives the result it gave
+        before. Without ``redraw`` (the folds, the jackknife) the rows are the caller's, and the refusal is too.
+
+        Raises
+        ------
+        NotEnoughVarianceError
+            If no resample in :data:`MAX_BOOTSTRAP_DRAWS` draws can be fitted, or the rows of a fold cannot.
+        """
+        for refused in range(MAX_BOOTSTRAP_DRAWS):
+            try:
+                weights = None if sample_weight is None else sample_weight[rows]
+                return clone(self).fit(X.iloc[rows], Y.iloc[rows], sample_weight=weights), refused
+            except NotEnoughVarianceError:
+                if redraw is None:
+                    raise
+                rows = _bootstrap_rows(redraw, X, Y, 1)[0]
+        raise NotEnoughVarianceError(
+            f"No bootstrap resample of the {len(X)} rows in {MAX_BOOTSTRAP_DRAWS} draws can be fitted with "
+            f"{self.n_components} components: the rows hold too little variance for them. Ask for fewer components."
+        )
+
     def cross_validate(  # noqa: PLR0913, PLR0915, C901
         self,
         X: DataMatrix,
@@ -3033,6 +3080,10 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             Overrides the ``cv`` parameter when set. A resample on whose
             rows Y does not vary, such as one that draws every row of a
             PLS-DA from one class, is drawn again (:func:`_bootstrap_rows`).
+            So is one whose fit runs out of variance before the last
+            component: 8 rows drawn from 8 hold 4 or fewer distinct rows
+            about once in 5 resamples, too few for 4 components. A
+            ``SpecificationWarning`` then gives the number drawn again.
         conf_level : float, default 0.95
             Confidence level for the beta-coefficient intervals, in (0.5, 1.0).
         random_state : int, numpy.random.Generator or None, default None
@@ -3121,10 +3172,11 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
 
         # --- The resamples: (training rows, held-out rows); a bootstrap holds out none ---
         resamples: list[tuple[np.ndarray, np.ndarray | None]]
+        redraw: np.random.Generator | None = None  # the bootstrap alone draws again a resample its fit refuses
         if n_bootstrap > 0:
             method = "bootstrap"
-            rng = check_random_state(random_state)
-            resamples = [(rows, None) for rows in _bootstrap_rows(rng, X, Y, n_bootstrap)]
+            redraw = check_random_state(random_state)
+            resamples = [(rows, None) for rows in _bootstrap_rows(redraw, X, Y, n_bootstrap)]
             desc = "Bootstrap"
         elif cv == "loo":
             method = "jackknife"
@@ -3141,15 +3193,14 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         # --- Collect beta coefficients (and out-of-fold predictions for CV) ---
         beta_collection: list[np.ndarray] = []
         y_hat_cv = np.full((N, M), np.nan)
+        refused = 0
         for train_idx, test_idx in tqdm(resamples, desc=desc, disable=not show_progress):
-            sub_model = clone(self).fit(
-                X.iloc[train_idx],
-                Y.iloc[train_idx],
-                sample_weight=None if sample_weight is None else sample_weight[train_idx],
-            )
+            sub_model, drawn_again = self._resample_fit(X, Y, train_idx, sample_weight, redraw)
+            refused += drawn_again
             beta_collection.append(sub_model.beta_coefficients_.to_numpy())
             if test_idx is not None:
                 y_hat_cv[test_idx, :] = sub_model.predict(X.iloc[test_idx]).to_numpy()
+        _warn_of_resamples_drawn_again(refused, len(resamples), self.n_components)
 
         beta_samples = np.array(beta_collection)  # (n_resamples, K, M)
         actual_n_resamples = beta_samples.shape[0]
