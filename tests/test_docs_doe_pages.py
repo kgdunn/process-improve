@@ -171,3 +171,23 @@ def test_page_examples_run(page: str, tmp_path: Path, monkeypatch: pytest.Monkey
         wrong += [f"{page}:{at} shows\n{text}\nbut prints\n{got}" for at, text, got in shown if not same(text, got)]
     assert not wrong, "\n\n".join(wrong)
     assert compared, f"{page} shows no output that this test compares"
+
+
+def test_the_split_plot_page_randomizes_the_runs_within_their_whole_plots() -> None:
+    """The run sheet holds the design's runs, each whole plot's together, in another order than the search's."""
+    blocks = [code for _start, code in python_blocks(_PAGES / "split_plot_analysis.rst")]
+    [last] = [i for i, code in enumerate(blocks) if "run_sheet = " in code]
+    namespace: dict = {}
+    with contextlib.redirect_stdout(io.StringIO()):
+        for code in blocks[: last + 1]:
+            exec(code, namespace)  # noqa: S102
+    design, run_sheet = pd.DataFrame(namespace["runs"]), pd.DataFrame(namespace["run_sheet"])
+    columns = ["WholePlot", "Temperature", "Pressure", "Ratio"]
+    pd.testing.assert_frame_equal(
+        *(frame[columns].sort_values(columns).reset_index(drop=True) for frame in (design, run_sheet))
+    )
+    plot = run_sheet["WholePlot"]
+    assert (plot != plot.shift()).sum() == plot.nunique()
+    assert run_sheet["RunOrder"].tolist() == list(range(1, len(design) + 1))
+    assert plot.tolist() != design["WholePlot"].tolist()
+    assert run_sheet.index.is_unique

@@ -1574,8 +1574,11 @@ def generate_design(  # noqa: PLR0913
         Names of hard-to-change factors, for a split-plot design: they are set once for
         each whole plot, and the design is D-, I- or A-optimal on the generalized least
         squares information ``X'V^-1 X``, with the whole-plot variance half the run-to-run
-        variance. Only the optimal families build one, so any other *design_type* raises
-        ``ValueError``; with *design_type* unset, a D-optimal design is chosen.
+        variance. The runs are returned in the order the search leaves them, whole plot by whole
+        plot, and ``random_state`` does not randomize it: before running, put the whole plots in
+        random order, and the runs in random order within each (the user guide's page on
+        split-plot experiments has the lines that do it). Only the optimal families build one, so
+        any other *design_type* raises ``ValueError``; with *design_type* unset, a D-optimal design is chosen.
     model_type : str
         Model the optimal designs (``"d_optimal"``, ``"i_optimal"``,
         ``"a_optimal"``, ``"e_optimal"``, ``"g_optimal"``, ``"k_optimal"``) are built

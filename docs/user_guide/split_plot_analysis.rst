@@ -120,6 +120,26 @@ being told:
    Name: d_optimal design (coded)
    Size: 4 experiments; 5 columns.
 
+The design is in the order the search leaves it: whole plot by whole plot, and not
+randomized. ``random_state`` seeds the search, not a run order. To guard against a drift
+over time, randomize it before running, within what the whole plots allow: the whole plots
+in random order, and the runs in random order within each whole plot. That changes neither
+the design nor its criterion:
+
+.. code-block:: python
+
+   import pandas as pd
+
+   rng = np.random.default_rng(7)  # note the seed on the run sheet
+   plots = rng.permutation(runs["WholePlot"].unique())
+   shuffled = [runs[runs["WholePlot"] == plot].sample(frac=1, random_state=rng) for plot in plots]
+   run_sheet = pd.concat(shuffled).assign(RunOrder=range(1, len(runs) + 1))
+
+   setups = (run_sheet["WholePlot"] != run_sheet["WholePlot"].shift()).sum()
+   print(setups == runs["WholePlot"].nunique())  # True: each whole plot is still set up once
+
+Runs that were made already (``fixed_runs``) stay first, with the whole plots they are in.
+
 Run the experiment, join the responses on, and analyze. Here the responses are
 simulated, with a whole-plot error whose standard deviation is four times the run-to-run error's:
 
@@ -197,7 +217,9 @@ it. The design has a ``WholePlot`` and a ``SubPlot`` column:
    6         6     -1.0      1.0  -1.0   -1.0          1        2
    7         7      1.0      1.0   1.0    1.0          2        3
 
-Run the experiment in this order. There are now three sources of error: the whole plots,
+This order is not randomized either. Before running, put the whole plots in random order,
+the subplots in random order within each whole plot, and the runs in random order within
+each subplot. There are now three sources of error: the whole plots,
 the subplots and the runs. ``analysis_type="split_plot"`` finds both columns and gives each
 term the error of its own stratum. Here the responses are simulated:
 
@@ -251,6 +273,8 @@ times the columns:
    # 4 6
    print(list(crossed.design.columns))
    # ['RunOrder', 'Furnace', 'Coating', 'Time', 'Speed', 'Row', 'Column']
+
+Before running, put the rows in random order and the columns in random order.
 
 The analysis is the same call: it finds the ``Row`` and ``Column`` columns of such a
 design. For data from elsewhere, name the columns: ``whole_plot=["Lot", "Cycle"]``.
