@@ -10,20 +10,24 @@ against two kinds of truth:
 
 A second study places a weak but real second component in the band ``0 < s_a < 1/2``
 and counts how often the held-out score correlation beats its permutation null there.
-These are the numbers quoted in the user guide (``cross_validation.rst``).
+A third counts how often the normal approximation of that correlation's null fires on a
+Y that is noise. These are the numbers quoted in the user guide (``cross_validation.rst``);
+``tests/test_docs_stored_results.py`` holds the page to the stored file.
 
 Usage
 -----
-    python scripts/cv_criteria_recovery.py [n_datasets] [n_band_datasets]
+    python scripts/cv_criteria_recovery.py
 
-The defaults, 30 data sets per scenario and 40 per setting of the band study, give the
-quoted numbers; the full run takes about 20 minutes on four cores.
+writes ``docs/user_guide/data/cv_criteria_recovery.csv``, a column for each study: 30 data sets per scenario, 40 per
+setting of the band study and 1000 of the noise study, with the seeds 0, 1, 2, ... in each.
+It takes about six minutes in one process.
 """
 
 from __future__ import annotations
 
-import sys
 import warnings
+from importlib.metadata import version
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -31,6 +35,7 @@ import pandas as pd
 from process_improve.multivariate import PLS, compare_cv_criteria
 from process_improve.simulation import LatentStructure
 
+RESULTS = Path(__file__).resolve().parent.parent / "docs" / "user_guide" / "data" / "cv_criteria_recovery.csv"
 A_MAX = 5
 N_FRESH = 4000
 RULES = ["q2_max", "q2_1se", "van_der_voet", "score_correlation", "covariance_permutation", "subspace_stability"]
@@ -75,25 +80,26 @@ def one_data_set(process: LatentStructure, n: int, missing: float, seed: int) ->
     }
 
 
-def recovery_table(n_datasets: int) -> str:
-    """Markdown table: the fraction of data sets in which each rule recovers the structural truth."""
-    header = ["Scenario", "Truth", "Oracle A (mode)", *(f"`{r}`" for r in RULES)]
-    header += ["SPE alarms on fresh rows: model limit / refitted limit", "2 beat 1 on fresh rows", "median w1 tilt"]
-    lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
-    for name, (process, n, missing) in SCENARIOS.items():
-        runs = pd.DataFrame([one_data_set(process, n, missing, seed) for seed in range(n_datasets)])
-        oracle = runs["oracle"].mode().iloc[0]
-        cells = " | ".join(f"{np.mean(runs[r] == process.n_relevant):.0%}" for r in RULES)
-        lines.append(
-            f"| {name} | {process.n_relevant} | {oracle} ({np.mean(runs['oracle'] == oracle):.0%}) | {cells} | "
-            f"{runs['alarm_full'].mean():.3f} / {runs['alarm_refitted'].mean():.3f} | "
-            f"{int(runs['two_beats_one'].sum())} of {n_datasets} | {runs['w1_tilt_deg'].median():.1f} deg |"
-        )
-        print(lines[-1], flush=True)
-    return "\n".join(lines)
+def recovery(name: str, n_datasets: int) -> dict[str, float]:
+    """Summary of one scenario: how often each rule recovers the structural truth, and the fresh-row results."""
+    process, n, missing = SCENARIOS[name]
+    runs = pd.DataFrame([one_data_set(process, n, missing, seed) for seed in range(n_datasets)])
+    oracle = runs["oracle"].mode().iloc[0]
+    return {
+        "data sets": n_datasets,
+        "latent variables that drive Y": process.n_relevant,
+        "oracle components (mode)": oracle,
+        "fraction with that oracle": np.mean(runs["oracle"] == oracle),
+        **{f"fraction recovered by {rule}": np.mean(runs[rule] == process.n_relevant) for rule in RULES},
+        **{f"fraction with 2 components from {rule}": np.mean(runs[rule] == 2) for rule in RULES},
+        "alarm rate of the model limit": runs["alarm_full"].mean(),
+        "alarm rate of the refitted limit": runs["alarm_refitted"].mean(),
+        "data sets where 2 components beat 1": runs["two_beats_one"].sum(),
+        "median tilt of the first weight vector (deg)": runs["w1_tilt_deg"].median(),
+    }
 
 
-def slope_band_study(n_datasets: int) -> str:
+def slope_band_study(n_datasets: int) -> dict[str, float]:
     """How often a component with 0 < s_2 < 1/2 has a held-out correlation beating its null."""
     rows = []
     for n, k, b2, y_noise in [(50, 16, 0.25, 0.5), (50, 16, 0.4, 1.0), (50, 32, 0.25, 0.5), (200, 64, 0.25, 1.0)]:
@@ -109,16 +115,41 @@ def slope_band_study(n_datasets: int) -> str:
     runs = pd.DataFrame(rows)
     band = runs[(runs["s"] > 0) & (runs["s"] < 0.5)]
     above = runs[runs["s"] >= 0.5]
-    return (
-        f"0 < s_2 < 1/2: {int((band['p'] < 0.05).sum())} of {len(band)} components reach p < 0.05; "
-        f"s_2 >= 1/2: {int((above['p'] < 0.05).sum())} of {len(above)}."
-    )
+    return {
+        "components with 0 < s < 1/2": len(band),
+        "of those with 0 < s < 1/2, p < 0.05": (band["p"] < 0.05).sum(),
+        "components with s >= 1/2": len(above),
+        "of those with s >= 1/2, p < 0.05": (above["p"] < 0.05).sum(),
+    }
+
+
+def normal_approximation_study(n_datasets: int) -> dict[str, float]:
+    """How often the normal approximation calls the first held-out correlation significant when Y is noise."""
+    process, n, _ = SCENARIOS["S2: y is noise"]
+    fired = 0
+    for seed in range(n_datasets):
+        train = process.sample(n, random_state=seed)
+        result = compare_cv_criteria(
+            train.X, train.Y, max_components=1, random_state=seed, n_permutations=19, n_cv_permutations=0
+        )
+        fired += int(result.table.loc[1, "r_cv_p"] < 0.05)
+    return {"data sets": n_datasets, "alarm rate at a nominal 5%": fired / n_datasets}
+
+
+def main() -> None:
+    """Run the three studies and store their results."""
+    warnings.simplefilter("ignore")  # NIPALS convergence notes on noise components
+    studies = {
+        "normal approximation with a noise y": normal_approximation_study(1000),
+        **{name: recovery(name, 30) for name in SCENARIOS},
+        "slope band": slope_band_study(40),
+    }
+    RESULTS.parent.mkdir(exist_ok=True)
+    with RESULTS.open("w", encoding="utf-8", newline="\n") as file:
+        file.write(f"# scripts/cv_criteria_recovery.py, process-improve {version('process-improve')}\n")
+        file.write("# seeds 0, 1, 2, ... in each study\n")
+        pd.DataFrame(studies).to_csv(file, index_label="quantity", float_format="%.4g", lineterminator="\n")
 
 
 if __name__ == "__main__":
-    n_datasets = int(sys.argv[1]) if len(sys.argv) > 1 else 30
-    n_band = int(sys.argv[2]) if len(sys.argv) > 2 else 40
-    warnings.simplefilter("ignore")  # NIPALS convergence notes on noise components
-    print(recovery_table(n_datasets))
-    print()
-    print(slope_band_study(n_band))
+    main()
