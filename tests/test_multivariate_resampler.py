@@ -652,7 +652,7 @@ class TestPlotResults:
         fig = r.resample(show_progress=False).plot_results()
         assert (
             fig.layout.xaxis.title.text
-            == "Parameter Value (estimates with 3 of 10 rows left out; their spread is not the standard error)"
+            == "Parameter Value (estimates with 3 of 10 rows left out; summary() gives the standard error)"
         )
 
     @staticmethod

@@ -199,7 +199,7 @@ class Resampler:
         self.n_resamples = len(self.parameters)
         if self.n_resamples == 0:
             raise ValueError("No resamples were generated. Check your data and parameters.")
-        self._drew = f"estimates with {n_out} of {len(self.x)} rows left out; their spread is not the standard error"
+        self._drew = f"estimates with {n_out} of {len(self.x)} rows left out; summary() gives the standard error"
         self._error_per_spread = np.sqrt((len(self.x) - n_out) / n_out)
 
         return self
@@ -254,10 +254,10 @@ class Resampler:
         from the smallest to the largest resampled value. A vertical line can be added at the
         specified cutoff value. If `cutoff` is None, no vertical line is added.
 
-        The densities are of the resampled values, as the x-axis says. After a jackknife or a
-        fractional resampling their width is not the uncertainty of the estimate, so where a density
-        lies against the cutoff does not say how sure the estimate is: :meth:`summary` gives the
-        standard error.
+        The densities are of the resampled values, as the x-axis says. After a jackknife, or a
+        fractional resampling that leaves out other than half of the rows, their width is not the
+        uncertainty of the estimate, so where a density lies against the cutoff does not say how sure
+        the estimate is: :meth:`summary` gives the standard error.
         """
         parameters = pd.DataFrame(self.parameters)
 

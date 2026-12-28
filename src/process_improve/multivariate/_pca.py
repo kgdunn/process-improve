@@ -725,7 +725,8 @@ def _eastment_krzanowski_press(
     ``pcaMethods::Q2(type = "krzanowski")`` in R splits rows and columns in the same way,
     but takes the singular values of the model without the columns alone, in place of the
     geometric mean of the two models' used here, and centers and scales each fold model
-    again. Its number is therefore another one: 0.70 where this gives 0.60 above.
+    again. Its number is therefore another one: a Python port of its
+    code, not a run of R, gives 0.70 where this gives 0.60 above.
 
     Rows and columns are each split into ``n_folds`` groups rather than deleted
     one at a time, which costs ``2 * n_folds`` decompositions instead of
@@ -2008,7 +2009,9 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
             GlobalMin criterion Bro 2008 pairs with ekf - the component
             count with the lowest pooled PRESS. ``"1se"`` is the one-
             standard-error rule (needs the per-fold spread that ``"ekf"`` and
-            ``"ckf"`` report). ``"q2_increment"`` is the threshold
+            ``"ckf"`` report). On a noisy table it keeps fewer components
+            than are there more often than ``"min"`` does, with either
+            scheme. ``"q2_increment"`` is the threshold
             on the gain in cumulative :math:`Q^2` from PR #371;
             ``min_q2_increase`` sets it.
         min_q2_increase : float, default 0.01
