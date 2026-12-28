@@ -600,6 +600,7 @@ def _select_by_p_value(score: _Scorer, y: np.ndarray, rule: _PValues) -> tuple[f
             "residual degrees of freedom left over. Use direction='forward' or 'mixed'."
         )
     selected, steps = _by_p_value(score, y, start, rule)
+    # Fixed draw: the responses of noise behind the family-wise error rate.
     noise = np.random.default_rng([len(y), len(score.terms)]).standard_normal((_NOISE_DRAWS, len(y)))
     first = None
     if direction != "backward":

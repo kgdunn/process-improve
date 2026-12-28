@@ -63,10 +63,10 @@ def test_complexity_counts_match_their_budget(budget, offenders):
 
 @pytest.mark.integration
 def test_budget_is_still_above_the_target(budget):
-    """The v2.0 target must stay ahead of the budget, or it has been reached."""
+    """The target must stay ahead of the budget, or it has been reached."""
     total = sum(budget.BUDGET.values())
     assert total >= budget.TARGET_TOTAL, (
-        f"The #307 target of {budget.TARGET_TOTAL} by v{budget.TARGET_RELEASE} has been met "
+        f"The #307 target of {budget.TARGET_TOTAL} has been met "
         f"({total} breaches left). Set a new target in tools/complexity_budget.py."
     )
 

@@ -498,6 +498,7 @@ def _noise_p_values(error_df: int, n_tested: int, alpha_main: float, numerator_d
     from scipy.stats import f as f_dist  # noqa: PLC0415 - local import keeps scipy optional
     from scipy.stats import t as t_dist  # noqa: PLC0415
 
+    # Fixed draw: the reference distribution of the p-value of a second-order test.
     rng = np.random.default_rng([error_df, n_tested, numerator_df])
     error_ss = rng.chisquare(error_df, _NULL_DRAWS)
     contrasts = rng.standard_normal((_NULL_DRAWS, n_tested))
@@ -637,6 +638,7 @@ def _noise_smallest_p_values(n_main: int) -> np.ndarray:
 
     It depends on the number of main effects alone: they are independent and have one variance.
     """
+    # Fixed draw: the reference distribution of the smallest p-value.
     rng = np.random.default_rng([n_main, _NULL_DRAWS])
     squares = -np.sort(-(rng.standard_normal((_NULL_DRAWS, n_main)) ** 2), axis=1)
     return np.sort(_largest_first_log_p_values(squares).min(axis=1))
@@ -675,6 +677,7 @@ def _noise_every_active(terms: bytes, n_dims: int, n_terms: int) -> np.ndarray:
     them.
     """
     coordinates = np.frombuffer(terms).reshape(-1, n_dims)
+    # Fixed draw: the reference distribution of the test that every main effect is active.
     rng = np.random.default_rng([n_dims, n_terms, coordinates.shape[0]])
     statistics = []
     for _ in range(_EVERY_ACTIVE_DRAWS // _EVERY_ACTIVE_CHUNK):

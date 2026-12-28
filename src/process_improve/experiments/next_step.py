@@ -531,6 +531,7 @@ def _stands_out(
         f = (without - rss) / len(together) / s2
         return np.minimum(bonferroni, stats.f.sf(f, len(together), df))
 
+    # Fixed draw: the reference distribution of the critical value.
     null = statistic(np.random.default_rng(n).standard_normal((n, _NULL_DRAWS)))
     return bool(statistic(y[:, None])[0] < np.quantile(null, alpha))
 

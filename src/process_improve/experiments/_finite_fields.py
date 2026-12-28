@@ -83,8 +83,9 @@ def _irreducible_polynomial(p: int, n: int) -> tuple[int, ...]:
             for divisor in itertools.product(range(p), repeat=degree)
         ):
             return candidate
-    # Unreachable: an irreducible polynomial of every degree exists over every GF(p).
-    raise ValueError(f"No irreducible polynomial of degree {n} over GF({p}).")  # pragma: no cover
+    raise ValueError(  # pragma: no cover - an irreducible polynomial of every degree exists over every GF(p)
+        f"No irreducible polynomial of degree {n} over GF({p})."
+    )
 
 
 def _poly_mod(dividend: tuple[int, ...], divisor: tuple[int, ...], p: int) -> list[int]:

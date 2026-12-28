@@ -942,7 +942,8 @@ def _least_inflated_columns(
     past ``_LARGE_INFLATION`` is taken: the first in lexicographic order, then sets drawn at random. When none
     does, the set of the smallest largest inflation is. None says that no set of the first ones fits the model.
     """
-    k, rng = len(names), np.random.default_rng(0)  # a fixed seed: the same call takes the same columns
+    # Fixed sample: sets of columns to try, so the same call takes the same columns.
+    k, rng = len(names), np.random.default_rng(0)
     first = itertools.islice(itertools.combinations(range(n_columns), k), _COLUMN_SETS_TRIED)
     drawn = (tuple(sorted(rng.choice(n_columns, k, replace=False).tolist())) for _ in range(_DRAWN_COLUMN_SETS_TRIED))
     best = None

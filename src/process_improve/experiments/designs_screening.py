@@ -1205,7 +1205,8 @@ def _mixed_projection_columns(
         candidates = [c for s in order for c in groups[s]]
         one_greedy = len(first) * len(candidates) * sum(counts.values())  # a move for each column it adds
         seeds = candidates[: max(1, _EXHAUSTIVE_COLUMN_SEARCH // one_greedy)]
-        rng = np.random.default_rng(0)  # a fixed seed: the same factors take the same columns on every call
+        # Fixed sample: starts of a search for columns, so the same factors take the same columns on every call.
+        rng = np.random.default_rng(0)
         starts = [
             tuple(c for s in order for c in groups[s][: counts[s]]),
             tuple(c for s in order for c in groups[s][-counts[s] :]),

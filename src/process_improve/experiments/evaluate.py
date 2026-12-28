@@ -630,6 +630,7 @@ def _columns_the_rules_leave(req: _EvalRequest, X: np.ndarray, design_info: Desi
         return None
     if any(name not in req.design_df.columns for name in [f.name for f in region.factors]):
         return None
+    # Fixed sample: points of the region that show which columns the rules leave, so the answer does not vary.
     rng = np.random.default_rng(0)
     if region.rules is not None:
         frames = [region.sample_frame(_RULES_SAMPLE, rng)[region.names + region.rules.factors]]
@@ -686,9 +687,9 @@ def _compute_d_efficiency(ctx: _EvalContext) -> dict[str, Any]:
     if ctx.is_singular:
         return {"d_efficiency": None, "note": ctx.no_fit_note}
     sign, logdet = np.linalg.slogdet(ctx.XtX)
-    # X'X of full rank is positive definite; this only guards an ill-conditioned matrix
-    # that clears matrix_rank's tolerance yet gets a non-positive sign from slogdet.
-    if sign <= 0:  # pragma: no cover - belt and braces after the rank check
+    # X'X of full rank is positive definite, but it is in the factors' own units here: with columns of very
+    # different lengths that are also nearly collinear, rounding can turn the sign of its determinant.
+    if sign <= 0:
         return {"d_efficiency": None, "note": "X'X has non-positive determinant."}
     d_eff = 100.0 * np.exp(logdet / ctx.p) / ctx.N
     return {"d_efficiency": float(d_eff)}

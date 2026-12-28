@@ -55,3 +55,18 @@ def test_generate_omars_takes_random_state() -> None:
     pd.testing.assert_frame_equal(
         generate_omars(FACTORS, random_state=5).design, generate_omars(FACTORS, random_state=5).design
     )
+
+
+def test_the_blocks_of_a_replicated_split_plot_design_follow_random_state() -> None:
+    """Such a design keeps its run order, and its blocks were drawn from an unseeded generator whatever the seed."""
+    factors = [Factor(name=name, low=0, high=1) for name in "ABC"]
+
+    def runs(seed: int) -> pd.DataFrame:
+        return generate_design(
+            factors, "d_optimal", hard_to_change=["A"], budget=24, n_replicates=2, n_blocks=2, random_state=seed
+        ).design
+
+    first = [runs(1) for _ in range(4)]
+    assert "WholePlot" in first[0].columns
+    for again in first[1:]:
+        pd.testing.assert_frame_equal(first[0], again)

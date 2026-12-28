@@ -1544,6 +1544,7 @@ def evaluate_control_policies(  # noqa: PLR0913, PLR0915, C901 - one executed co
         record.update(_run_decision_points(simulator, correctors[group], z_row, decision_points, seed))
         corrected, first_k = record["corrected"], record["decision_point"]
         if include_adapted:
+            # Fixed sample: starts of the search, the same for every batch.
             best = simulator.optimal_trajectory(  # type: ignore[attr-defined]
                 z_row, n_knots=adapted_n_knots, n_starts=adapted_n_starts, random_state=0
             )

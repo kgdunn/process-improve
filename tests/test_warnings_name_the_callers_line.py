@@ -90,9 +90,12 @@ from process_improve.sensory import (
     choice_latent_class,
     choice_mixed_logit,
     detection_rate,
+    dunnett_vs_control,
     mixed_assessor_model,
+    tukey_hsd,
     validate_descriptive,
 )
+from process_improve.sensory import designed as _designed
 from process_improve.sensory import latent_class as _latent_class
 from process_improve.sensory import mixed_logit as _mixed_logit
 from process_improve.univariate import ttest_paired
@@ -307,6 +310,11 @@ def _panel(*, missing_cell: bool) -> pd.DataFrame:
     if missing_cell:
         panel = panel[~((panel["panelist_id"] == "P2") & (panel["product"] == "prod1"))]
     return panel
+
+
+def _dunnett_whose_fit_fails() -> object:
+    with mock.patch.object(_designed, "_scipy_dunnett", side_effect=np.linalg.LinAlgError("singular")):
+        return dunnett_vs_control(_panel(missing_cell=False), factor="product", control="prod0")
 
 
 def _descriptive_analysis_of_an_incomplete_panel() -> object:
@@ -962,6 +970,14 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
     "Sensory: scores off the assumed scale, to detection_rate": (
         lambda: detection_rate(_panel(missing_cell=False).assign(score=lambda panel: 10 * panel["score"])),
         r"detection_rate: 24 of 24 scores lie outside the scale from lo=0 to hi=10",
+    ),
+    "Sensory: an attribute whose Tukey fit fails": (
+        lambda: tukey_hsd(_panel(missing_cell=False).assign(score="absent"), factor="product"),
+        r"tukey_hsd leaves out the attribute 'A': its fit failed \(ValueError: could not convert string",
+    ),
+    "Sensory: an attribute whose Dunnett fit fails": (
+        _dunnett_whose_fit_fails,
+        r"dunnett_vs_control leaves out the attribute 'A': its fit failed \(LinAlgError: singular\)",
     ),
     "Chemistry: a limit of detection above detected values, to apply_transform": (
         lambda: apply_transform(_LIMIT_IN_ANOTHER_UNIT, lod={"compound": 50.0}),

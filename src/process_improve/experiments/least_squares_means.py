@@ -135,6 +135,7 @@ def _letters(means: dict[str, float], different: list[tuple[str, str]]) -> dict[
 def _dunnett(t_values: np.ndarray, correlation: np.ndarray, df: float, conflevel: float) -> tuple[np.ndarray, float]:
     """Return two-sided Dunnett p-values for the observed t's and the critical value, from the multivariate t."""
     k = len(t_values)
+    # Fixed draw: the randomized quadrature behind the p-values and the critical value.
     joint = stats.multivariate_t(shape=correlation, df=df, seed=_SEED)
 
     def inside(d: float) -> float:

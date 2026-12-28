@@ -214,9 +214,9 @@ def plot_all_batches_per_tag(  # noqa: PLR0912, PLR0913
     default_line_width = 2
     unique_items = list(df_dict.keys())
     n_colors = len(unique_items)
-    random.seed(13)
     colors = list(sns.husl_palette(n_colors))
-    random.shuffle(colors)
+    # Fixed sample: one order of the colors, so the same batches have the same colors in every plot.
+    random.Random(13).shuffle(colors)  # noqa: S311 - not a secret
     colors = [get_rgba_from_triplet(c, as_string=True) for c in colors]
     line_styles = {k: dict(width=default_line_width, color=v) for k, v in zip(unique_items, colors, strict=False)}
     for key, val in batches_to_highlight.items():
@@ -349,10 +349,10 @@ def colors_per_batch_id(
     """
     if color_map is None:
         color_map = partial(sns.color_palette, "hls")
-    random.seed(13)
     n_colors = len(batch_ids)
     colors = list(color_map(n_colors)) if not (use_default_color) else [(0.5, 0.5, 0.5)] * n_colors
-    random.shuffle(colors)
+    # Fixed sample: one order of the colors, so the same batches have the same color in each plot.
+    random.Random(13).shuffle(colors)  # noqa: S311 - not a secret
     colors = [get_rgba_from_triplet(c, as_string=True) for c in colors]
     color_assignment = {
         key: dict(width=default_line_width, color=val) for key, val in zip(list(batch_ids), colors, strict=False)

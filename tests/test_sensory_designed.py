@@ -508,14 +508,43 @@ def test_dunnett_skips_attributes_without_a_usable_control() -> None:
     ],
 )
 def test_a_failing_post_hoc_fit_skips_the_attribute(monkeypatch: pytest.MonkeyPatch, helper: str, run) -> None:
-    """A numerical failure inside a post-hoc test drops that attribute instead of aborting the table."""
+    """A numerical failure inside a post-hoc test drops that attribute, with a warning, and does not stop the table."""
     from process_improve.sensory import designed
 
     def fail(*args: object, **kwargs: object) -> None:
         raise np.linalg.LinAlgError("singular")
 
     monkeypatch.setattr(designed, helper, fail)
-    assert run(_degenerate_panel()).empty
+    with pytest.warns(UserWarning, match=r"leaves out the attribute 'A': its fit failed \(LinAlgError: singular\)"):
+        assert run(_degenerate_panel()).empty
+
+
+def test_an_attribute_that_cannot_be_read_is_named_and_the_others_keep_their_numbers(panel: pd.DataFrame) -> None:
+    """One attribute with a word among its scores was missing from the Tukey table without a word."""
+    alone = tukey_hsd(panel[panel["attribute"] == "A"], factor="formulation")
+    spoiled = panel.astype({"score": object})
+    spoiled.loc[spoiled.index[spoiled["attribute"] == "B"][0], "score"] = "absent"
+    with pytest.warns(
+        UserWarning, match=r"tukey_hsd leaves out the attribute 'B': its fit failed \(ValueError: "
+    ) as caught:
+        table = tukey_hsd(spoiled, factor="formulation")
+    assert len(caught) == 1
+    pd.testing.assert_frame_equal(table, alone)
+
+
+@pytest.mark.parametrize("level", ["control", "treated"])
+def test_a_word_in_any_group_leaves_dunnett_the_other_attributes(level: str) -> None:
+    """A word among the control's scores stopped the whole table: the control's mean was taken outside the guard."""
+    rng = np.random.default_rng(3)
+    rows = [(a, p, score) for a in "AB" for p in ("control", "treated") for score in rng.normal(5.0, 1.0, 6)]
+    clean = pd.DataFrame(rows, columns=["attribute", "product", "score"])
+    spoiled = clean.astype({"score": object})
+    spoiled.loc[spoiled.index[(spoiled["attribute"] == "B") & (spoiled["product"] == level)][0], "score"] = "absent"
+    with pytest.warns(UserWarning, match="dunnett_vs_control leaves out the attribute 'B'"):
+        table = dunnett_vs_control(spoiled, factor="product", control="control")
+    pd.testing.assert_frame_equal(
+        table, dunnett_vs_control(clean[clean["attribute"] == "A"], factor="product", control="control")
+    )
 
 
 def test_a_mean_from_one_score_has_no_interval() -> None:

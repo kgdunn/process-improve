@@ -1281,7 +1281,7 @@ class BioreactorSimulator:
             result = optimize.minimize(negative_titer, start, method="SLSQP", bounds=bounds)
             if best_result is None or result.fun < best_result.fun:
                 best_result = result
-        if best_result is None:  # pragma: no cover - n_starts >= 1 guarantees a result
+        if best_result is None:  # pragma: no cover - the nominal trajectory is always one of the starts
             raise RuntimeError("internal: the optimizer produced no result; this is a bug.")
 
         ph_set, temp_set = expand(best_result.x)
@@ -1437,6 +1437,7 @@ class BioreactorSimulator:
 
         for row, (batch_id, child) in enumerate(zip(batch_ids, child_rngs, strict=True)):
             if policy == "adapted":
+                # Fixed sample: starts of the search, the same for every batch.
                 requested = self.optimal_trajectory(
                     z_block.loc[batch_id], n_knots=n_knots, n_starts=n_starts, random_state=0
                 ).trajectory

@@ -43,9 +43,13 @@ therefore ranked under two models:
 | SEC-36 | No PEP 561 `py.typed` marker; published types invisible | Low | Low | done (v1.26.1) |
 | SEC-37 | No security disclosure policy (`SECURITY.md`) | Low | Low | done (v1.26.1) |
 
-> Note: SEC-16 through SEC-33 were tracked in their own PRs / CHANGELOG
-> entries and are not all transcribed into this table; the rows above resume
-> the running ledger from the latest audit pass.
+> Note: SEC-13, SEC-16 to SEC-21 and SEC-24 to SEC-33 have no row here. Each is
+> done: its issue is closed (SEC-13 is #261, SEC-16 to SEC-21 are #265 to #270,
+> SEC-24 to SEC-33 are #273 to #282), and `CHANGELOG.md` names it by its id.
+>
+> Each "Where" below gives the path and the lines at the time of the finding.
+> The package has since moved to `src/process_improve/`, and some of the files
+> named, such as `multivariate/methods.py`, were split into several.
 
 ---
 

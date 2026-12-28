@@ -167,9 +167,8 @@ BUDGET: dict[str, int] = {
     "PLR0915": 25,
 }
 
-#: Where the ratchet is headed: half of the 2026-06 baseline of 185, by v2.0.
+#: Where the ratchet is headed: half of the June 2026 baseline of 185. It was set for v2.0, which shipped above it.
 TARGET_TOTAL = 91
-TARGET_RELEASE = "2.0"
 
 #: Package directory the budget applies to. Tests, examples and notebooks are
 #: excluded: complexity there is a different (and largely accepted) trade-off.
@@ -325,7 +324,7 @@ def report(offenders: list[Offender], worst: int) -> str:
         "-" * 24,
         f"{'total':<9} {total:>6} {sum(BUDGET.values()):>7}",
         "",
-        f"Target: {TARGET_TOTAL} by v{TARGET_RELEASE} ({total - TARGET_TOTAL} to go).",
+        f"Target: {TARGET_TOTAL} ({total - TARGET_TOTAL} to go).",
         "",
         f"Worst {worst} offenders (ranked by how far past the threshold):",
     ]

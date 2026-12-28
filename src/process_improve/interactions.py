@@ -48,6 +48,7 @@ from collections.abc import Callable, Iterable, Sequence
 import numpy as np
 import pandas as pd
 
+from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
 from process_improve.multivariate._common import SpecificationWarning
 from process_improve.multivariate._preprocessing import _looks_prescaled
@@ -368,7 +369,7 @@ def stability_selection(
         for name in set(names):
             tally[name] += 1
 
-    rng = np.random.default_rng(seed)
+    rng = check_random_state(seed)
     half = len(x) // 2
     for _ in range(int(n_iter)):
         order = rng.permutation(len(x))

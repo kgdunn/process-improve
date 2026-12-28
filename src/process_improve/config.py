@@ -138,7 +138,7 @@ DEFAULTS: Final[dict[str, Any]] = {
     "max_factors_combinatorial": 15,  # 2**15 = 32k rows for full_factorial
     "max_regression_points": 5_000,  # repeated_median_slope is O(N^2)
     "max_matrix_rows": 10_000,  # fit_pca / fit_pls / data inputs
-    "max_matrix_cols": 500,  # SVD on 500 columns is the practical limit
+    "max_matrix_cols": 500,  # a chosen cap; an SVD can take more
     "max_formula_chars": 4_096,  # fit_linear_model formula string
     "max_formula_terms": 100,  # expanded patsy RHS terms
     "max_result_chars": 200_000_000,  # one tool result, as compact JSON (#1682)
@@ -283,8 +283,8 @@ class Settings:
     @property
     def max_factors_combinatorial(self) -> int:
         """Maximum ``k`` for combinatorial design generators (``ff2n``,
-        ``fullfact``, simplex centroid / lattice). Default 15 caps
-        ``2**k`` rows at ~32 KiB of memory per cell.
+        ``fullfact``, simplex centroid / lattice). The default of 15 allows
+        ``2**15`` = 32,768 rows of a two-level design, about 4 MB of floats.
         """
         return self._get("max_factors_combinatorial", _read_env_int)
 

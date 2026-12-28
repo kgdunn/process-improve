@@ -279,6 +279,7 @@ def _selected_null(rotation: _Rotation) -> np.ndarray:
     about 0.003 of it (two standard errors of the simulated quantile).
     """
     n_runs, n_terms = rotation.alone.shape
+    # Fixed draw: the reference distribution of the margins and p-values.
     rng = np.random.default_rng([n_runs, n_terms])
     batch = max(1, _BATCH_CELLS // (n_runs * n_terms))
     ratios = []
@@ -295,6 +296,7 @@ def independent_null(m: int) -> np.ndarray:
     The null distribution of Lenth's t-ratios in an orthogonal design, as Ye and Hamada (2000)
     tabulate its quantiles. The contrasts are exchangeable, so any column is a sample of one ratio.
     """
+    # Fixed draw: the reference distribution of the margins and p-values.
     sizes = np.abs(np.random.default_rng(m).standard_normal((_NULL_DRAWS, m)))
     return sizes / _pseudo_standard_error(sizes)[:, None]
 

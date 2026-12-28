@@ -167,6 +167,7 @@ def _breusch_pagan_p_value(exog: np.ndarray, statistic: float) -> float | None:
     """
     n = len(exog)
     basis = _orthonormal(exog[np.lexsort(exog.T)])
+    # Fixed draw: the reference distribution of the p-value.
     rng = np.random.default_rng([n, basis.shape[1]])
     most = int(np.clip(10_000_000 // n, _NULL_DRAWS // 10, _NULL_DRAWS))
     batch = min(1000, max(1_000_000 // n, 1))
