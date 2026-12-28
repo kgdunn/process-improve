@@ -133,8 +133,10 @@ def test_the_organization_s_answers_are_what_the_server_and_the_record_say():
     packages = json.loads(source("checked.json"))["packages"]
     number = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"][len(packages)]
     assert f"against {number} open-source packages in R and Python" in answers
-    tests = re.search(r"checked by (about [\d,]+) automated tests", " ".join(source("FEATURES.md").split()))[1]
-    assert f"{tests.capitalize()} automated tests pass before a version is published." in answers
+    tests = re.search(r"checked by (about [\d,]+) automated tests of the app", " ".join(source("FEATURES.md").split()))[
+        1
+    ]
+    assert f"{tests.capitalize()} automated tests of the app pass before a version is published." in answers
 
 
 def test_the_answers_have_none_of_the_words_kept_for_the_folds():

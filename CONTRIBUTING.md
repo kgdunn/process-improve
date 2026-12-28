@@ -665,6 +665,11 @@ that breaks these rules. Run it before you push:
 uv run pytest tests/test_reference_catalogue.py --no-cov -k "cause or incorrect_option or plain_name"
 ```
 
+**The validation pages count these numbers.** A case or a cause that changes a count changes it in
+`docs/validation.rst` and `web/validation.html` too, written by hand:
+`uv run pytest tests/test_docs_validation.py tests/web/page/test_validation.py tests/web/page/test_welcome.py --no-cov`
+fails with today's number until each page has it.
+
 **A response measured as a curve** (a time course, a profile or a spectrum per run) is one
 response, named for the whole curve, with a `curve` key. Its points are columns of the run table,
 one row per run as for every other response. `curve.columns` lists them in order along the curve,
