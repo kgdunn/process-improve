@@ -1475,9 +1475,10 @@ What a careful reader, or an organization, asks before using a tool.
     Factorial's design measures the package's too. The packages are FrF2, DoE.base, rsm and
     daewr in R, and pydoe, dexpy, OApackage and definitive-screening-design in
     Python.
-- **Tested before you see it.** Every change is checked by about 5,400 automated tests (Dec
-  2026), and only a version that passes is published.
-  - *Details:* The tests cover the page's logic, every call into Python, the page in a real
+- **Tested before you see it.** Every change is checked by about 6,000 automated tests of
+  the app (Dec 2026), and only a version that passes is published.
+  - *Details:* The count is of the app's own tests, in Python and in JavaScript, and leaves out
+    those of the library. The tests cover the page's logic, every call into Python, the page in a real
     browser, and the app under real WebAssembly. A build is sent to factori.al after it
     passes its smoke tests, and is tested there again, and every week.
 - **A faulty version can be taken back at once.**
@@ -1874,4 +1875,6 @@ The app does not have these, so do not describe it as having them.
   the app, the design catalog, the concept map, the multivariate workbench and Second opinion
   each say so and how to turn it on, rather than wait for ever.
 - A language other than English.
-- Browsers other than Chromium in its automated tests.
+- Every automated test in every browser. The tests of the pages run in Chromium. Those of the
+  forms, the run sheet, the layout and Second opinion run in WebKit too, which is Safari's
+  engine. None run in Firefox.
