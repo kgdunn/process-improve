@@ -522,3 +522,44 @@ def test_a_mixture_s_trade_offs_list_the_best_blend_as_another_when_the_chart_is
     first = found["alternatives"][0]["settings"]
     assert sum(first.values()) == pytest.approx(1.0, abs=1e-6)
     assert [first[n] for n in "ABC"] == pytest.approx([best[n] for n in "ABC"], abs=0.05)
+
+
+def test_bounds_that_leave_no_blend_far_enough_are_said_to_be_why_none_is_listed(api):
+    """Each of A, B and C from 0.2 to 0.5: swapping A and B gives as good a blend, 0.28 away, which no search lists."""
+    _, wide = two_blended(api)
+    whole = api.ok("api_trade_offs", {**wide, "at": api.ok("api_balance", wide)["coded"]})
+    assert whole["too_close"] is False, "with no bounds there is room"
+
+    factors = [{"name": n, "low": 0.2, "high": 0.5, "units": ""} for n in "ABC"]
+    responses = [{"name": "y", "goal": "maximize"}, {"name": "z", "goal": "minimize"}]
+    held = held_of(
+        api.ok("api_make_design", {"design_type": "extreme_vertices", "factors": factors, "responses": responses})
+    )
+    x = run_sheet(held)
+    y = 100 * (x["A"] - x["B"]) ** 2 - 40 * x["C"] + 0.3 * x["A"]
+    sent = {**held, "responses": y.tolist(), "more_responses": {"z": (10 * x["C"] + 0.1 * x["A"]).tolist()}}
+    at = api.ok("api_balance", sent)["coded"]
+    assert at == pytest.approx({"A": 0.3, "B": 0.5, "C": 0.2}, abs=1e-3)
+    found = api.ok("api_trade_offs", {**sent, "at": at})
+    assert (found["alternatives"], found["too_close"]) == ([], True)
+    blends, d = pd.DataFrame(found["candidates"]["settings"]), np.array(found["candidates"]["d"])
+    swapped = (blends["A"] > 0.45) & (blends["C"] < 0.23)
+    assert d[swapped].max() > 0.95 * d.max(), "there is one nearly as good, which the chart does show"
+
+
+def test_a_corner_far_enough_from_the_balanced_blend_is_not_said_to_be_left_out_by_the_bounds(api):
+    """Four components up to 0.5: half of two of them is 0.5 from the even blend, and blends drawn at random are not."""
+    factors = [{"name": n, "low": 0.0, "high": 0.5, "units": ""} for n in "ABCD"]
+    responses = [{"name": "y", "goal": "maximize"}, {"name": "z", "goal": "minimize"}]
+    plan = {"design_type": "extreme_vertices", "factors": factors, "responses": responses}
+    held = held_of(api.ok("api_make_design", {**plan, "mixture_model": "scheffe_quadratic"}))
+    x = run_sheet(held)[list("ABCD")].astype(float).to_numpy()
+    off = ((x - [0.26, 0.24, 0.25, 0.25]) ** 2).sum(axis=1)
+    sent = {**held, "responses": (60 - 90 * off).tolist(), "more_responses": {"z": (20 + 40 * off).tolist()}}
+    at = api.ok("api_balance", sent)["coded"]
+    balanced = np.array([at[n] for n in "ABCD"])
+    assert np.linalg.norm(x - balanced, axis=1).max() > 0.5, "a blend of the design lies that far"
+    found = api.ok("api_trade_offs", {**sent, "at": at})
+    drawn = np.column_stack([found["candidates"]["settings"][n] for n in "ABCD"])
+    assert np.linalg.norm(drawn - balanced, axis=1).max() < 0.5
+    assert (found["alternatives"], found["too_close"]) == ([], False)

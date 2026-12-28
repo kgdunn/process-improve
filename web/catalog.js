@@ -515,7 +515,7 @@ function limitedCampaign(design, detail, limit) {
   campaign.design.facts.notes = [
     ...campaign.design.facts.notes,
     outside.length
-      ? `${which} outside your limits on the settings: choose the D-optimal or I-optimal design to make runs inside them.`
+      ? `${which} outside your limits on the settings: choose the D-, I- or A-optimal design to make runs inside them.`
       : "Every run is inside your limits on the settings.",
   ];
   return campaign;
@@ -1017,7 +1017,7 @@ function detailBody(design, detail) {
   if (outcome) {
     body.push(element("p", { class: outcome.judged && outcome.outside.length ? "detail__warn" : "hint", text: limitLine(limit, outcome, design.n_runs) }));
     if (opensWithLimit(design, detail, limit) && outcome.outside.length) {
-      body.push(element("p", { class: "hint", text: "Factorial opens it with the limit in its factors' own units, marks the runs outside it, and makes a D-optimal or I-optimal design inside it on request." }));
+      body.push(element("p", { class: "hint", text: "Factorial opens it with the limit in its factors' own units, marks the runs outside it, and makes a D-, I- or A-optimal design inside it on request." }));
     }
   }
 

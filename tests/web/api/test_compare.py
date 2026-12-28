@@ -7,6 +7,8 @@ each design that can fit the model.
 
 from __future__ import annotations
 
+import re
+
 import numpy as np
 import pytest
 
@@ -173,6 +175,22 @@ def test_with_limits_only_the_designs_that_keep_to_them_are_compared(api, bootst
     for item in plan["designs"]:
         assert item["spec"]["constraints"] == [{"expression": "T + 25 * P <= 250", "type": "linear"}]
     assert plan["notes"][0] == bootstrap.LIMITED_DESIGNS
+
+
+def test_every_design_the_page_names_as_keeping_to_limits_does_and_no_other(api, bootstrap):
+    """T + 25 P <= 250 over the ranges: each design is made and its runs read, or it is refused."""
+    keep = []
+    for kind in bootstrap.DESIGNS:
+        reply = api.reply("api_make_design", {"design_type": kind, "factors": FACTORS, "constraints": LIMITS})
+        if reply["ok"]:
+            runs = run_sheet(reply["result"])
+            assert (runs["T"] + 25 * runs["P"] <= 250 + 1e-9).all(), kind
+            keep.append(kind)
+        else:
+            assert bootstrap.KEEPS_LIMITS in reply["error"], kind
+    assert keep == ["d_optimal", "i_optimal", "a_optimal"]
+    for said in (bootstrap.LIMITED_DESIGNS, bootstrap.KEEPS_LIMITS):
+        assert re.findall(r"[A-Z]-", said) == ["D-", "I-", "A-"]
 
 
 def test_a_comparison_with_limits_is_scored_over_the_settings_that_can_be_run(api):

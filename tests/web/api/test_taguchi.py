@@ -201,7 +201,7 @@ def test_an_array_takes_no_limits_on_the_settings(api):
     request = {"design_type": "taguchi", "factors": FACTORS, "constraints": [{"expression": "T + 25*P <= 250"}]}
     assert api.error("api_make_design", request) == (
         "The Taguchi orthogonal array design cannot keep its runs inside limits on the settings: choose the "
-        "D-optimal or I-optimal design, or remove the limits."
+        "D-, I- or A-optimal design, or remove the limits."
     )
 
 

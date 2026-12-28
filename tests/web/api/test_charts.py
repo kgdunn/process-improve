@@ -391,3 +391,32 @@ def test_each_average_has_the_model_s_interval_for_the_mean_at_its_setting(api):
             row = statsmodels.add_constant(x.assign(**{name: words[at]}), has_constant="add").mean().to_frame().T
             expected = fit.get_prediction(row).conf_int(alpha=0.05)[0]
             np.testing.assert_allclose([low, high], expected, rtol=1e-9, err_msg=f"{name} at {at}")
+
+
+@pytest.mark.parametrize(
+    ("low", "high", "said"),
+    [
+        (1000, 1005, ["1000", "1002.5", "1005"]),
+        (10000, 10050, ["10000", "10025", "10050"]),
+        (5000, 10000, ["5000", "7500", "10000"]),
+        (-0.0102, -0.0101, ["-0.0102", "-0.01015", "-0.0101"]),
+        (150, 200, ["150", "175", "200"]),
+        (0, 1 / 3, ["0", "0.1667", "0.3333"]),
+    ],
+)
+def test_a_tick_names_the_setting_that_is_there(api, bootstrap, low, high, said):
+    """Each tick, read back, is its place on the axis to a hundredth of the range, however far that is from zero."""
+    factors = [{"name": "Q", "low": low, "high": high, "units": ""}, {"name": "B", "low": 0, "high": 1, "units": ""}]
+    held = held_of(api.ok("api_make_design", {"design_type": "ccd", "factors": factors, "response": "y"}))
+    q = coded(run_sheet(held), factors)
+    y = (50 + 4 * q["Q"] - 3 * q["B"] - 2 * q["Q"] ** 2).round(4).tolist()
+    drawn = api.ok("api_plots", {**held, "responses": y})["figures"]
+    (axis,) = [
+        axis
+        for axis in (json.loads(drawn["contour"])["layout"][f"{a}axis"] for a in "xy")
+        if axis["title"]["text"] == "Q"
+    ]
+    assert axis["ticktext"] == said
+    for place, tick in zip((low, (low + high) / 2, high), axis["ticktext"], strict=True):
+        assert float(tick) == pytest.approx(place, abs=0.005 * (high - low))
+    assert bootstrap._setting_words({**factors[0], "type": "numeric"}, 0.0) == said[1]

@@ -238,7 +238,7 @@ A limit on the settings, typed beside the list in coded units (``A + B <= 1``, w
 first factor and ``B`` its second), keeps the designs whose every run meets it. A design's page marks
 the runs outside the limit, and opens the design in Factorial with the limit written in the design's
 own factors and units. There, the run sheet's notes name the runs outside the limit, and the
-D-optimal and I-optimal designs make runs inside it.
+D-, I- and A-optimal designs make runs inside it.
 
 Proposing a design or a case study
 ----------------------------------

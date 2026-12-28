@@ -117,7 +117,7 @@ def test_the_limits_name_the_runs_they_rule_out_and_not_the_runs_beyond_a_range(
     """A + B <= 1 rules out the corners with A and B high and the axial runs past 1; the other axial runs meet it."""
     result = api.ok("api_make_design", given(CCD, constraints=[{"expression": "A + B <= 1"}]))
     assert result["facts"]["notes"][-1] == (
-        "Runs 7, 8, 10 and 12 are outside your limits on the settings: choose the D-optimal or I-optimal design "
+        "Runs 7, 8, 10 and 12 are outside your limits on the settings: choose the D-, I- or A-optimal design "
         "to make runs inside them."
     )
     assert result["spec"]["constraints"] == [{"expression": "A + B <= 1", "type": "linear"}]
