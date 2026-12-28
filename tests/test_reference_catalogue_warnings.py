@@ -6,9 +6,11 @@ working on it, would pass unseen. Here every fit of the catalog is made again wi
 ``reference_catalogue_warnings.txt``: one line for each case that warns or falls back, with its source, the analyses a
 fit ended on when not the full list, and each warning's class and first words, its numbers written ``#``.
 
-Two warnings of other packages are left out, as they come and go with their versions and the processor: NumPy's of its
-arithmetic ("divide by zero encountered in ..."), which a fit with no residual degrees of freedom sets off or not by
-the last digit of a residual, and statsmodels' ``SingularMatrixWarning``, new in its version 0.15.
+Three warnings of other packages are left out, as they come and go with their versions and the processor. NumPy's of
+its arithmetic ("divide by zero encountered in ...") and statsmodels' "covariance of constraints does not have full
+rank" are set off or not by the last digit of a residual: a fit with no residual degrees of freedom has a residual
+variance of 0, which the arithmetic gives as a number near 1e-30 on one processor and as exactly 0 on another, and only
+the exact 0 has no rank. The third is statsmodels' ``SingularMatrixWarning``, new in its version 0.15.
 """
 
 from __future__ import annotations
@@ -18,18 +20,21 @@ import warnings
 from pathlib import Path
 
 import pytest
+from statsmodels.tools.sm_exceptions import ValueWarning
 
 from process_improve.experiments import reference_catalogue
 
 RECORD = Path(__file__).with_name("reference_catalogue_warnings.txt")
 FULL = ", ".join(reference_catalogue._ANALYSES)
 NUMBER = re.compile(r"\d+(?:\.\d+)?(?:e[-+]?\d+)?")
+#: statsmodels' warning of a Wald test whose constraints have a covariance of exactly 0 (see the module's docstring).
+ROUND_OFF_RANK = "covariance of constraints does not have full rank"
 
 
 def _said(warning: warnings.WarningMessage) -> str | None:
     """Return a warning as the record has it, or ``None`` for one that depends on the versions and the processor."""
     words, name = " ".join(str(warning.message).split()), warning.category.__name__
-    if name == "SingularMatrixWarning" or " encountered in " in words:
+    if name == "SingularMatrixWarning" or " encountered in " in words or words.startswith(ROUND_OFF_RANK):
         return None
     return f"{name}: {NUMBER.sub('#', words)[:60].rstrip(' .')}"
 
@@ -82,3 +87,24 @@ def test_the_record_is_sorted_and_names_sources_of_the_catalog():
     lines = RECORD.read_text(encoding="utf-8").splitlines()
     assert lines == sorted(set(lines))
     assert {line.split(" | ")[0] for line in lines} <= reference_catalogue.reference_sources().keys()
+
+
+@pytest.mark.parametrize(
+    ("category", "message", "kept"),
+    [
+        (
+            ValueWarning,
+            "covariance of constraints does not have full rank. The number of constraints is 1, but rank is 0",
+            False,
+        ),
+        (RuntimeWarning, "divide by zero encountered in scalar divide", False),
+        (RuntimeWarning, "The model matrix has 6 terms but rank 3, so some are aliased.", True),
+    ],
+    ids=["a variance of exactly 0", "arithmetic", "the library's own"],
+)
+def test_a_warning_that_the_last_digit_of_a_residual_decides_is_not_recorded(category, message, kept):
+    """A case of the NIST handbook gave the first of these on macOS alone: its residual variance is exactly 0 there."""
+    with warnings.catch_warnings(record=True) as given:
+        warnings.simplefilter("always")
+        warnings.warn(message, category, stacklevel=1)
+    assert (_said(given[0]) is not None) == kept
