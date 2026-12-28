@@ -83,6 +83,18 @@ def indices_by_quadrature(fit: GaussianProcessFit, ranges: dict, nodes: int = 40
 @pytest.mark.dataset
 class TestMontgomeryExample114:
     def test_the_estimates_are_jmp_s(self, plume_fit):
+        """Each tolerance is what the design points, printed to three decimals, allow: 1.5 to 2.1 times the gap.
+
+        The gaps from the printed fit are 0.5% in theta of ``x_axis``, 6.7% in that of ``r_axis``, 0.24% in
+        mu, 1.1% in sigma^2 and 0.024 in -2 log L. They are not the search's: at the printed theta the same
+        runs give mu = 737.58 against the printed 734.55, a gap of 3.04, and sigma^2 = 209499 against 212205.
+        Nor are they the response's rounding: it is printed to 0.01, and mu is a weighted sum of the responses
+        whose weights have absolute values that add up to 6.02, so that rounding moves mu by 0.03 at most.
+
+        The inputs explain them. Rounding to 0.001 moves an ``x_axis`` setting by up to 1% of its value and an
+        ``r_axis`` setting by up to 4% (0.0005 in 0.013). Over 200 random sets of settings that round to the
+        printed ones, mu at the printed theta went from 676 to 765. A tighter test needs the source's own digits.
+        """
         theta = dict(zip(plume_fit.inputs, plume_fit.theta, strict=True))
         assert theta["x_axis"] == pytest.approx(65.40254, rel=0.01)
         assert theta["r_axis"] == pytest.approx(3603.2483, rel=0.1)  # the likelihood is flat along it: see below
