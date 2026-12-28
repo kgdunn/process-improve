@@ -340,7 +340,11 @@ def _dispatch_optimal_family(
         very_hard_to_change=kwargs.get("very_hard_to_change"),
         crossed=kwargs.get("crossed", False),
     )
-    return _dispatch_optimal(criterion, request)
+    runs, meta = _dispatch_optimal(criterion, request)
+    if not (request.hard_to_change or request.very_hard_to_change):  # a split-plot design's plots are not the runs
+        for key in {"trace_criterion", "max_prediction_variance"} & meta.keys():
+            meta[key] /= kwargs.get("n_replicates", 1)  # of the finished design: each replicate of the runs divides it
+    return runs, meta
 
 
 def _dispatch_alias_optimal(

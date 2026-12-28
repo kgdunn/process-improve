@@ -96,6 +96,21 @@ def test_the_reported_average_of_a_crossed_mixture_model_is_that_of_evaluate_des
     assert design.metadata["trace_criterion"] == pytest.approx(expected, rel=1e-9)
 
 
+@pytest.mark.parametrize(
+    ("criterion", "key", "metric", "found"),
+    [
+        ("i_optimal", "trace_criterion", "average_prediction_variance", "average_prediction_variance"),
+        ("g_optimal", "max_prediction_variance", "g_efficiency", "max_prediction_variance"),
+    ],
+)
+def test_the_reported_values_of_a_replicated_design_are_of_all_its_runs(criterion, key, metric, found):
+    options = {"budget": 14, "n_replicates": 2, "model_type": "main_effects", "random_state": 1}
+    design = generate_design(box("AB"), criterion, **options)
+    assert design.n_runs == 14
+    expected = evaluate_design(design, model="main_effects", metric=metric, integration="exact")[found]
+    assert design.metadata[key] == pytest.approx(expected, rel=1e-9)
+
+
 def quadratic_in_three(x: np.ndarray) -> np.ndarray:
     """Return the model rows of the quadratic model in three factors."""
     pairs = [x[:, i] * x[:, j] for i, j in itertools.combinations(range(3), 2)]
@@ -223,13 +238,13 @@ def test_the_maximum_of_a_first_order_model_is_at_the_corners():
 
 
 def test_the_maximum_of_a_quadratic_model_is_that_of_a_fine_grid():
-    """An unbalanced set of runs, whose largest variance is on an edge between the corners."""
+    """Unbalanced runs: the largest variance of all nine is at a corner, and of seven of them it is not."""
     runs = np.array([[-1, -1], [1, -1], [-1, 1], [1, 1], [-1, 0.2], [1, 0.1], [0, -1], [0.1, 1], [0, 0]])
     starts = np.vstack([np.random.default_rng(1).uniform(-1, 1, (50, 2)), list(itertools.product([-1, 1], repeat=2))])
     for design in (runs, runs[[0, 1, 2, 3, 8, 7, 5]]):
         found = climbed(box("AB"), design, "quadratic", starts)
         assert found == pytest.approx(refined_grid_maximum(design), rel=1e-6)
-        assert found >= variance_of(design, starts).max()
+        assert found >= variance_of(design, starts).max() * (1 - 1e-9)  # the first design's largest is at a start
 
 
 @pytest.mark.slow

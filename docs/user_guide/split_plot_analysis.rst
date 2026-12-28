@@ -305,8 +305,9 @@ assume and in their default model:
      - 1.0
      - ``"quadratic"``
 
-The first three are in ``process_improve.experiments.designs_split_plot``; give their options
-the ratio an earlier experiment estimated, such as the 9.4 of the corrosion experiment. Both take ``constraints`` and
+``split_plot_design``, ``strip_plot_design`` and ``split_split_plot_design`` are in
+``process_improve.experiments.designs_split_plot``; give their options the ratio an earlier experiment
+estimated, such as the 9.4 of the corrosion experiment. Nested and crossed designs both take ``constraints`` and
 ``fixed_runs``; a candidate set and blocks are not yet taken with two kinds of plot.
 
 How the analysis works

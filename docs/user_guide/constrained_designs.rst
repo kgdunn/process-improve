@@ -594,7 +594,9 @@ moments, and for a G-optimal design ``max_prediction_variance``, the largest one
 from the best points. ``metadata["integration"]`` is then ``"exact"`` and
 ``metadata["max_search"]`` ``"optimize"``. Each is ``"sample"`` where the region has a curved
 limit, a rule on a categorical factor or a factor that can be left out, and
-``"candidates"`` over a candidate set of your own.
+``"candidates"`` over a candidate set of your own. A ``"sample"`` value is that of the points the
+search drew, 20,000 for the average and 3,000 for the largest, so it moves with the seed: the
+average of one design by about half a percent over 20 seeds.
 
 .. code-block:: python
 
