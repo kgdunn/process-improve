@@ -508,6 +508,105 @@ class TestResamplerReproducibility:
 
 
 # ---------------------------------------------------------------------------
+# summary
+# ---------------------------------------------------------------------------
+
+
+class _Regression(BaseEstimator):
+    """Least squares of y1 on f1, and the mean of f1."""
+
+    def __init__(self, dummy: int = 1) -> None:
+        self.dummy = dummy
+
+    def fit(self, X: DataFrameDict, y: object | None = None) -> _Regression:  # noqa: ARG002
+        x, response = X["F"]["main"]["f1"].to_numpy(), X["Y"]["out"]["y1"].to_numpy()
+        self.mean_ = float(x.mean())
+        self.slope_ = float((x - x.mean()) @ response / ((x - x.mean()) @ x))
+        return self
+
+
+def _mean_and_slope(model: _Regression) -> dict[str, float]:
+    return {"mean": model.mean_, "slope": model.slope_}
+
+
+def _xy(rows: int) -> tuple[np.ndarray, np.ndarray, DataFrameDict]:
+    """Return x, y and the container of both, for a straight line with noise."""
+    rng = np.random.default_rng(11)
+    x = rng.standard_normal(rows)
+    y = 2.0 * x + rng.standard_normal(rows)
+    blocks = {"F": {"main": pd.DataFrame({"f1": x})}, "Y": {"out": pd.DataFrame({"y1": y})}}
+    return x, y, DataFrameDict(blocks)
+
+
+class TestSummary:
+    def test_the_jackknife_standard_errors_in_closed_form(self) -> None:
+        """For a mean it is ``s / sqrt(N)``; for a slope it follows from the residuals and leverages.
+
+        Leaving out row i moves a least-squares slope by ``(x_i - xbar) e_i / (Sxx (1 - h_i))``.
+        """
+        x, y, blocks = _xy(25)
+        r = Resampler(_Regression(), blocks, _mean_and_slope).resample(show_progress=False)
+        table = r.summary()
+
+        centered = x - x.mean()
+        sxx = centered @ centered
+        slope = centered @ y / sxx
+        residual = y - y.mean() - slope * centered
+        moved = centered * residual / (sxx * (1 - 1 / 25 - centered**2 / sxx))
+        slope_error = np.sqrt(24 / 25 * np.sum((moved - moved.mean()) ** 2))
+
+        assert list(table.columns) == ["estimate", "standard_error"]
+        assert list(table.index) == ["mean", "slope"]
+        np.testing.assert_allclose(table["estimate"], [x.mean(), slope], rtol=1e-9)
+        np.testing.assert_allclose(table["standard_error"], [x.std(ddof=1) / 5, slope_error], rtol=1e-9)
+
+    def test_the_bootstrap_standard_error_is_the_spread_of_the_estimates(self) -> None:
+        x, _, blocks = _xy(25)
+        r = Resampler(_Regression(), blocks, _mean_and_slope, use_jackknife=False, bootstrap_rounds=40, random_state=0)
+        table = r.resample(show_progress=False).summary()
+        means = [p["mean"] for p in r.parameters]
+        assert len(means) == 40
+        assert table.loc["mean", "standard_error"] == pytest.approx(np.std(means, ddof=1), rel=1e-9)
+        assert table.loc["mean", "estimate"] == pytest.approx(x.mean(), rel=1e-9)  # of all rows, not the mean of draws
+
+    def test_one_bootstrap_round_has_no_standard_error(self) -> None:
+        _, _, blocks = _xy(25)
+        r = Resampler(_Regression(), blocks, _mean_and_slope, use_jackknife=False, bootstrap_rounds=1, random_state=0)
+        table = r.resample(show_progress=False).summary()
+        assert table["standard_error"].isna().all()
+        assert table["estimate"].notna().all()
+
+    @pytest.mark.parametrize(("fraction", "left_out"), [(0.1, 30), (0.5, 150), (0.8, 240)])
+    def test_the_fractional_standard_error_does_not_follow_the_fraction(self, fraction: float, left_out: int) -> None:
+        """The delete-d jackknife of a mean is ``s / sqrt(N)`` for every d, here estimated from 300 subsets.
+
+        The standard deviation of 300 draws is known to 1 / sqrt(600) = 4% (one standard deviation).
+        """
+        x, _, blocks = _xy(300)
+        r = Resampler(
+            _Regression(), blocks, _mean_and_slope, use_jackknife=False, fraction_excluded=fraction, random_state=1
+        )
+        got = r.resample(show_progress=False).summary().loc["mean", "standard_error"]
+        spread = np.std([p["mean"] for p in r.parameters], ddof=1)
+        assert got == pytest.approx(np.sqrt((300 - left_out) / left_out) * spread, rel=1e-9)
+        assert got == pytest.approx(x.std(ddof=1) / np.sqrt(300), rel=0.16)
+
+    def test_parameters_without_names_are_numbered(self) -> None:
+        """An accessor that returns an array, or one number, gives rows labeled by position."""
+        x, _, blocks = _xy(12)
+        error = x.std(ddof=1) / np.sqrt(12)
+        for accessor in (lambda m: np.array([m.mean_, -m.mean_]), lambda m: m.mean_):
+            table = Resampler(_Regression(), blocks, accessor).resample(show_progress=False).summary()
+            assert list(table.index) == list(range(len(table)))
+            np.testing.assert_allclose(table["standard_error"], error, rtol=1e-9)
+
+    def test_nothing_resampled_has_no_summary(self, tiny_dfd: DataFrameDict) -> None:
+        r = Resampler(_StubEstimator(), tiny_dfd, _accessor)
+        with pytest.raises(ValueError, match=r"^Nothing was resampled yet: call resample\(\) before summary\(\)\.$"):
+            r.summary()
+
+
+# ---------------------------------------------------------------------------
 # plot_results
 # ---------------------------------------------------------------------------
 
@@ -539,6 +638,7 @@ class TestPlotResults:
         )
         r.bootstrap(show_progress=False)
         fig = r.plot_results(cutoff=0.5)
+        assert fig.layout.xaxis.title.text == "Parameter Value (bootstrap estimates)"
         # The added vertical line should appear in the figure layout shapes.
         shapes = fig.layout.shapes
         assert len(shapes) >= 1
@@ -590,7 +690,10 @@ class TestPlotResults:
         assert layout.title.text == "Resampling Results"
         assert layout.font.size == 16
         assert layout.plot_bgcolor == "white"
-        assert layout.xaxis.title.text == "Parameter Value"
+        assert (
+            layout.xaxis.title.text
+            == "Parameter Value (leave-one-out estimates; their spread is not the standard error)"
+        )
         assert layout.yaxis.title.text == "Parameter Index"
         for axis in (layout.xaxis, layout.yaxis):
             assert (axis.showgrid, axis.zeroline, axis.showticklabels) == (True, False, True)

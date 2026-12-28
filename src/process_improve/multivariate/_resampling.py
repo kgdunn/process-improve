@@ -3,7 +3,7 @@
 
 Holds :class:`Resampler`, which rebuilds an estimator across jackknife,
 bootstrap or fractional resamples of a :class:`DataFrameDict` and summarizes the
-spread of a chosen parameter.
+spread of a chosen parameter, and its standard error.
 """
 
 from __future__ import annotations
@@ -112,6 +112,10 @@ class Resampler:
 
         self.parameters: list = []
         self.n_resamples = 0
+        # What the resampling that filled ``parameters`` drew, for the plot, and the standard error of an
+        # estimate per standard deviation of its resampled values, for ``summary``.
+        self._drew = ""
+        self._error_per_spread = np.nan
 
     def resample(self, show_progress: bool = True) -> Resampler:
         """Perform the resampling."""
@@ -125,7 +129,12 @@ class Resampler:
             raise ValueError("Either use_jackknife or bootstrap_rounds must be set.")
 
     def jackknife(self, show_progress: bool) -> Resampler:
-        """Perform jackknife resampling on the given estimator."""
+        """Perform jackknife resampling on the given estimator: one fit without each row.
+
+        The leave-one-out estimates in ``parameters`` hardly differ from each other: their spread is not the
+        standard error of the estimate, which is about the square root of the number of rows times as large.
+        :meth:`summary` gives it.
+        """
         self.parameters = []
         indices = np.arange(len(self.x))
         for i in tqdm(range(len(self.x)), desc="Jackknife Resampling", disable=not show_progress):
@@ -137,6 +146,8 @@ class Resampler:
         self.n_resamples = len(self.parameters)
         if self.n_resamples == 0:
             raise ValueError("No resamples were generated. Check your data and parameters.")
+        self._drew = "leave-one-out estimates; their spread is not the standard error"
+        self._error_per_spread = (len(self.x) - 1) / np.sqrt(len(self.x))
         return self
 
     def bootstrap(self, show_progress: bool) -> Resampler:
@@ -154,6 +165,8 @@ class Resampler:
         self.n_resamples = len(self.parameters)
         if self.n_resamples == 0:
             raise ValueError("No resamples were generated. Check your data and parameters.")
+        self._drew = "bootstrap estimates"
+        self._error_per_spread = 1.0
 
         return self
 
@@ -186,8 +199,52 @@ class Resampler:
         self.n_resamples = len(self.parameters)
         if self.n_resamples == 0:
             raise ValueError("No resamples were generated. Check your data and parameters.")
+        self._drew = f"estimates with {n_out} of {len(self.x)} rows left out; their spread is not the standard error"
+        self._error_per_spread = np.sqrt((len(self.x) - n_out) / n_out)
 
         return self
+
+    def summary(self) -> pd.DataFrame:
+        r"""Return the estimate and the standard error of each parameter, after a resampling.
+
+        The estimate is the one from all the rows, which takes one more fit. With :math:`\hat\theta_i` the
+        :math:`B` resampled values, :math:`\bar\theta` their mean and :math:`N` the rows, the standard error is
+
+        - after :meth:`jackknife`, :math:`\sqrt{\frac{N-1}{N}\sum_i(\hat\theta_i-\bar\theta)^2}`;
+        - after :meth:`bootstrap`, the standard deviation of the values,
+          :math:`\sqrt{\frac{1}{B-1}\sum_i(\hat\theta_i-\bar\theta)^2}`, so NaN after a single round;
+        - after :meth:`fractional`, that standard deviation times :math:`\sqrt{(N-d)/d}`, where :math:`d` is the
+          number of rows left out: the delete-d jackknife, over the subsets drawn in place of all of them.
+
+        A loading or a weight can change sign from one fit to the next, and its standard error is then of no use:
+        give an ``accessor`` whose values do not depend on the sign.
+
+        Returns
+        -------
+        pd.DataFrame
+            One row per parameter, with the columns ``estimate`` and ``standard_error``.
+
+        Raises
+        ------
+        ValueError
+            If nothing was resampled yet.
+
+        References
+        ----------
+        Efron, B., & Tibshirani, R. J. (1993). *An Introduction to the Bootstrap*, chapters 6 and 11.
+
+        Shao, J., & Wu, C. F. J. (1989). A general theory for jackknife variance estimation. *Annals of
+        Statistics*, 17(3), 1176-1197.
+        """
+        if not self.parameters:
+            raise ValueError("Nothing was resampled yet: call resample() before summary().")
+        estimate = self.accessor(clone(self.estimator).fit(self.x[np.arange(len(self.x))]))
+        return pd.DataFrame(
+            {
+                "estimate": pd.DataFrame([estimate]).iloc[0],
+                "standard_error": pd.DataFrame(self.parameters).std() * self._error_per_spread,
+            }
+        )
 
     def plot_results(self, cutoff: float | None = None) -> go.Figure:
         """
@@ -196,6 +253,11 @@ class Resampler:
         One density per parameter, ordered by median, largest first, each estimated on one grid
         from the smallest to the largest resampled value. A vertical line can be added at the
         specified cutoff value. If `cutoff` is None, no vertical line is added.
+
+        The densities are of the resampled values, as the x-axis says. After a jackknife or a
+        fractional resampling their width is not the uncertainty of the estimate, so where a density
+        lies against the cutoff does not say how sure the estimate is: :meth:`summary` gives the
+        standard error.
         """
         parameters = pd.DataFrame(self.parameters)
 
@@ -222,7 +284,7 @@ class Resampler:
         fig.update_layout(
             font_size=16,
             plot_bgcolor="white",
-            xaxis=dict(title="Parameter Value"),
+            xaxis=dict(title=f"Parameter Value ({self._drew})"),
             yaxis=dict(title="Parameter Index"),
             title="Resampling Results",
         )
