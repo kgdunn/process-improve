@@ -8,6 +8,7 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import chi2, f
 
 from process_improve.batch._batch_pca import BatchPCA
 from process_improve.batch._batch_pls import BatchPLS
@@ -113,3 +114,86 @@ def test_a_t2_plot_without_its_limit_line_does_not_warn_about_that_limit() -> No
     with warnings.catch_warnings():
         warnings.simplefilter("error", FutureWarning)
         model.t2_plot(settings={"show_limit": False})
+
+
+LEVELS = {0.95: "95%", 0.99: "99%", 0.975: "97.5%", 0.9973: "99.73%", 0.9999: "99.99%"}
+
+
+@pytest.mark.parametrize(("level", "as_text"), LEVELS.items())
+def test_the_title_and_the_line_name_the_level_drawn(level: float, as_text: str) -> None:
+    """The default title said "95.0%" at every level, and the line's own label "100% limit" at 99.99% (#1971).
+
+    The line is compared with the quantile it stands for, worked out here: a chi-square matched to the
+    mean and variance of the squared SPE, and the F limit for new rows with 2 components and 30 rows.
+    """
+    model = FITTED["PCA"]()
+    settings = {"conf_level": level}
+    squared = model.spe_.iloc[:, -1].to_numpy() ** 2
+    mean, variance = squared.mean(), squared.var(ddof=1)
+    spe_line = np.sqrt(chi2.ppf(level, 2 * mean**2 / variance) * variance / (2 * mean))
+    t2_line = 2 * (30**2 - 1) / (30 * 28) * f.ppf(level, 2, 28)
+    for fig, start, line, rows in (
+        (model.spe_plot(settings=settings), "Squared prediction error plot", spe_line, "fitted"),
+        (model.t2_plot(settings=settings, judged_rows="new"), "Hotelling's T2 plot", t2_line, "new"),
+    ):
+        expected = f"{start} after fitting 2 components, with the {as_text} confidence limit for {rows} rows"
+        assert fig.layout.title.text == expected
+        assert [note.text for note in fig.layout.annotations] == [f"{as_text} limit"]
+        assert fig.layout.shapes[0].y0 == pytest.approx(line, rel=1e-9)
+
+
+def _with_wild_rows() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return the 30 rows with the last four moved out of the plane the others lie in."""
+    wild = X.copy()
+    wild.iloc[-4:] += 5.0 * np.array([1.0, -1.0, 1.0, -1.0, 1.0])
+    return wild, Y
+
+
+@pytest.mark.parametrize("level", [0.95, 0.99])
+@pytest.mark.parametrize("robust", [False, True])
+def test_the_spe_line_of_a_weighted_fit_is_the_limit_of_its_weighted_rows(robust: bool, level: float) -> None:
+    """Rows a fit gave no weight, or a robust fit set aside, drew the line: 5.13 where the limit is 0.39 (#1971).
+
+    The line is the chi-square matched to the weighted mean and variance of the squared SPE, written out here.
+    """
+    wild, y = _with_wild_rows()
+    weights = np.r_[np.ones(26), np.zeros(4)]
+    model = PRM(n_components=2).fit(wild, y) if robust else PLS(n_components=2).fit(wild, y, sample_weight=weights)
+    used = model._row_weights  # the weights the fit ended with
+    squared = model.spe_.iloc[:, -1].to_numpy() ** 2
+    mean = used @ squared / used.sum()
+    variance = used @ (squared - mean) ** 2 / (used.sum() - used @ used / used.sum())
+    by_hand = np.sqrt(chi2.ppf(level, 2 * mean**2 / variance) * variance / (2 * mean))
+
+    drawn = model.spe_plot(settings={"conf_level": level}).layout.shapes[0].y0
+    assert drawn == pytest.approx(by_hand, rel=1e-9)
+    assert drawn == pytest.approx(model.spe_limit(level), rel=1e-12)
+    plain_mean, plain_variance = squared.mean(), squared.var(ddof=1)
+    unweighted = np.sqrt(chi2.ppf(level, 2 * plain_mean**2 / plain_variance) * plain_variance / (2 * plain_mean))
+    assert unweighted > 1.1 * drawn  # the two are told apart
+
+
+def test_the_title_names_the_rows_the_t2_limit_judges_and_a_title_given_is_kept() -> None:
+    """``judged_rows`` picks the limit, so the title says which; none is named when no limit is drawn (#1971)."""
+    model = FITTED["PCA"]()
+    judged = model.t2_plot(n_components=1, judged_rows="fitted").layout.title.text
+    assert judged == "Hotelling's T2 plot after fitting 1 component, with the 95% confidence limit for fitted rows"
+    with pytest.warns(FutureWarning, match="judged_rows=None gives the F limit for new rows"):
+        by_default = model.t2_plot()
+    assert by_default.layout.title.text.endswith("with the 95% confidence limit for new rows")
+    for plot in (model.spe_plot, model.t2_plot):
+        assert plot(settings={"show_limit": False}).layout.title.text.endswith("after fitting 2 components")
+        assert plot(settings={"show_limit": False, "title": "Mine"}).layout.title.text == "Mine"
+        assert plot(settings={"show_limit": False, "title": ""}).layout.title.text == ""
+
+
+def test_an_adaptive_models_spe_plot_says_its_rows_were_new() -> None:
+    """The SPE an adaptive model keeps is each row's before the model took it in, so the limit is for new rows."""
+    title = FITTED["AdaptivePCA"]().spe_plot().layout.title.text
+    assert title.endswith("with the 95% confidence limit for new rows")
+
+
+def test_the_ellipse_names_its_level_with_every_digit() -> None:
+    """A level of 99.999% was written "100%" in the legend of a score plot (#1971)."""
+    fig = FITTED["PCA"]().score_plot(settings={"ellipse_conf_level": 0.99999}, judged_rows="fitted")
+    assert "Hotelling's T^2 [99.999%]" in [trace.name for trace in fig.data]

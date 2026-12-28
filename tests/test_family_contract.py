@@ -349,6 +349,7 @@ EXEMPT: dict[str, tuple[frozenset[str], str]] = _merged(
     _on(
         MULTIBLOCK,
         "Per-block quantities: only the multiblock models have blocks.",
+        "block_joint_t2",
         *("block_hotellings_t2_", "block_informative_widths_", "block_loadings_", "block_names_", "block_scores_"),
         *("block_spe_", "block_vip_", "block_widths_", "r2_x_per_block_cumulative_", "r2_x_per_block_per_component_"),
     ),

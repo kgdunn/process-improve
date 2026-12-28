@@ -10,7 +10,7 @@ model as its single positional argument.
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import pandas as pd
@@ -18,6 +18,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from process_improve.config import settings
 from process_improve.tool_spec import clean, get_tool_specs, tool_spec
+
+if TYPE_CHECKING:
+    from process_improve.multivariate.methods import PCA
 
 
 def _validate_matrix_shape(data: list, name: str) -> None:
@@ -147,6 +150,26 @@ def _rows_not_judged(new_data: np.ndarray, t2: np.ndarray, spe: np.ndarray) -> l
     ]
 
 
+def _judge_training_rows(model: PCA, conf_level: float) -> dict[str, Any]:
+    """Return the outliers among the rows a PCA was fitted to, with the limits for those rows (#1971).
+
+    They are not the limits for new rows (#978), and the result says so. A row that the generalized ESD
+    test finds is an outlier too, and can lie inside both limits.
+    """
+    note = (
+        f"{100 * conf_level:.10g}% limit for the rows the model was fitted to, from the beta distribution; "
+        "new rows have another limit, from the F distribution"
+    )
+    outliers = model.detect_outliers(conf_level=conf_level, judged_rows="fitted")
+    return {
+        "outlier_indices": [o["observation"] for o in outliers],
+        "outlier_details": [{**o, "hotellings_t2_limit_note": note} for o in outliers],
+        "t2_limit": float(model.hotellings_t2_limit(conf_level=conf_level, judged_rows="fitted")),
+        "t2_limit_note": note,
+        "spe_limit": float(model.spe_limit(conf_level=conf_level)),
+    }
+
+
 _MULTIVARIATE_TOOL_NAMES: list[str] = []
 
 
@@ -187,6 +210,9 @@ class FitPcaInput(BaseModel):
         "The data is automatically mean-centered and scaled to unit variance (MCUV) before fitting. "
         "Returns explained variance, R-squared statistics, detected outliers, and serialized "
         "model parameters that can be passed to pca_predict for scoring new observations. "
+        "The outliers are among the rows given: those beyond the 95% limits (t2_limit, spe_limit) for the rows the "
+        "model was fitted to, and those the generalized ESD test finds, which can lie inside both limits, as in "
+        "detect_multivariate_outliers. pca_predict judges new rows by another T-squared limit. "
         "Use this when you want to reduce dimensionality, identify patterns, or detect outliers "
         "in a multivariate dataset."
     ),
@@ -212,8 +238,6 @@ def fit_pca(spec: FitPcaInput) -> dict[str, Any]:
 
         model = PCA(n_components=spec.n_components).fit(X_scaled)
 
-        outliers = model.detect_outliers(conf_level=0.95)
-
         model_params = {
             "loadings": model.loadings_.values.tolist(),
             "means": scaler.center_.values.tolist(),
@@ -231,8 +255,7 @@ def fit_pca(spec: FitPcaInput) -> dict[str, Any]:
             "explained_variance": model.explained_variance_.tolist(),
             "r2_cumulative": model.r2_cumulative_.values.tolist(),
             "r2_per_component": model.r2_per_component_.values.tolist(),
-            "outlier_indices": [o["observation"] for o in outliers],
-            "outlier_details": outliers,
+            **_judge_training_rows(model, conf_level=0.95),
             "model_params": model_params,
         }
         return clean(result)
@@ -494,19 +517,7 @@ def detect_multivariate_outliers(spec: DetectMultivariateOutliersInput) -> dict[
         X_scaled = scaler.transform(df)
 
         model = PCA(n_components=spec.n_components).fit(X_scaled)
-        # The rows judged are the rows the model was fitted to, so their limit is the beta one (#978).
-        outliers = model.detect_outliers(conf_level=spec.conf_level, judged_rows="fitted")
-
-        t2_lim = float(model.hotellings_t2_limit(conf_level=spec.conf_level, judged_rows="fitted"))
-        spe_lim = float(model.spe_limit(conf_level=spec.conf_level))
-
-        result: dict[str, Any] = {
-            "outlier_indices": [o["observation"] for o in outliers],
-            "outlier_details": outliers,
-            "t2_limit": t2_lim,
-            "spe_limit": spe_lim,
-        }
-        return clean(result)
+        return clean(_judge_training_rows(model, spec.conf_level))
     except (ValueError, TypeError, KeyError, IndexError, RuntimeError, np.linalg.LinAlgError) as exc:
         return {"error": str(exc)}
 

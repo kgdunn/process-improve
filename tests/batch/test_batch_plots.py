@@ -131,6 +131,20 @@ def test_online_monitoring_plot() -> None:
     assert isinstance(fig_t2, go.Figure)
 
 
+@pytest.mark.parametrize(
+    ("level", "name"), [(0.99, "99% limit"), (0.999, "99.9% limit"), (0.9973, "99.73% limit"), (0.975, "97.5% limit")]
+)
+def test_online_monitoring_plot_names_the_level_of_its_limit(level: float, name: str) -> None:
+    """The legend cut the level to a whole percent: "99% limit" for 0.999 and for 0.9973 (#1971)."""
+    rng = np.random.default_rng(15)
+    good = {i: pd.DataFrame(rng.normal(size=(4, 2)), columns=["a", "b"]) for i in range(12)}
+    monitor = BatchMonitor(BatchPCA(n_components=1).fit(good), conf_level=level).fit(good)
+    for statistic, limit in (("spe", monitor.spe_limit_over_time_), ("t2", monitor.t2_limit_over_time_)):
+        line = online_monitoring_plot(monitor, good[3], statistic).data[1]
+        assert line.name == name
+        np.testing.assert_array_equal(line.y, limit)
+
+
 def test_online_monitoring_plot_bad_statistic() -> None:
     """An unknown statistic name is rejected."""
     batches = load_nylon()

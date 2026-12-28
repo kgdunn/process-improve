@@ -397,7 +397,7 @@ def online_monitoring_plot(
             x=time,
             y=limit,
             mode="lines",
-            name=f"{int(monitor.conf_level * 100)}% limit",
+            name=f"{100 * monitor.conf_level:.10g}% limit",
             line={"color": LIMIT_LINE_COLOR, "dash": "dash"},
         )
     )

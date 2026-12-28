@@ -111,6 +111,9 @@ def hotellings_t2_limit(
       row's T² (Tracy, Young and Mason, 1992).
     - ``judged_rows="new"``: ``A (N^2 - 1) / (N (N - A)) * F(A, N - A)``, the law of a new row's T².
 
+    Some software gives ``A (N - 1) / (N - A) * F(A, N - A)``, which leaves the factor ``(N + 1) / N``
+    out of the limit for new rows: with 54 rows it is 1.8% lower.
+
     Both are exact when the ``A`` scores are a fixed set of normal variables whose center and
     spread are estimated from the ``N`` rows. The loadings of a PCA or a PLS model are estimated
     from the same rows, so for its scores each is an approximation that improves as ``N`` grows.

@@ -25,6 +25,7 @@ from ._base import _HotellingsT2LimitMixin
 from ._common import (
     DiagnoseResult,
     SpecificationWarning,
+    _model_method,
     _nz,
     _own_axes,
     _rows_with_data,
@@ -42,6 +43,7 @@ from ._common import (
     user_stacklevel,
 )
 from ._diagnostics import _select_rows, _t2_score_sd, cumulative_block_t2
+from ._diagnostics import block_joint_t2 as _block_joint_t2
 from ._limits import JudgedRows, spe_limit_for
 from ._nipals import quick_regress, row_regression_divisors, ssq
 from ._preprocessing import MCUVScaler
@@ -407,9 +409,12 @@ class MBPCA(_HotellingsT2LimitMixin, TransformerMixin, BaseEstimator):
         Per-block squared prediction error per sample and component. NaN for a row with
         nothing observed in that block.
     block_hotellings_t2_ : dict[str, pd.DataFrame]
-        Per-block cumulative Hotelling's T^2 per sample and component. Each component is
-        scaled by its block scores' second moment about zero, as ``super_hotellings_t2_`` is
-        by ``explained_variance_``.
+        Per block, the cumulative sum over the components of the squared block scores, each
+        divided by its second moment about zero, as ``super_hotellings_t2_`` is by
+        ``explained_variance_``. The block scores of different components are correlated, which
+        this sum leaves out, so it is not Hotelling's T^2 beyond the first component: with 3
+        components, 1.1% to 1.7% of rows in control lie beyond the 99% limit of a T^2 in
+        simulations. :meth:`block_joint_t2` is the T^2 of the block scores.
     block_vip_ : dict[str, pd.Series]
         Per-block variable-importance in projection, indexed by variable
         name inside each block. Computed from ``block_loadings_``, each component
@@ -856,6 +861,8 @@ class MBPCA(_HotellingsT2LimitMixin, TransformerMixin, BaseEstimator):
             cumulative_hotellings_t2=cumulative,
             hotellings_t2=hotellings_t2,
         )
+
+    block_joint_t2 = _model_method(_block_joint_t2)
 
     def block_spe_limit(self, block: str, conf_level: float = 0.95, *, judged_rows: JudgedRows = "fitted") -> float:
         """SPE limit for one X-block (Nomikos & MacGregor chi-square approximation).
