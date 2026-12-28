@@ -159,9 +159,10 @@ class TestHoltWintersControlChart:
             cc_assert.calculate_limits(self.y, **pinned)
 
     def test_hw_chart_missing_values(self) -> None:
+        """The target is the median of the values present; ``s`` is a regression pin from this package."""
         cc_missing = ControlChart()
         cc_missing.calculate_limits(self.with_missing, ld_1=0.4, ld_2=0.7)
-        assert cc_missing.target == pytest.approx(100.3, abs=1e-1)
+        assert cc_missing.target == pytest.approx(np.nanmedian(self.with_missing), rel=1e-12)
         # `s` is the robust scale of the one-step-ahead prediction errors. The
         # earlier pin of ~6.5 was measured with a biweight rho whose consistency
         # constant was conflated with the cutoff k = 2.52, shrinking every scale
@@ -180,10 +181,10 @@ class TestHoltWintersControlChart:
         assert cc_short.s == pytest.approx(np.std([86.115, 91.615], ddof=1))
 
     def test_hw_medium_length(self) -> None:
-        """Ensures that medium length sequences are also handled well."""
+        """The target is the median of a sequence of 11; ``s`` is a regression pin from this package."""
         cc_medium = ControlChart()
         cc_medium.calculate_limits(self.medium_length, ld_1=0.2, ld_2=0.5)
-        assert cc_medium.target == pytest.approx(93.945, abs=1e-3)
+        assert cc_medium.target == pytest.approx(np.median(self.medium_length), rel=1e-12)
         # 5.116 = the pre-fix pin of 4.493 divided by the removed 0.878 biweight
         # consistency bias (see the note on cc_missing.s above).
         assert cc_medium.s == pytest.approx(5.116, abs=1e-3)

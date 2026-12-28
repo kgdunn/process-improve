@@ -10,6 +10,7 @@ from typing import ClassVar
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
 from process_improve.experiments.designs import generate_design
 from process_improve.experiments.evaluate import (
@@ -1318,7 +1319,10 @@ class TestAggregate:
 
 
 class TestGoldenMetrics:
-    """Golden-value regression against an independent numpy/scipy implementation.
+    """Regression pins to two decimals, and the same quantities worked out from the design matrix.
+
+    The pins were recorded from a numpy/scipy implementation that is not in the repository.
+    ``test_the_row_follows_from_the_design_matrix`` works every one of them out again, to more digits.
 
     Five factors on the 11-term main-effects-plus-pure-quadratics model, all
     designs confined to [-1, 1]^5, region cuboidal with uniform sampling plus
@@ -1373,6 +1377,56 @@ class TestGoldenMetrics:
         power_quad = np.mean([res["power"][c] for c in res["power"] if c.startswith("I(")])
         assert power_main == pytest.approx(gPM, abs=0.01)
         assert power_quad == pytest.approx(gPQ, abs=0.01)
+
+    @pytest.mark.parametrize("name", ["BBD", "CCD", "OMARS", "DSD"])
+    def test_the_row_follows_from_the_design_matrix(self, name: str) -> None:
+        """Every column of ``GOLDEN`` from its definition, with numpy and scipy alone."""
+        design = self._design(name)
+        res = evaluate_design(
+            design,
+            model=_PURE_QUADRATIC_5,
+            metric=["a_optimality", "e_optimality", "correlation", "fds", "vif", "alias_matrix", "power"],
+            effect_size=1.0,
+            random_state=1,
+            n_samples=100_000,
+        )
+
+        def expand(points: np.ndarray) -> np.ndarray:
+            return np.column_stack([np.ones(len(points)), points, points**2])
+
+        coded = design[_FACTORS_5].to_numpy(dtype=float)
+        x = expand(coded)
+        inverse = np.linalg.inv(x.T @ x)
+        assert res["a_optimality"] == pytest.approx(np.trace(inverse), rel=1e-9)
+        assert res["e_optimality"] == pytest.approx(np.linalg.eigvalsh(x.T @ x)[0], rel=1e-9)
+        r = np.corrcoef(x[:, 1:], rowvar=False)
+        assert res["correlation"]["max_abs_r"] == pytest.approx(np.abs(r - np.eye(10)).max(), abs=1e-9)
+        assert max(res["vif"].values()) == pytest.approx(np.diag(np.linalg.inv(r)).max(), rel=1e-9)
+        products = np.column_stack([coded[:, a] * coded[:, b] for a, b in itertools.combinations(range(5), 2)])
+        alias = np.abs(inverse @ x.T @ products)
+        assert res["alias_matrix"]["max_abs"] == pytest.approx(alias.max(), abs=1e-9)
+        assert res["alias_matrix"]["max_abs_main_effect_rows"] == pytest.approx(alias[1:6].max(), abs=1e-9)
+
+        # The two-sided t test of a coefficient of one standard deviation, at the 5% level.
+        residual_df = len(design) - 11
+        critical, center = stats.t.ppf(0.975, residual_df), 1 / np.sqrt(np.diag(inverse))
+        power = stats.nct.sf(critical, residual_df, center) + stats.nct.cdf(-critical, residual_df, center)
+        assert [res["power"][factor] for factor in _FACTORS_5] == pytest.approx(power[1:6], abs=1e-8)
+        quadratic = [value for term, value in res["power"].items() if term.startswith("I(")]
+        assert quadratic == pytest.approx(power[6:], abs=1e-8)
+
+        # The average over the cube, from the moments of a uniform variable on -1 to 1: 1/3, 1/5 and 1/9.
+        moments = np.full((11, 11), 0.0)
+        moments[0, 0], moments[0, 6:], moments[6:, 0], moments[6:, 6:] = 1.0, 1 / 3, 1 / 3, 1 / 9
+        np.fill_diagonal(moments[1:6, 1:6], 1 / 3)
+        np.fill_diagonal(moments[6:, 6:], 1 / 5)
+        average = res["fds"]["average_prediction_variance"]
+        assert average == pytest.approx(np.trace(inverse @ moments), abs=1e-3)  # 3e-4 off at the most, by sampling
+        # The largest value over a grid of nine levels. The package takes the largest over its sample of the region,
+        # which is 3.6% below it for the CCD and 2.2% for the DSD.
+        grid = expand(np.array(list(itertools.product(np.linspace(-1, 1, 9), repeat=5))))
+        largest = np.einsum("ij,jk,ik->i", grid, inverse, grid).max()
+        assert 0.95 * largest < res["fds"]["max_prediction_variance"] <= largest * (1 + 1e-9)
 
     def test_omars_fixture_is_valid(self) -> None:
         """The embedded 25-run OMARS fixture really is an OMARS design."""

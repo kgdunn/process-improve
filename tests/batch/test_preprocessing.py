@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.interpolate import interp1d
+from scipy.spatial.distance import cdist
 from sklearn.base import clone
 from sklearn.exceptions import NotFittedError
 
@@ -64,9 +65,32 @@ def test_scaling(dryer_data: dict) -> None:
     assert np.linalg.norm(orig[1] - dryer_data[1][columns_to_align]) == pytest.approx(0, abs=1e-10)
 
 
+def _warping_path_written_out(test: np.ndarray, reference: np.ndarray) -> tuple[np.ndarray, float]:
+    """Return the last sample of ``test`` on each row of ``reference``, and the cost, of the cheapest warping path.
+
+    A cell costs the squared distance between its two samples; a step is one row, one column or both, each at the
+    full cost of the cell it enters. Of equal steps the diagonal one is taken, then the one along ``test``.
+    """
+    cost = cdist(reference, test, "sqeuclidean")
+    total = np.full((len(reference) + 1, len(test) + 1), np.inf)
+    total[0, 0] = 0.0
+    for i, j in np.ndindex(*cost.shape):
+        total[i + 1, j + 1] = cost[i, j] + min(total[i, j], total[i + 1, j], total[i, j + 1])
+    i, j = cost.shape
+    last: dict[int, int] = {}
+    while i and j:
+        last.setdefault(i - 1, j - 1)
+        i, j = min(((i - 1, j - 1), (i, j - 1), (i - 1, j)), key=lambda cell: total[cell])
+    return np.array([last[row] for row in range(len(reference))]), float(total[-1, -1])
+
+
 @pytest.mark.slow
 def test_alignment(dryer_data: dict) -> None:
-    """Test batch DTW alignment on dryer data."""
+    """Test batch DTW alignment on dryer data.
+
+    The literal numbers are regression pins, recorded from this package. The ranges, and the warping path and cost
+    of the first iteration, are also worked out here from the data; the average batch and the weights are pins only.
+    """
     columns_to_align = [
         "AgitatorPower",
         "AgitatorTorque",
@@ -91,6 +115,14 @@ def test_alignment(dryer_data: dict) -> None:
         73.146169,
         68.004085,
     ]
+    ranges = np.mean([np.ptp(batch[columns_to_align].to_numpy(), axis=0) for batch in dryer_data.values()], axis=0)
+    np.testing.assert_allclose(outputs["scale_df"]["Range"][columns_to_align], ranges, rtol=1e-12)
+    for batch_id in (1, 3, 10):
+        path, cost = _warping_path_written_out(
+            *(dryer_data[key][columns_to_align].to_numpy() / ranges for key in (batch_id, 2))
+        )
+        np.testing.assert_array_equal(outputs["aligned_batch_objects"][batch_id].warping_path, path)
+        assert outputs["aligned_batch_objects"][batch_id].distance == pytest.approx(cost, rel=1e-9)
     b1 = outputs["aligned_batch_objects"][1]
     expected_warping_path = [
         1,

@@ -5638,7 +5638,9 @@ def test_tpls_model_fitting(fixture_tpls_example: dict) -> None:
     """
     Test the fitting process of the TPLS model to ensure it functions as expected.
 
-    Tests here include tests for pre-processing and model fitting.
+    Tests here include tests for pre-processing and model fitting. The centers and scales are the mean and the
+    standard deviation of each column. The R2 values are regression pins, recorded from this package;
+    ``test_tpls_agrees_with_pyphi`` holds the same model to another implementation.
     """
 
     n_components = 3
@@ -5807,6 +5809,12 @@ def test_tpls_agrees_with_pyphi(fixture_tpls_example: dict) -> None:
         # of the F block is 2.76, not the 1 behind the rule "above 1". Held as it is, on pyphi's own P.
         "vip_f_group_2": [model.vip("F")["Group 2"]],
     }
+    # The predictions, from pyphi's scores and loadings and the mean and standard deviation of each indicator.
+    quality = fixture_tpls_example["Y"]["Quality"].to_numpy()
+    predicted = quality.mean(axis=0) + quality.std(axis=0, ddof=1) * (
+        same_scaling["scores"] @ same_scaling["y_loadings"].T
+    )
+    np.testing.assert_allclose(model.hat["Quality"], predicted, rtol=1e-6)
     assert fitted.keys() == same_scaling.keys()
     for name, values in fitted.items():
         np.testing.assert_allclose(values, same_scaling[name], rtol=0, atol=1e-6, err_msg=name)
@@ -5866,7 +5874,11 @@ def test_tpls_model_plots(fixture_tpls_example: dict) -> None:
 
 
 def test_tpls_model_predictions(fixture_tpls_example: dict) -> None:  # noqa: PLR0915
-    """Test the prediction process of the TPLS model to ensure it functions as expected."""
+    """Test the prediction process of the TPLS model to ensure it functions as expected.
+
+    The predictions, SPE, T2 and iteration counts are regression pins, recorded from this package.
+    ``test_tpls_agrees_with_pyphi`` holds the predictions of the same model to another implementation.
+    """
     n_components = 3
     d_matrix = fixture_tpls_example.pop("D")
     tpls_test = TPLS(n_components=n_components, d_matrix=d_matrix)
