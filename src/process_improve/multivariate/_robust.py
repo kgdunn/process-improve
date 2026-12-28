@@ -100,8 +100,10 @@ def l1_median(X: np.ndarray, *, tol: float = 1e-8, max_iter: int = 200) -> np.nd
     X : np.ndarray
         Data of shape (n_samples, n_features).
     tol : float, optional
-        Convergence tolerance on the step length, default 1e-8. Also the radius
-        within which a row counts as sitting on the current estimate.
+        Convergence tolerance on the step length, default 1e-8, as a fraction of the
+        rows' median distance from the coordinate-wise median, so the estimate does not
+        depend on the units of ``X``. Also the radius, as the same fraction, within
+        which a row counts as sitting on the current estimate.
     max_iter : int, optional
         Maximum iterations, default 200.
 
@@ -136,13 +138,15 @@ def l1_median(X: np.ndarray, *, tol: float = 1e-8, max_iter: int = 200) -> np.nd
     # The coordinate-wise median is already robust, so the iteration starts
     # inside the bulk of the data rather than having to walk in from the mean.
     estimate = np.median(X, axis=0)
+    # 0 only where more than half the rows sit on that point, which is then the L1 median.
+    radius = tol * float(np.median(row_norms(X - estimate)))
 
     for _ in range(max_iter):
         offsets = X - estimate
         # A row far enough out that its squares overflow still pulls the estimate, as every row does, by a unit
         # vector towards it: an infinite distance left it no pull at all (#1114).
         distances = row_norms(offsets)
-        on_estimate = distances <= tol
+        on_estimate = distances <= radius
         if on_estimate.all():
             # Every row coincides with the estimate: it is already the median.
             break
@@ -167,7 +171,7 @@ def l1_median(X: np.ndarray, *, tol: float = 1e-8, max_iter: int = 200) -> np.nd
 
         step = float(np.linalg.norm(candidate - estimate))
         estimate = candidate
-        if step <= tol:
+        if step <= radius:
             break
 
     return estimate

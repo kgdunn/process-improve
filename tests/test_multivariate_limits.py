@@ -8,6 +8,8 @@ and defaults pinned below untested.
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -98,6 +100,29 @@ def test_the_spe_limit_is_the_moment_matched_gamma_quantile(conf_level):
     """The scaled chi-square g * chi2(h) with matched moments is Gamma(m^2 / v, v / m) for SPE squared."""
     spe = np.sqrt(np.random.default_rng(7).chisquare(4, size=60))
     assert spe_calculation(spe, conf_level) == pytest.approx(moment_matched_limit(spe, conf_level), rel=1e-10)
+
+
+def test_the_spe_limit_skips_a_row_without_an_spe_in_any_container() -> None:
+    """A NaN, the SPE of a row with nothing observed, made an array's limit NaN, and not a Series's (#1986)."""
+    spe = [1.0, 2.0, np.nan, 1.5, 1.2]
+    expected = moment_matched_limit(np.array([1.0, 2.0, 1.5, 1.2]), 0.95)
+    assert expected == pytest.approx(2.1690, abs=1e-4)
+    for values in (np.array(spe), pd.Series(spe), spe):
+        assert spe_calculation(values, 0.95) == pytest.approx(expected, rel=1e-12)
+        weights = np.array([1.0, 1.0, 1.0, 1.0, 1.0])
+        assert spe_calculation(values, 0.95, weights=weights) == pytest.approx(expected, rel=1e-12)
+
+
+def test_one_spe_or_none_has_no_limit_and_two_have_one() -> None:
+    """One value has no variance: the limit is NaN, said without numpy's warnings of an empty or a single slice."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        none = pd.Series([], dtype=float)
+        for values in (pd.Series([2.0]), np.array([2.0]), np.array([2.0, np.nan]), np.array([]), none):
+            assert np.isnan(spe_calculation(values, 0.95))
+        two = spe_calculation(np.array([1.0, 2.0, np.nan]), 0.95)
+    assert two == pytest.approx(moment_matched_limit(np.array([1.0, 2.0]), 0.95), rel=1e-12)
+    assert two == pytest.approx(2.5852, abs=1e-4)
 
 
 def test_the_spe_limit_defaults_to_95_percent():

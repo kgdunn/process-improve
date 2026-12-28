@@ -297,9 +297,10 @@ def spe_calculation(spe_values: np.ndarray, conf_level: float = 0.95, weights: n
 
     Parameters
     ----------
-    spe_values : np.ndarray
+    spe_values : array-like
         The SPE values to set the limit from, one per observation, on the scale of
-        ``model.spe_``: those after any number of components.
+        ``model.spe_``: those after any number of components. NaN, the SPE of a row with
+        nothing observed, is left out.
     conf_level : float, optional
         The confidence level, by default 0.95, i.e. the 95% confidence level.
     weights : np.ndarray or None, optional
@@ -338,12 +339,15 @@ def spe_calculation(spe_values: np.ndarray, conf_level: float = 0.95, weights: n
 
     # The limit is for the squares (i.e. the sum of the squared errors)
     # I.e. `spe_values` are square-rooted outside this function, so undo that.
-    values = spe_values**2
+    # As an array: a Series skips a NaN in its mean and variance, where an array's are NaN (#1986).
+    values = np.asarray(spe_values, dtype=float) ** 2
     if weights is None:
+        values = values[~np.isnan(values)]
+        if values.size < 2:  # one row, or none, has no variance to set a limit from
+            return np.nan
         center_spe = float(values.mean())
         variance_spe = float(values.var(ddof=1))
     else:
-        values = np.asarray(values, dtype=float)
         weights = np.where(np.isnan(values), 0.0, weights)  # a row with nothing observed has no SPE, nor weight
         used = weights > 0
         center_spe = float(weights[used] @ values[used] / weights[used].sum())
