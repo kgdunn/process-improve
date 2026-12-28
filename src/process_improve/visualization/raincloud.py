@@ -1,9 +1,11 @@
 """Raincloud plot.
 
 A raincloud combines three complementary views of a distribution in one
-figure: a one-sided violin (the density "cloud"), a boxplot (the five-number
-summary), and the jittered raw observations (the "rain"). It is drawn with
-Plotly so it inherits the package's registered base theme.
+figure: a one-sided violin (the density "cloud"), a boxplot (the quartiles, with
+whiskers to the last value within 1.5 interquartile ranges of them), and the
+jittered raw observations (the "rain"). It is drawn with Plotly so it inherits
+the package's registered base theme, and Plotly works out the cloud and the box
+(see :func:`raincloud`).
 """
 
 from __future__ import annotations
@@ -54,10 +56,25 @@ def raincloud(
         A figure with one :class:`plotly.graph_objects.Violin` trace per group,
         each showing the density cloud, the box, and the jittered raw points.
 
+    Notes
+    -----
+    The figure holds the values, and Plotly works out the rest when it draws them, by its defaults:
+
+    - **The cloud** is a kernel density estimate with a Gaussian kernel. Its bandwidth is Silverman's rule of
+      thumb, ``1.059 min(s, IQR / 1.349) n^(-1/5)``, and it runs two bandwidths past the smallest and the largest
+      value (``spanmode="soft"``). So the cloud of a quantity that cannot be negative can reach below zero, and one
+      of a few values is mostly the kernel's shape. ``fig.update_traces(bandwidth=..., spanmode="hard")`` sets the
+      bandwidth and ends the cloud at the values.
+    - **The box** runs from the first to the third quartile with a line at the median, and another at the
+      mean. The quartiles are interpolated between the ordered values, the ``i``-th of ``n`` at the fraction
+      ``(i - 1/2) / n`` (``numpy.percentile(..., method="hazen")``). A whisker ends at the last value within 1.5
+      interquartile ranges of the box, which is not the minimum or the maximum when a value lies beyond it.
+    - **The rain** is every value that is not missing.
+
     Examples
     --------
     >>> raincloud(df, value="yield", group="reactor")
-    >>> raincloud(pd.Series([1.0, 2.0, 3.0]))
+    >>> raincloud(pd.Series([4.1, 4.4, 4.6, 4.9, 5.0, 5.2, 5.3, 5.8, 6.1, 7.4], name="yield"))
     """
     # Check the optional dependency at the entry point so callers get the
     # DOCUMENTED "install the extra" ImportError. Without this, the missing

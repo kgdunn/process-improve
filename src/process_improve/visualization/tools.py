@@ -42,9 +42,10 @@ def _box_from_values(
     id_series: pd.Series | None,
     original_index: np.ndarray,
 ) -> BoxStats:
-    """Compute the five-number summary + outliers for one group.
+    """Compute the box, its whiskers and the values beyond them for one group.
 
-    Whiskers use the 1.5*IQR convention: the lower whisker is the
+    The quartiles are percentiles by linear interpolation (numpy's default). Whiskers
+    use the 1.5*IQR convention: the lower whisker is the
     smallest value >= Q1 - 1.5*IQR, the upper whisker is the largest
     value <= Q3 + 1.5*IQR; anything beyond is an outlier. Missing
     values are left out; a group with no values left raises
@@ -82,14 +83,32 @@ def _box_from_values(
     )
 
 
+#: How the quartiles of a box are found, as the result says it: one of the definitions in common use.
+_QUARTILE_METHOD = "linear interpolation between the ordered values (numpy.percentile's default)"
+
+
+def _box_summary(box: BoxStats, values: pd.Series) -> dict[str, Any]:
+    """Return a box as the tool's result gives it: its five places, and what they leave out of the group's values."""
+    present = values.dropna().astype(float)
+    return {
+        "group": box.group,
+        "q_stats": list(box.q_stats),
+        "minimum": float(present.min()),
+        "maximum": float(present.max()),
+        "n_values": len(present),
+        "n_missing": len(values) - len(present),
+        "n_beyond_whiskers": len(box.outliers),
+    }
+
+
 def _collect_boxes(
     df: pd.DataFrame,
     *,
     value_columns: list[str],
     group_by: str | None,
     id_column: str | None,
-) -> list[BoxStats]:
-    """Build the per-group :class:`BoxStats` list.
+) -> list[tuple[BoxStats, dict[str, Any]]]:
+    """Build each group's :class:`BoxStats`, and its summary for the result (:func:`_box_summary`).
 
     - With ``group_by``: the *first* entry of ``value_columns`` is the
       response; one box per unique group value (insertion-ordered).
@@ -99,27 +118,16 @@ def _collect_boxes(
 
     if group_by is not None:
         response = value_columns[0]
-        boxes: list[BoxStats] = []
-        for group_value, sub in df.groupby(group_by, sort=False):
-            boxes.append(
-                _box_from_values(
-                    group=str(group_value),
-                    values=sub[response].to_numpy(dtype=float),
-                    id_series=id_series,
-                    original_index=sub.index.to_numpy(),
-                ),
-            )
-        return boxes
-
-    return [
+        groups = [(str(group_value), sub[response]) for group_value, sub in df.groupby(group_by, sort=False)]
+    else:
+        groups = [(col, df[col]) for col in value_columns]
+    boxes = [
         _box_from_values(
-            group=col,
-            values=df[col].to_numpy(dtype=float),
-            id_series=id_series,
-            original_index=df.index.to_numpy(),
+            group=name, values=values.to_numpy(dtype=float), id_series=id_series, original_index=values.index.to_numpy()
         )
-        for col in value_columns
+        for name, values in groups
     ]
+    return [(box, _box_summary(box, values)) for box, (_, values) in zip(boxes, groups, strict=True)]
 
 
 # ---------------------------------------------------------------------------
@@ -161,7 +169,10 @@ class BoxplotInput(BaseModel):
     )
     show_points: bool = Field(
         True,
-        description="Overlay outlier points on the boxes.",
+        description=(
+            "Overlay outlier points on the boxes. When false the figure ends at the whiskers; the result still "
+            "lists the values beyond them, and n_not_drawn counts them."
+        ),
     )
     link_group: str | None = Field(
         None,
@@ -182,7 +193,11 @@ class BoxplotInput(BaseModel):
     description=(
         "Generate a boxplot (optionally grouped) for one or more numeric columns of a "
         "tabular dataset. Use this to inspect distributions, compare groups, and spot "
-        "outliers (values beyond 1.5*IQR). Returns the five-number summary and a "
+        "outliers (values beyond 1.5*IQR). Returns for each box q_stats = [lower whisker end, Q1, median, Q3, "
+        "upper whisker end], where a whisker ends at the last value within 1.5*IQR of the box and the quartiles are "
+        "numpy's percentiles by linear interpolation; the group's own minimum and maximum, which lie beyond the "
+        "whiskers when it has outliers; and its counts of values, of missing ones and of those beyond the whiskers. "
+        "Returns a "
         "ready-to-render ECharts option plus an optional Plotly figure dict. "
         "If a stable per-row id column exists, pass it as id_column and set link_group "
         "to enable brushing across linked charts."
@@ -215,12 +230,13 @@ def boxplot(spec: BoxplotInput) -> dict[str, Any]:  # noqa: PLR0911
         if spec.id_column is not None and spec.id_column not in df.columns:
             return {"error": f"id_column not found in data: {spec.id_column!r}"}
 
-        boxes = _collect_boxes(
+        collected = _collect_boxes(
             df,
             value_columns=spec.value_columns,
             group_by=spec.group_by,
             id_column=spec.id_column,
         )
+        boxes = [box for box, _ in collected]
         if not boxes:
             return {"error": "no non-empty groups to plot"}
 
@@ -250,8 +266,11 @@ def boxplot(spec: BoxplotInput) -> dict[str, Any]:  # noqa: PLR0911
             "plot_type": "boxplot",
             "title": default_title,
             "data": {
-                "quartiles": [{"group": b.group, "q_stats": list(b.q_stats)} for b in boxes],
+                "quartiles": [summary for _, summary in collected],
+                "quartile_method": _QUARTILE_METHOD,
                 "outliers": [{"group": b.group, **o} for b in boxes for o in b.outliers],
+                "n_not_drawn": 0 if spec.show_points else sum(len(b.outliers) for b in boxes),
+                "n_without_a_group": 0 if spec.group_by is None else int(df[spec.group_by].isna().sum()),
             },
             "link_group": spec.link_group,
             "point_ids": chart_spec.point_ids or [],

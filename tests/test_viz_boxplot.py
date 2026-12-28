@@ -341,3 +341,29 @@ def test_chart_class_round_trip() -> None:
     # Rendering works without raising.
     assert chart.to_echarts()["series"][0]["type"] == "boxplot"
     assert chart.to_plotly()["data"][0]["type"] == "box"
+
+
+def test_each_box_says_what_its_whiskers_leave_out() -> None:
+    """The whiskers of these values end at 2 and 9; the group runs from 2 to 40."""
+    values = [2.0, 4.0, 5.0, 6.0, 7.0, 9.0, 40.0, None]
+    rows = [{"lot": "a", "w": value} for value in values] + [{"lot": None, "w": 1.0}]
+    asked = {"data": rows, "value_columns": ["w"], "group_by": "lot", "show_points": False}
+    data = execute_tool_call("boxplot", asked)["data"]
+    (box,) = data["quartiles"]
+    ordered = sorted(value for value in values if value is not None)
+    # The quartiles by linear interpolation: at places 0.25 (n - 1) and 0.75 (n - 1) of the ordered values, from 0.
+    q1, q3 = (ordered[1] + ordered[2]) / 2, (ordered[4] + ordered[5]) / 2
+    inside = [value for value in ordered if q1 - 1.5 * (q3 - q1) <= value <= q3 + 1.5 * (q3 - q1)]
+    assert box["q_stats"] == pytest.approx([inside[0], q1, 6.0, q3, inside[-1]])
+    assert (box["minimum"], box["maximum"]) == (2.0, 40.0)
+    assert (box["n_values"], box["n_missing"], box["n_beyond_whiskers"]) == (7, 1, 1)
+    assert "numpy.percentile" in data["quartile_method"]
+    assert (data["n_not_drawn"], data["n_without_a_group"]) == (1, 1)
+    drawn = execute_tool_call("boxplot", {**asked, "show_points": True})["data"]
+    assert drawn["n_not_drawn"] == 0
+
+
+def test_the_tool_does_not_call_the_whisker_ends_a_five_number_summary() -> None:
+    (told,) = [spec["description"] for spec in get_tool_specs() if spec["name"] == "boxplot"]
+    assert "five-number" not in told
+    assert "lower whisker end" in told

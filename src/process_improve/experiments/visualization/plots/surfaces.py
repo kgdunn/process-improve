@@ -456,7 +456,7 @@ class ContourPlot(BasePlot):
             data=[],  # Data is in style for grid-based plots
             x=Encoding(field="x", title=x_title),
             y=Encoding(field="y", title=y_title),
-            name="Response",
+            name=self._transformed_name() or "Response",
             style={
                 "x_grid": grid_shown[0],
                 "y_grid": grid_shown[1],
@@ -465,6 +465,7 @@ class ContourPlot(BasePlot):
         )
 
         layers: list[LayerSpec] = [contour_layer]
+        title = f"Contour Plot{f' of {scale}' if (scale := self._transformed_name()) else ''}: {x_title} x {y_title}"
         axes = (factor_x, factor_y)
         shading, shaded = _shading(self, axes, (x_grid, y_grid), (x_title, y_title), grid_shown)
         if shading is not None:
@@ -478,7 +479,7 @@ class ContourPlot(BasePlot):
         panel = PanelSpec(
             layers=layers,
             annotations=_zero_reference_lines(shown[0]([0.0])[0], shown[1]([0.0])[0]),
-            title=f"Contour Plot: {x_title} x {y_title}",
+            title=title,
             x_title=x_title,
             y_title=y_title,
             backend_hints={"equal_aspect": self.units == "coded"},
@@ -486,7 +487,7 @@ class ContourPlot(BasePlot):
 
         return ChartSpec(
             panels=[panel],
-            title=f"Contour Plot: {x_title} x {y_title}",
+            title=title,
             plot_type="contour",
             metadata={
                 "factors": [factor_x, factor_y],
@@ -797,6 +798,7 @@ class Surface3DPlot(BasePlot):
             return ChartSpec(title="3D Surface - need at least 2 factors")
 
         factor_x, factor_y = factors[0], factors[1]
+        x_title, y_title = self._label(factor_x), self._label(factor_y)
         extents = (_extent(self, factor_x), _extent(self, factor_y))
         x_grid, y_grid, z_matrix = _compute_grid(model, (factor_x, factor_y), self.hold_values, extents)
         shaded: dict[str, Any] = {}
@@ -812,12 +814,13 @@ class Surface3DPlot(BasePlot):
             ]
             shaded = _cannot_run_metadata(ruled_out)
 
+        z_title = self._transformed_name() or "Response"
         surface_layer = LayerSpec(
             mark=MarkType.surface,
             data=[],
-            x=Encoding(field="x", title=factor_x),
-            y=Encoding(field="y", title=factor_y),
-            z=Encoding(field="z", title="Response"),
+            x=Encoding(field="x", title=x_title),
+            y=Encoding(field="y", title=y_title),
+            z=Encoding(field="z", title=z_title),
             name="Response Surface",
             style={
                 "x_grid": x_grid,
@@ -829,15 +832,15 @@ class Surface3DPlot(BasePlot):
         runs = self._runs_layer(model, (factor_x, factor_y))
         panel = PanelSpec(
             layers=[surface_layer, *([runs] if runs else [])],
-            title=f"Response Surface: {factor_x} x {factor_y}",
-            x_title=factor_x,
-            y_title=factor_y,
-            z_title="Response",
+            title=f"Response Surface: {x_title} x {y_title}",
+            x_title=x_title,
+            y_title=y_title,
+            z_title=z_title,
         )
 
         return ChartSpec(
             panels=[panel],
-            title=f"Response Surface: {factor_x} x {factor_y}",
+            title=f"Response Surface: {x_title} x {y_title}",
             plot_type="surface_3d",
             metadata={
                 "factors": [factor_x, factor_y],
@@ -960,6 +963,7 @@ class PredictionVariancePlot(RandomEffectsOption, BasePlot):
         if len(axes) < 2:
             return ChartSpec(title="Prediction Variance - need at least 2 factors")
         factor_x, factor_y = axes[0], axes[1]
+        x_title, y_title = self._label(factor_x), self._label(factor_y)
         for f in (factor_x, factor_y):
             if f not in factors or not pd.api.types.is_numeric_dtype(df[f]):
                 raise ValueError(f"factors_to_plot names {f!r}, which is not a quantitative factor of the design.")
@@ -992,8 +996,8 @@ class PredictionVariancePlot(RandomEffectsOption, BasePlot):
         contour_layer = LayerSpec(
             mark=MarkType.contour,
             data=[],
-            x=Encoding(field="x", title=factor_x),
-            y=Encoding(field="y", title=factor_y),
+            x=Encoding(field="x", title=x_title),
+            y=Encoding(field="y", title=y_title),
             name="SPV",
             style={
                 "x_grid": x_grid,
@@ -1003,20 +1007,20 @@ class PredictionVariancePlot(RandomEffectsOption, BasePlot):
         )
 
         layers: list[LayerSpec] = [contour_layer]
-        shading, shaded = _shading(self, (factor_x, factor_y), (x_grid, y_grid), (factor_x, factor_y))
+        shading, shaded = _shading(self, (factor_x, factor_y), (x_grid, y_grid), (x_title, y_title))
         if shading is not None:
             layers.append(shading)
 
         panel = PanelSpec(
             layers=layers,
-            title=f"Prediction Variance: {factor_x} x {factor_y}",
-            x_title=factor_x,
-            y_title=factor_y,
+            title=f"Prediction Variance: {x_title} x {y_title}",
+            x_title=x_title,
+            y_title=y_title,
         )
 
         return ChartSpec(
             panels=[panel],
-            title=f"Scaled Prediction Variance: {factor_x} x {factor_y}",
+            title=f"Scaled Prediction Variance: {x_title} x {y_title}",
             plot_type="prediction_variance",
             metadata={"model": model, "hold_values": self.hold_values, "random_effects": self.random_effects, **shaded},
         )

@@ -7,8 +7,8 @@ terms it finds hard to tell apart.
 
 Both are computed by :func:`~process_improve.experiments.evaluate_design`'s
 machinery for an explicit model (see :func:`design_model`), over every factor
-column of the design (``RunOrder``, ``Block``, ``WholePlot`` and the columns ``random_effects``
-names are not factors).
+column of the design (``RunOrder``, ``Block``, the columns that label plots, and those
+``random_effects`` names are not factors).
 """
 
 from __future__ import annotations
@@ -16,14 +16,15 @@ from __future__ import annotations
 import contextlib
 import math
 import re
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
 from patsy import ModelDesc
 
 from process_improve.experiments._formula import one_line, real_names
-from process_improve.experiments.designs_utils import BLOCK_COL, RESERVED_COLUMN_NAMES
+from process_improve.experiments.analysis import _bookkeeping_columns
+from process_improve.experiments.designs_utils import BLOCK_COL
 from process_improve.experiments.evaluate import (
     _build_context,
     _coefficient_power,
@@ -35,6 +36,12 @@ from process_improve.experiments.evaluate import (
     evaluate_design,
 )
 from process_improve.experiments.visualization.plots.registry import BasePlot, RandomEffectsOption, register_plot
+from process_improve.experiments.visualization.plots.surfaces import (
+    _factor_range,
+    _ranged_factors,
+    _runs_in_own_units,
+    _warn_of_uncoded_runs,
+)
 from process_improve.visualization.colors import DOE_PALETTE, FACTOR_COLORS, diverging_colorscale
 from process_improve.visualization.spec import (
     Annotation,
@@ -44,9 +51,6 @@ from process_improve.visualization.spec import (
     PanelSpec,
 )
 from process_improve.visualization.types import AnnotationType, MarkType
-
-#: Bookkeeping columns of a generated design, which are not factors.
-_RUN_COLUMNS = RESERVED_COLUMN_NAMES
 
 #: A block contrast as ``analyze_experiment`` names it in a fitted formula: ``Block1`` to ``Block{b-1}``, with
 #: underscores after it while a column of the design has that name already.
@@ -61,14 +65,35 @@ _BLOCK_CONTRAST = re.compile(rf"{BLOCK_COL}\d+_*")
 def design_frame(plot: BasePlot) -> tuple[pd.DataFrame, list[str]]:
     """Return the factor columns of ``plot.design_data`` and their names.
 
-    Every column except the response, ``RunOrder``, ``Block``, ``WholePlot`` and the columns
+    Every column except the response, the columns a generated design adds and the columns
     ``random_effects`` names is a factor, whatever ``factors_to_plot`` says: a design-quality
-    statistic belongs to the whole design.
+    statistic belongs to the whole design. The added columns are ``RunOrder``, ``Block`` and
+    ``WholePlot``, and the pair of a design with two kinds of plot, ``WholePlot`` and ``SubPlot`` or
+    ``Row`` and ``Column``, as the analysis reads them.
     """
     df = pd.DataFrame(plot.design_data)
-    groups = getattr(plot, "random_effects", None) or {}
-    factors = [c for c in df.columns if c != plot.response_column and c not in _RUN_COLUMNS and c not in groups]
+    not_factors = {plot.response_column, *_bookkeeping_columns(df), *(getattr(plot, "random_effects", None) or {})}
+    factors = [c for c in df.columns if c not in not_factors]
     return df[factors], factors
+
+
+def coded_frame(plot: BasePlot, df: pd.DataFrame) -> pd.DataFrame:
+    """Return the factor columns of a design in coded units, in which the region and an effect's size are defined.
+
+    Runs in the factors' own units are coded by the ranges that ``analysis_results`` or the ``region`` gives, as the
+    plots of a fitted model code them; without those ranges, runs far outside -1 to +1 warn. A column of numbers
+    that the model takes as categories, ``C(M)``, has no coded units and is left as it is.
+    """
+    model = f"{plot.model or ''} {plot.analysis_results.get('model_summary', {}).get('formula', '')}"
+    labels = set(re.findall(r"\bC\(\s*([A-Za-z_]\w*)", model))
+    numeric = [str(name) for name in df if pd.api.types.is_numeric_dtype(df[name]) and str(name) not in labels]
+    ranged = [name for name in _ranged_factors(plot) if name in numeric] if _runs_in_own_units(plot) else []
+    spans = {name: span for name in ranged if (span := _factor_range(plot, name)) is not None}
+    coded = df.assign(
+        **{name: (df[name] - (low + high) / 2) / ((high - low) / 2) for name, (low, high) in spans.items()}
+    )
+    _warn_of_uncoded_runs(cast("list[dict[str, Any]]", coded.to_dict("records")), numeric)
+    return coded
 
 
 def design_groups(plot: BasePlot) -> dict[str, tuple[np.ndarray, float]] | None:
@@ -196,7 +221,8 @@ class FDSPlot(RandomEffectsOption, BasePlot):
 
     Data sources
     ------------
-    Requires ``design_data`` with factor columns (coded values).
+    Requires ``design_data`` with factor columns, in coded units or in the factors' own with the
+    ranges that code them (see :func:`coded_frame`).
     """
 
     def __init__(
@@ -230,10 +256,11 @@ class FDSPlot(RandomEffectsOption, BasePlot):
         if not factors:
             return ChartSpec(title="FDS Plot - no factor columns")
         model = design_model(self, df, factors)
+        df = coded_frame(self, df)
         design_context(df, factors, model)  # raises when the model is not estimable
         groups = list(design_groups(self) or {})
         fds = evaluate_design(
-            pd.DataFrame(self.design_data)[factors + groups],
+            df.join(pd.DataFrame(self.design_data)[groups]),
             model=model,
             metric="fds",
             n_samples=self.n_samples,
@@ -321,7 +348,8 @@ class PowerCurvePlot(RandomEffectsOption, BasePlot):
 
     Data sources
     ------------
-    Requires ``design_data`` with factor columns, or ``analysis_results``
+    Requires ``design_data`` with factor columns (in coded units, or in the factors'
+    own with the ranges that code them; see :func:`coded_frame`), or ``analysis_results``
     whose ``model_summary`` gives ``n_obs`` and ``n_terms``; the latter
     assumes an orthogonal two-level design (every coefficient variance
     ``sigma^2 / N``).
@@ -445,6 +473,7 @@ class PowerCurvePlot(RandomEffectsOption, BasePlot):
             if not factors:
                 return None
             model = design_model(self, df, factors)
+            df = coded_frame(self, df)
             ctx = design_context(df, factors, model, design_groups(self))
             assert ctx.XtX_inv is not None  # design_context raises when singular
             # Terms are grouped by their variance to 10 decimals; the power uses the group's first unrounded variance.
@@ -512,7 +541,8 @@ class CorrelationMapPlot(BasePlot):
 
     Data sources
     ------------
-    Requires ``design_data`` with factor columns in coded units; pass
+    Requires ``design_data`` with factor columns, in coded units or in the factors' own with the
+    ranges that code them (see :func:`coded_frame`); pass
     ``response_column`` if the rows also hold the response.
     """
 
@@ -530,6 +560,7 @@ class CorrelationMapPlot(BasePlot):
             return ChartSpec(title="Correlation Map - no factor columns")
 
         model = design_model(self, df, factors)
+        df = coded_frame(self, df)
         found = evaluate_design(df, model=model, metric="column_correlation", alias_terms="quadratic")
         found = found["column_correlation"]
         drawn = [i for i, term in enumerate(found["terms"]) if term not in found["constant_terms"]]
@@ -618,7 +649,8 @@ class DesignPointsPlot(BasePlot):
     Notes
     -----
     The factors are ``factors_to_plot``, or else every numeric column except the response,
-    the grouping column, ``RunOrder``, ``Block`` and ``WholePlot``. A categorical factor is
+    the grouping column, ``RunOrder``, ``Block`` and the columns that label plots
+    (``WholePlot`` and ``SubPlot``, or ``Row`` and ``Column``). A categorical factor is
     not drawn. The metadata's ``projections`` gives, for each pair, the number of distinct
     places and the fewest and the most runs at one: the two are equal when the projection
     is balanced, as every pair of a two-level fractional factorial is.
@@ -698,7 +730,7 @@ class DesignPointsPlot(BasePlot):
                 if name not in runs.columns or not pd.api.types.is_numeric_dtype(runs[name]):
                     raise ValueError(f"factors_to_plot names {name!r}, which is not a numeric column of the design.")
             return list(dict.fromkeys(self.factors_to_plot))
-        left_out = {self.response_column, self.color_by, *_RUN_COLUMNS}
+        left_out = {self.response_column, self.color_by, *_bookkeeping_columns(runs)}
         return [c for c in runs.columns if c not in left_out and pd.api.types.is_numeric_dtype(runs[c])]
 
     def _panel(

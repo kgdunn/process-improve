@@ -40,7 +40,8 @@ class Encoding:
     title : str
         Human-readable axis or legend label.
     scale : ScaleType
-        Axis scale (linear, log, category).
+        Axis scale (linear, log, category). A log axis takes positive numbers only, and is not
+        drawn for a contour, a heat map, or a layer in three dimensions.
     domain : tuple[float, float] or None
         Explicit axis min/max override.
     format_str : str
@@ -251,6 +252,10 @@ class PanelSpec:
     backend_hints: dict[str, Any] = field(default_factory=dict)
 
 
+#: The arrays of a grid as :meth:`ChartSpec.to_data_dict` names them, and as a layer's style holds them.
+_GRID_KEYS = {"x": "x_grid", "y": "y_grid", "z": "z_matrix"}
+
+
 # ---------------------------------------------------------------------------
 # ChartSpec: the top-level specification (may contain multiple panels)
 # ---------------------------------------------------------------------------
@@ -322,18 +327,23 @@ class ChartSpec:
         panel's layers - useful when the consumer wants to render with a
         custom frontend - and the chart's ``metadata``: the numbers a plot
         computed that are not a point of a layer.
+
+        A layer drawn from a grid (a contour, a surface or a heat map) has no rows in ``data``. It has a
+        ``grid`` beside them: the values along ``x`` and along ``y``, and the matrix ``z``, whose row ``i`` and
+        column ``j`` is the value at ``y[i]`` and ``x[j]``.
         """
         panels_data: list[dict[str, Any]] = []
         for panel in self.panels:
             layers_data = []
             for layer in panel.layers:
-                layers_data.append(  # noqa: PERF401
-                    {
-                        "mark": layer.mark.value if isinstance(layer.mark, MarkType) else layer.mark,
-                        "data": layer.data,
-                        "name": layer.name,
-                    }
-                )
+                entry: dict[str, Any] = {
+                    "mark": layer.mark.value if isinstance(layer.mark, MarkType) else layer.mark,
+                    "data": layer.data,
+                    "name": layer.name,
+                }
+                if "z_matrix" in layer.style:
+                    entry["grid"] = {axis: layer.style[key] for axis, key in _GRID_KEYS.items()}
+                layers_data.append(entry)
             panels_data.append(
                 {
                     "title": panel.title,

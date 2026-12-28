@@ -15,9 +15,11 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 import pandas as pd
 
 from process_improve._warnings import user_stacklevel
+from process_improve.experiments._analyses.transforms import transform_label
 from process_improve.univariate.metrics import _check_probability
 from process_improve.visualization.adapters.echarts_adapter import EChartsAdapter
 from process_improve.visualization.adapters.plotly_adapter import PlotlyAdapter
@@ -190,6 +192,11 @@ def _merged(plot: BasePlot, key: str) -> dict[str, Any]:
         for response in (results.get(source) or {}).get("responses") or []:
             merged |= response.get(key) or {}
     return merged | (results.get(key) or {})
+
+
+def _four_figures(value: float) -> str:
+    """Write a number to four significant figures, in full: ``12350`` and ``0.00001235``, never ``1.235e+04``."""
+    return np.format_float_positional(float(f"{value:.4g}"), trim="-")
 
 
 class BasePlot(ABC):
@@ -394,6 +401,29 @@ class BasePlot(ABC):
             Keys: ``PSE``, ``ME``, ``SME``, ``effects`` list.
         """
         return dict(self.analysis_results.get("lenth_method", {}))
+
+    def _label(self, factor: str) -> str:
+        """Return a factor's full name from ``factor_labels``, or its own name without one."""
+        return self.factor_labels.get(factor) or factor
+
+    def _transformed_name(self) -> str | None:
+        """Name the scale the model was fitted on, such as ``log(y)``, or None for a response as it was measured.
+
+        A plot of a fit draws its predictions and residuals on that scale, and says so with this name.
+        """
+        name = str(self.response_column or self.analysis_results.get("response_name") or "response")
+        label = transform_label(self.analysis_results.get("model_summary") or {}, name)
+        return None if label == name else label
+
+    def _has_a_result(self) -> np.ndarray:
+        """Return, for each run of ``design_data``, whether a fit can rest on it: False where its result is missing.
+
+        Every run counts when ``design_data`` has no column of the response, or no result at all.
+        """
+        frame = pd.DataFrame(self.design_data)
+        name = self.response_column or self.analysis_results.get("response_name")
+        given = frame[name].notna().to_numpy() if name in frame else np.zeros(len(frame), dtype=bool)
+        return given if given.any() else np.ones(len(frame), dtype=bool)
 
     def _get_factor_names(self) -> list[str]:
         """Infer factor names from analysis results or design data.

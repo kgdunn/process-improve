@@ -184,9 +184,9 @@ def test_lenth_thresholds_follow_the_confidence_level(plot_type: str) -> None:
     m = len(analysis["effects"])
     spec = create_plot(plot_type, analysis_results=analysis, confidence_level=0.99).to_spec()
     by_label = {a.label: a.value for a in spec.panels[0].annotations}
-    assert by_label["ME (α=0.01)"] == pytest.approx(stats.t.ppf(0.995, m / 3) * 0.3)  # noqa: RUF001
+    assert by_label["ME, one effect (Lenth's t, α=0.01)"] == pytest.approx(stats.t.ppf(0.995, m / 3) * 0.3)  # noqa: RUF001
     if plot_type == "pareto":
-        assert by_label["SME (α=0.01)"] == pytest.approx(_sme_quantile(0.01, m) * 0.3)  # noqa: RUF001
+        assert by_label["SME, all effects (Lenth's t, α=0.01)"] == pytest.approx(_sme_quantile(0.01, m) * 0.3)  # noqa: RUF001
 
 
 def _unreplicated_analysis(significance_level: float) -> dict:
@@ -211,8 +211,8 @@ def test_lenth_margins_drawn_at_the_analysis_level_are_the_analysis_margins() ->
     analysis = _unreplicated_analysis(0.10)
     spec = create_plot("pareto", analysis_results=analysis, confidence_level=0.90).to_spec()
     by_label = {a.label: a.value for a in spec.panels[0].annotations}
-    assert by_label["ME (α=0.1)"] == pytest.approx(analysis["lenth_method"]["ME"])  # noqa: RUF001
-    assert by_label["SME (α=0.1)"] == pytest.approx(analysis["lenth_method"]["SME"])  # noqa: RUF001
+    assert by_label["ME, one effect (Lenth's t, α=0.1)"] == pytest.approx(analysis["lenth_method"]["ME"])  # noqa: RUF001
+    assert by_label["SME, all effects (Lenth's t, α=0.1)"] == pytest.approx(analysis["lenth_method"]["SME"])  # noqa: RUF001
 
 
 def test_lenth_margins_recomputed_at_another_level_match_an_analysis_there() -> None:
@@ -220,14 +220,14 @@ def test_lenth_margins_recomputed_at_another_level_match_an_analysis_there() -> 
     spec = create_plot("pareto", analysis_results=_unreplicated_analysis(0.10), confidence_level=0.95).to_spec()
     by_label = {a.label: a.value for a in spec.panels[0].annotations}
     reference = _unreplicated_analysis(0.05)["lenth_method"]
-    assert by_label["ME (α=0.05)"] == pytest.approx(reference["ME"])  # noqa: RUF001
-    assert by_label["SME (α=0.05)"] == pytest.approx(reference["SME"])  # noqa: RUF001
+    assert by_label["ME, one effect (Lenth's t, α=0.05)"] == pytest.approx(reference["ME"])  # noqa: RUF001
+    assert by_label["SME, all effects (Lenth's t, α=0.05)"] == pytest.approx(reference["SME"])  # noqa: RUF001
 
 
 def test_default_confidence_labels_are_formatted() -> None:
     spec = create_plot("pareto", analysis_results=_lenth_analysis()).to_spec()
     labels = sorted(a.label for a in spec.panels[0].annotations)
-    assert labels == ["ME (α=0.05)", "SME (α=0.05)"]  # noqa: RUF001
+    assert labels == ["ME, one effect (Lenth's t, α=0.05)", "SME, all effects (Lenth's t, α=0.05)"]  # noqa: RUF001
 
 
 # ---------------------------------------------------------------------------
