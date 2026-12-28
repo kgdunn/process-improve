@@ -8,11 +8,13 @@ to dispatch by ``plot_type`` string.
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 import math
+import numbers
 import warnings
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -192,6 +194,76 @@ def _merged(plot: BasePlot, key: str) -> dict[str, Any]:
         for response in (results.get(source) or {}).get("responses") or []:
             merged |= response.get(key) or {}
     return merged | (results.get(key) or {})
+
+
+# What a plot knows of its factors' ranges and of the units its runs are in. They live here, beside
+# ``BasePlot``, so that every module of plots can use them without importing another module of plots.
+
+
+def _is_label(value: Any) -> bool:  # noqa: ANN401
+    """Report whether a setting is a label by its type: anything but a number."""
+    return isinstance(value, bool | np.bool_) or not isinstance(value, numbers.Real)
+
+
+def _is_finite(value: Any) -> bool:  # noqa: ANN401
+    """Report whether a run's setting is a finite number."""
+    return isinstance(value, numbers.Real) and math.isfinite(value)
+
+
+def _factor_range(plot: BasePlot, factor: str) -> tuple[float, float] | None:
+    """Return the actual values of ``factor`` at coded -1 and +1, from the fit's coding or the region, or None."""
+    coding = _merged(plot, "factor_coding").get(factor)
+    if coding is not None:
+        known = factor in _merged(plot, "factor_levels") or _is_label(coding["low"])
+        return None if known else (float(coding["low"]), float(coding["high"]))
+    region = plot._get_region()
+    if region is not None and factor in region.names:
+        j = region.names.index(factor)
+        return float(region._low[j]), float(region._high[j])
+    return None
+
+
+def _ranged_factors(plot: BasePlot) -> list[str]:
+    """Return the factors whose range in their own units the fit's coding or a box ``region`` gives."""
+    names = list(_merged(plot, "factor_coding"))
+    with contextlib.suppress(ValueError):  # a blend's region has no coded units, and most plots ignore it
+        region = plot._get_region()
+        names += region.names if region is not None else []
+    return [name for name in dict.fromkeys(names) if _factor_range(plot, name) is not None]
+
+
+def _runs_in_own_units(plot: BasePlot) -> bool:
+    """Report whether ``design_data`` is the runs in the factors' own units, and not in coded units.
+
+    The runs an analysis was given and the coded design are both natural to pass beside its result. They
+    are told apart by the ranges known for the factors, from the fit's coding or the ``region``: a design
+    runs from about -1 to +1 in coded units, so the reading that puts the ends of the runs nearer to those
+    two, over all the factors, is the one meant. Runs that cover little of their range can be either, and
+    the numbers do not say: center runs alone of a range from 0 to 1, or runs over the middle half of a range
+    from -2 to 2, are misread, and so are coded runs from 0 to 1 of a factor whose range is 0 to 1.
+    """
+    as_given = read_as_own = 0.0
+    for factor in _ranged_factors(plot):
+        low, high = _factor_range(plot, factor) or (-1.0, 1.0)
+        values = [float(r[factor]) for r in plot.design_data if _is_finite(r.get(factor))]
+        if values:
+            ends = np.array([min(values), max(values)])
+            as_given += float(np.abs(ends - (-1.0, 1.0)).sum())
+            read_as_own += float(np.abs((ends - (low + high) / 2) / ((high - low) / 2) - (-1.0, 1.0)).sum())
+    return read_as_own < as_given
+
+
+def _warn_of_uncoded_runs(runs: list[dict[str, Any]], factors: Sequence[str]) -> None:
+    """Warn of runs far outside the coded range, of factors whose range nothing gives."""
+    reach = {f: max((abs(float(r[f])) for r in runs if _is_finite(r.get(f))), default=0.0) for f in factors}
+    if beyond := {name: value for name, value in reach.items() if value > _CODED_LIMIT}:
+        warnings.warn(
+            f"The runs in design_data are drawn in coded units (-1 to +1 over a factor's range), and they reach "
+            f"{beyond}, beyond {_CODED_LIMIT:g} coded units. If they are in actual units, code them, or pass what "
+            "gives the factors' ranges: analysis_results from analyze_experiment, or a region.",
+            UserWarning,
+            stacklevel=user_stacklevel(),
+        )
 
 
 def _four_figures(value: float) -> str:

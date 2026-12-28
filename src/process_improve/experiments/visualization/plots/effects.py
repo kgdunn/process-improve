@@ -23,11 +23,8 @@ from process_improve.experiments.visualization.plots.optimization_plots import (
     _on_its_scale,
     _resolve_goal_bounds,
 )
-from process_improve.experiments.visualization.plots.registry import BasePlot, _merged, register_plot
-from process_improve.experiments.visualization.plots.surfaces import (
-    _extent,
-    _factor_range,
-)
+from process_improve.experiments.visualization.plots.registry import BasePlot, _factor_range, _merged, register_plot
+from process_improve.experiments.visualization.plots.surfaces import _extent
 from process_improve.visualization.colors import DOE_PALETTE, FACTOR_COLORS
 from process_improve.visualization.spec import (
     Annotation,

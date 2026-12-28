@@ -56,7 +56,8 @@ def _lenth_margins(lenth: dict[str, Any], confidence_level: float) -> tuple[floa
     m = len(lenth.get("effects", []))
     if abs(alpha - analysis_alpha) < 1e-12 or not pse or m == 0 or lenth.get("margins") == "simulated":
         return lenth.get("ME"), lenth.get("SME"), analysis_alpha
-    return *lenth_margins(pse, m, alpha), alpha
+    me, sme = lenth_margins(pse, m, alpha)
+    return me, sme, alpha
 
 
 #: What each of Lenth's margins judges, as its line on a chart says it.

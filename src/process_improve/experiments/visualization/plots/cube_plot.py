@@ -15,11 +15,13 @@ import numpy as np
 import pandas as pd
 
 from process_improve.experiments.visualization.plots._fitted_model import FittedModel, held_words
-from process_improve.experiments.visualization.plots.registry import BasePlot, _four_figures, register_plot
-from process_improve.experiments.visualization.plots.surfaces import (
-    _coded_runs,
+from process_improve.experiments.visualization.plots.registry import (
+    BasePlot,
+    _four_figures,
     _warn_of_uncoded_runs,
+    register_plot,
 )
+from process_improve.experiments.visualization.plots.surfaces import _coded_runs
 from process_improve.visualization.colors import DOE_PALETTE
 from process_improve.visualization.spec import (
     ChartSpec,

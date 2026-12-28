@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import itertools
 import math
-import numbers
 import re
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -21,7 +20,7 @@ import numpy as np
 import pandas as pd
 from patsy import DesignInfo, NAAction, build_design_matrices, incr_dbuilder
 
-from process_improve.experiments.visualization.plots.registry import _merged
+from process_improve.experiments.visualization.plots.registry import _is_label, _merged
 
 if TYPE_CHECKING:
     from process_improve.experiments.visualization.plots.registry import BasePlot
@@ -44,11 +43,6 @@ class Labels(NamedTuple):
     def find(self, value: Any) -> Any:  # noqa: ANN401
         """Return the level that ``value`` is, or None: text is matched as text, and a number as a number."""
         return next((level for level in self.known if _is_same(level, value)), None)
-
-
-def _is_label(value: Any) -> bool:  # noqa: ANN401
-    """Report whether a setting is a label by its type: anything but a number."""
-    return isinstance(value, bool | np.bool_) or not isinstance(value, numbers.Real)
 
 
 def _is_same(level: Any, value: Any) -> bool:  # noqa: ANN401

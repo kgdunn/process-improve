@@ -35,12 +35,14 @@ from process_improve.experiments.evaluate import (
     _stand_in_factors,
     evaluate_design,
 )
-from process_improve.experiments.visualization.plots.registry import BasePlot, RandomEffectsOption, register_plot
-from process_improve.experiments.visualization.plots.surfaces import (
+from process_improve.experiments.visualization.plots.registry import (
+    BasePlot,
+    RandomEffectsOption,
     _factor_range,
     _ranged_factors,
     _runs_in_own_units,
     _warn_of_uncoded_runs,
+    register_plot,
 )
 from process_improve.visualization.colors import DOE_PALETTE, FACTOR_COLORS, diverging_colorscale
 from process_improve.visualization.spec import (
