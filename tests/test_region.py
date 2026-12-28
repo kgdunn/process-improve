@@ -1814,7 +1814,13 @@ def test_a_share_of_mixtures_with_no_volume_is_refused():
         geometry.simplex_fraction(one_blend, one_blend)
 
 
-@pytest.mark.parametrize("module", ["_region_geometry", "region", "compare", "separating", "designs_constrained"])
+@pytest.mark.parametrize(
+    "module",
+    [
+        *("_region_geometry", "region", "compare", "separating", "designs_constrained"),
+        *("designs_mixture_of_mixtures", "designs_mixture_process", "pseudocomponents"),
+    ],
+)
 def test_the_examples_in_the_docstrings_print_what_they_show(module):
     """No CI step runs doctests, so an example whose output drifted (an array repr, say) would go unnoticed."""
     result = doctest.testmod(importlib.import_module(f"process_improve.experiments.{module}"), report=False)
