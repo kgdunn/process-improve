@@ -10437,7 +10437,8 @@ def test_ckf_by_hand_through_select_n_components() -> None:
     """The ckf curve, its folds, its per-variable Q2 and its standard error, worked by hand.
 
     Five columns in three groups of 2, 2 and 1: a count of three leaves at least three
-    columns in, so every group evaluates it. The SE is the per-group spread over sqrt(3).
+    columns in, so every group evaluates it. PRESS is 3 times the mean of the groups, so its
+    SE is 3 times theirs, which is the per-group spread over sqrt(3).
     """
     rng = np.random.default_rng(8)
     X = rng.standard_normal((9, 2)) @ rng.standard_normal((2, 5)) + 0.4 * rng.standard_normal((9, 5))
@@ -10448,7 +10449,8 @@ def test_ckf_by_hand_through_select_n_components() -> None:
     np.testing.assert_allclose(result.per_fold_press, per_fold, rtol=1e-10)
     np.testing.assert_allclose(result.q2, 1 - press / np.sum(Z**2), rtol=1e-10)
     np.testing.assert_allclose(result.q2_per_variable, 1 - per_column / np.sum(Z**2, axis=0), rtol=1e-10)
-    np.testing.assert_allclose(result.se_press, per_fold.std(axis=1, ddof=1) / np.sqrt(3), rtol=1e-10)
+    np.testing.assert_allclose(result.se_press, 3 * per_fold.std(axis=1, ddof=1) / np.sqrt(3), rtol=1e-10)
+    np.testing.assert_allclose(result.q2_se, result.se_press / np.sum(Z**2), rtol=1e-10)
     np.testing.assert_allclose(result.press_input_units, press, rtol=1e-10)
 
 
@@ -10480,8 +10482,36 @@ def test_ckf_reports_the_spread_of_the_groups_that_evaluate_a_count_and_no_more(
     per_fold = result.per_fold_press.to_numpy()
     counted = (~np.isnan(per_fold)).sum(axis=1)
     np.testing.assert_array_equal(counted, [2, 2, 1])
-    np.testing.assert_allclose(result.se_press.iloc[:2], per_fold[:2].std(axis=1, ddof=1) / np.sqrt(2), rtol=1e-12)
+    np.testing.assert_allclose(result.se_press.iloc[:2], 2 * per_fold[:2].std(axis=1, ddof=1) / np.sqrt(2), rtol=1e-12)
     assert np.isnan(result.se_press.iloc[2])
+
+
+def test_ckf_standard_error_counts_the_groups_that_evaluated_the_count() -> None:
+    """Seven columns in groups of 3, 2 and 2 leave 4, 5 and 5 columns in, so two groups evaluate five components.
+
+    The standard error of that count is on the scale of the total over those two groups.
+    """
+    X = np.random.default_rng(2).standard_normal((12, 7))
+    result = PCA.select_n_components(X, max_components=5, cv=3, cv_scheme="ckf", random_state=0)
+    per_fold = result.per_fold_press.to_numpy()
+    counted = (~np.isnan(per_fold)).sum(axis=1)
+    np.testing.assert_array_equal(counted, [3, 3, 3, 3, 2])
+    expected = np.sqrt(counted) * np.nanstd(per_fold, axis=1, ddof=1)
+    np.testing.assert_allclose(result.se_press, expected, rtol=1e-12)
+
+
+@pytest.mark.parametrize(("scheme", "repeats"), [("ekf", 1), ("ekf", 3), ("ckf", 1)])
+def test_the_standard_error_is_on_the_scale_of_press(scheme: str, repeats: int) -> None:
+    """``se_press / press`` is the standard error of the mean per-fold value, over that mean.
+
+    Under ckf it was that over the number of groups, a fifth of it here.
+    """
+    X = _raw_block(n=15, k=10)
+    result = PCA.select_n_components(X, max_components=4, cv_scheme=scheme, n_repeats=repeats, random_state=0)
+    per_fold = result.per_fold_press.to_numpy()
+    assert per_fold.shape == (4, 5 * repeats)
+    relative = scipy.stats.sem(per_fold, axis=1) / per_fold.mean(axis=1)
+    np.testing.assert_allclose(result.se_press / result.press, relative, rtol=1e-10)
 
 
 def _ek_fold_models(X: np.ndarray, groups: list, axis: int, reference: np.ndarray, dots: list[float]) -> list:
@@ -10698,12 +10728,15 @@ def test_select_n_components_labels_every_result(scheme: str) -> None:
     np.testing.assert_allclose(result.q2_se, result.se_press / reference, rtol=1e-10)
     if scheme == "ekf":
         assert not np.allclose(result.press_input_units, result.press)
-        np.testing.assert_allclose(
-            result.se_press, result.per_fold_press.std(axis=1, ddof=1) / np.sqrt(3) * 3, rtol=1e-12
-        )
     else:
         np.testing.assert_array_equal(result.press_input_units, result.press)
-    if scheme not in ("ekf", "ckf"):
+    if scheme in ("ekf", "ckf"):
+        judged = result.per_fold_press.count(axis=1)  # one ckf group cannot evaluate three components
+        assert judged.tolist() == ([3, 3, 3] if scheme == "ekf" else [3, 3, 2])
+        np.testing.assert_allclose(
+            result.se_press, result.per_fold_press.std(axis=1, ddof=1) / np.sqrt(judged) * judged, rtol=1e-12
+        )
+    else:
         assert result.per_fold_press.isna().all().all()
         assert result.se_press.isna().all()
     assert result.cv_scheme == scheme

@@ -2051,8 +2051,10 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
             - ``per_fold_press`` - per-fold PRESS contributions
               (pd.DataFrame, ``A_max`` rows x ``n_folds * n_repeats`` columns
               under ekf).
-            - ``se_press`` - standard error of the per-fold PRESS curve
-              (pd.Series, indexed ``1..A_max``). Drives the 1-SE rule.
+            - ``se_press`` - standard error of ``press``, on its scale
+              (pd.Series, indexed ``1..A_max``): the standard error of the mean
+              of the per-fold values, times the folds that ``press`` sums over.
+              Drives the 1-SE rule. NaN under ``"ek"``, ``"sacv"`` and ``"gcv"``.
             - ``q2_se`` - the same standard error rescaled onto the Q2 scale
               (``se_press / null_model_ss``, pd.Series indexed ``1..A_max``),
               i.e. the half-width of a +/-1 SE band around ``q2``.
@@ -2120,10 +2122,10 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         if n_folds < 2 and cv_scheme in ("ekf", "ckf", "ek"):  # one fold holds out all, or groups every column
             raise ValueError(f"cv must be >= 2 when given as an int; got {cv}.")
 
-        # ``press`` under ekf is the TOTAL PRESS per repeat (n_folds times the
-        # mean per-fold PRESS); the per-fold SE computed further below must be
-        # rescaled by this factor so the 1-SE rule compares like with like.
-        press_scale_multiplier = 1
+        # ``press`` under ekf and ckf is the TOTAL PRESS over the folds of one pass (their
+        # number times the mean per-fold PRESS); the per-fold SE computed further below must
+        # be rescaled by that number so the 1-SE rule compares like with like.
+        press_scale_multiplier: int | np.ndarray = 1
         if cv_scheme == "ekf":
             press_scale_multiplier = n_folds
             check_at_least_one("n_repeats", n_repeats)
@@ -2149,6 +2151,7 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
                 n_folds=n_folds,
                 random_state=random_state,
             )
+            press_scale_multiplier = np.sum(~np.isnan(raw_per_fold), axis=1)  # the groups that evaluated each count
             # ckf scales the whole block once, like its cell-scheme siblings, so the PRESS
             # it reports is already in the scaled space and there is no separate one to
             # report in the caller's units.
@@ -2219,9 +2222,8 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
         spread = n_folds_per_a > 1
         se_values[spread] = np.nanstd(per_fold_arr[spread], axis=1, ddof=1) / np.sqrt(n_folds_per_a[spread])
         # Rescale the per-fold-mean SE onto the same scale as ``press`` (see
-        # press_scale_multiplier above). Previously the ekf band was ~n_folds
-        # times too narrow, silently degenerating selection_rule="1se" to
-        # "min".
+        # press_scale_multiplier above). Without it the band is as many times too
+        # narrow as there are folds, and selection_rule="1se" is "min" in all but name.
         se_values = se_values * press_scale_multiplier
         se_press = pd.Series(se_values, index=component_index, name="SE(PRESS)")
 
