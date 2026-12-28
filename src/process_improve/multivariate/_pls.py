@@ -3010,7 +3010,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         results.sort(key=lambda d: d["severity"], reverse=True)
         return results
 
-    def _fit_resample(
+    def _resample_fit(
         self,
         X: pd.DataFrame,
         Y: pd.DataFrame,
@@ -3195,7 +3195,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         y_hat_cv = np.full((N, M), np.nan)
         refused = 0
         for train_idx, test_idx in tqdm(resamples, desc=desc, disable=not show_progress):
-            sub_model, drawn_again = self._fit_resample(X, Y, train_idx, sample_weight, redraw)
+            sub_model, drawn_again = self._resample_fit(X, Y, train_idx, sample_weight, redraw)
             refused += drawn_again
             beta_collection.append(sub_model.beta_coefficients_.to_numpy())
             if test_idx is not None:

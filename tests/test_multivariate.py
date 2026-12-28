@@ -5525,8 +5525,9 @@ def test_a_bootstrap_resample_that_cannot_be_fitted_is_drawn_again_and_counted()
         r"that could: the rows such a resample repeats leave too little variance\. The intervals are those of the "
         r"resamples that were fitted\. Fewer components, or more rows, need none drawn again\.$"
     )
-    with pytest.warns(SpecificationWarning, match=said):
+    with pytest.warns(SpecificationWarning, match=said) as caught:
         result = model.cross_validate(X, Y, n_bootstrap=30, random_state=5, show_progress=False)
+    assert {warning.filename for warning in caught if "drawn again" in str(warning.message)} == {__file__}
     assert result.n_resamples == 30
     by_hand = [PLS(n_components=4).fit(X.iloc[rows], Y.iloc[rows]).beta_coefficients_.to_numpy() for rows in fitted]
     np.testing.assert_allclose(result.beta_samples, np.array(by_hand), rtol=1e-9, atol=1e-12)
