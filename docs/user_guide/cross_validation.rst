@@ -141,8 +141,8 @@ The result is a ``Bunch`` with:
   scale as the calibration ``r2_cumulative_`` of a fitted model
 - ``q2_per_variable``: that same quantity for each column on its own
 - ``per_fold_press``, ``se_press`` and ``q2_se``: the per-fold PRESS
-  contributions and the standard error built from them, which is what the
-  1-SE rule needs
+  contributions and the standard errors of ``press`` and ``q2`` built from
+  them, which is what the 1-SE rule needs
 - ``press_ratio``: the ratio ``PRESS_a / PRESS_{a-1}``, for inspection
 - ``cv_scores``: per-fold scores (an alias of ``per_fold_press`` under ekf)
 - ``cv_scheme`` and ``selection_rule``: which scheme and rule were used
@@ -181,8 +181,8 @@ own block. There is then no in-fold scale, so ``press`` is in the units of
 whatever matrix was passed and the two PRESS fields coincide.
 
 ``n_repeats`` runs the whole pass again with a fresh fold permutation.
-Each repeat still covers every cell exactly once; more repeats narrow
-``se_press``, which helps when the 1-SE rule sits on a borderline.
+Each repeat still covers every cell exactly once. ``se_press`` narrows as repeats
+are added, for the reason given under `Selection Rules`_.
 
 Selection Rules
 ----------------
@@ -211,6 +211,13 @@ PCA defaults to ``"min"``; PLS defaults to ``"1se"``.
      - PLS only. Van der Voet's (1994) permutation test: the smallest model
        whose predictive ability is statistically indistinguishable from the
        lowest-RMSECV one, at significance level ``alpha``.
+
+The standard error of the ``"1se"`` rule is the standard deviation over all
+:math:`K \times R` fold values, for :math:`K` folds and :math:`R` repeats, divided by
+:math:`\sqrt{K R}`. This treats the repeats as independent, which they are not, since
+they reuse the same rows. The band therefore narrows as ``n_repeats`` grows, to about
+half with four repeats, and the ``"1se"`` pick moves towards the count with the lowest
+error. It is not the uncertainty of the error itself, which repeats do not reduce.
 
 Read ``q2`` before the recommendation. When no component count has a
 :math:`Q^2` above 0, none predicts a held-out value better than the column mean
@@ -282,8 +289,9 @@ The result is a ``Bunch`` with:
 
 The ``cv`` argument accepts an integer (K-fold) or any scikit-learn splitter
 object, such as ``KFold`` or ``LeaveOneOut``. When it is an integer, the
-split is repeated ``n_repeats`` times (10 by default) with a fresh shuffle,
-which is what gives the 1-SE rule a usable standard error. A splitter object
+split is repeated ``n_repeats`` times (10 by default) with a fresh shuffle.
+The error is averaged over the repeats, so it depends less on one split; what
+they do to its standard error is under `Selection Rules`_. A splitter object
 is used as-is and ``n_repeats`` is then ignored.
 
 Comparing the fitted and the validated R2

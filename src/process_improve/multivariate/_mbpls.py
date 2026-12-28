@@ -1355,7 +1355,9 @@ class MBPLS(_HotellingsT2LimitMixin, RegressorMixin, BaseEstimator):
             ``n_repeats`` is then ignored.
         n_repeats : int, optional
             How many times to repeat the split with a fresh shuffle. Resolved
-            to 10 when ``cv`` is an integer; pass 1 to disable repeats.
+            to 10 when ``cv`` is an integer; pass 1 to disable repeats. As in
+            :meth:`PLS.select_n_components`, the standard error divides by the
+            square root of ``cv * n_repeats``, so it narrows as repeats are added.
         random_state : int, numpy.random.Generator or None, optional
             Seed for the shuffling; a Generator gives its next draw of an int,
             as :meth:`PLS.select_n_components` takes it. Ignored when ``cv`` is

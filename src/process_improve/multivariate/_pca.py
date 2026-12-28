@@ -1994,10 +1994,13 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
             which can return a smaller count on the same data.
         n_repeats : int, default 1
             Repeat the ekf pass with a fresh random fold permutation this
-            many times. Each repeat covers every cell exactly once;
-            ``n_repeats > 1`` narrows the per-component PRESS standard
-            error (helpful when the 1-SE rule sits on a borderline) at
-            roughly linear extra runtime.
+            many times. Each repeat covers every cell exactly once, and
+            adds as much runtime. ``se_press`` is ``cv`` times the standard
+            deviation of all ``cv * n_repeats`` fold values divided by
+            ``sqrt(cv * n_repeats)``. This treats the repeats as
+            independent, which they are not, as they share their rows: the
+            band narrows as ``n_repeats`` grows, and the ``"1se"`` pick
+            moves towards the one of ``"min"``.
         selection_rule : {"min", "1se", "q2_increment"}, default "min"
             How the recommended component count is chosen. ``"min"`` is the
             GlobalMin criterion Bro 2008 pairs with ekf - the component

@@ -10650,6 +10650,40 @@ def test_ek_q2_on_noise_free_rank_two_is_what_its_docstring_says() -> None:
         np.testing.assert_allclose([q2(block, scheme, 5) for scheme in ("ckf", "sacv", "gcv")], 1.0, atol=1e-8)
 
 
+def test_four_repeats_halve_the_one_se_band() -> None:
+    """The band is the sd of all fold values over the root of their number, so it narrows as repeats are added.
+
+    The docstrings and the user guide say so, for the three selectors that repeat their folds.
+    """
+    rng = np.random.default_rng(8)
+    latent = rng.standard_normal((60, 2))
+    X = pd.DataFrame(latent @ rng.standard_normal((2, 6)) + 0.5 * rng.standard_normal((60, 6)))
+    Y = pd.DataFrame({"y": latent[:, 0] + 0.5 * rng.standard_normal(60)})
+    blocks = {"a": X.iloc[:, :3], "b": X.iloc[:, 3:]}
+    settings = {"max_components": 2, "cv": 5, "random_state": 0}
+    selectors = {
+        "PCA": (lambda r: PCA.select_n_components(X, n_repeats=r, **settings), "per_fold_press", "se_press", 5),
+        "PLS": (lambda r: PLS.select_n_components(X, Y, n_repeats=r, **settings), "per_fold_rmsecv", "se_rmsecv", 1),
+        "MBPLS": (
+            lambda r: MBPLS.select_n_components(blocks, Y, n_repeats=r, **settings),
+            "per_fold_rmsecv",
+            "se_rmsecv",
+            1,
+        ),
+    }
+    for name, (select, folds, band, passes) in selectors.items():
+        widths = []
+        for repeats in (1, 4):
+            result = select(repeats)
+            values = result[folds].to_numpy()
+            assert values.shape == (2, 5 * repeats)
+            np.testing.assert_allclose(
+                result[band], passes * np.std(values, axis=1, ddof=1) / np.sqrt(5 * repeats), rtol=1e-10, err_msg=name
+            )
+            widths.append(float(result[band].mean()))
+        assert 0.35 < widths[1] / widths[0] < 0.65, (name, widths)
+
+
 def _leverage_block() -> np.ndarray:
     """Return a centered 4 x 4 block of rank 3 whose first row has no part in the third left singular vector.
 

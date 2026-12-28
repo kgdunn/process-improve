@@ -1959,10 +1959,13 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             used only when ``cv`` is an integer. The signature default is
             ``None``, which is resolved to ``10`` inside the function
             (giving a ``cv * 10`` per-fold sample for the 1-SE rule); pass
-            ``1`` to disable repeats. Repeated K-fold's standard errors are
-            slightly optimistic because test folds overlap across repeats;
-            that is fine for the 1-SE *selection* rule but should not be
-            reported as an unbiased generalization variance.
+            ``1`` to disable repeats. The standard error is the standard
+            deviation of all ``cv * n_repeats`` fold values divided by
+            ``sqrt(cv * n_repeats)``. This treats the repeats as
+            independent, which they are not, as they share their rows: the
+            band narrows as ``n_repeats`` grows, and the ``"1se"`` pick
+            moves towards the one of ``"min"``. Do not report it as the
+            uncertainty of RMSECV.
         random_state : int, numpy.random.Generator or None, optional
             Seed forwarded to ``KFold`` / ``RepeatedKFold`` for reproducible
             shuffling; a Generator gives them its next draw of an int. Ignored
