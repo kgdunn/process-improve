@@ -90,6 +90,10 @@ _START_DRAWS = 50
 class SplitPlotOptions:
     r"""How a split-plot design is searched for.
 
+    The defaults are an interactions model and a variance ratio of 0.5, as ``generate_design`` uses;
+    :class:`StripPlotOptions` and :class:`SplitSplitPlotOptions` default to main effects and ratios of 1.0, and
+    the cost-aware functions to a quadratic model and 1.0.
+
     Attributes
     ----------
     criterion : str
@@ -583,6 +587,9 @@ class StripPlotOptions:
 
     Attributes
     ----------
+    The defaults are a main-effects model and variance ratios of 1.0; ``generate_design(crossed=True)`` gives this
+    search an interactions model and ratios of 0.5, which are also the defaults of :class:`SplitPlotOptions`.
+
     criterion : str
         One of :data:`CRITERIA`.
     model_type : str
@@ -748,6 +755,10 @@ class SplitSplitPlotOptions:
     Attributes
     ----------
     criterion : str
+    The defaults are a main-effects model and variance ratios of 1.0; ``generate_design`` with
+    ``very_hard_to_change`` gives this search an interactions model and ratios of 0.5, which are also the defaults
+    of :class:`SplitPlotOptions`.
+
         One of :data:`CRITERIA`.
     model_type : str
         ``"main_effects"``, ``"interactions"`` or ``"quadratic"``.

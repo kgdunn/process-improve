@@ -258,7 +258,31 @@ design. For data from elsewhere, name the columns: ``whole_plot=["Lot", "Cycle"]
 Both designs are D-optimal by default (``design_type="i_optimal"`` or ``"a_optimal"`` for
 the others), for a variance of each kind of plot that is half the run-to-run variance.
 ``evaluate_design(design, random_effects={"WholePlot": 0.5, "SubPlot": 0.5})`` and
-``compare_designs`` score them with those variances. Both take ``constraints`` and
+``compare_designs`` score them with those variances. The entry points differ in the ratio they
+assume and in their default model:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 60 20 20
+
+   * - Entry point
+     - Variance ratio
+     - Default model
+   * - ``generate_design`` with ``hard_to_change``, and with ``very_hard_to_change``, nested or crossed
+     - 0.5 (fixed)
+     - ``"interactions"``
+   * - ``split_plot_design`` with ``SplitPlotOptions``
+     - 0.5
+     - ``"interactions"``
+   * - ``strip_plot_design`` with ``StripPlotOptions``, ``split_split_plot_design`` with ``SplitSplitPlotOptions``
+     - 1.0 for each
+     - ``"main_effects"``
+   * - ``cost_aware_design``, ``cost_aware_run_order``
+     - 1.0
+     - ``"quadratic"``
+
+The first three are in ``process_improve.experiments.designs_split_plot``; give their options
+the ratio an earlier experiment estimated, such as the 9.4 of the corrosion experiment. Both take ``constraints`` and
 ``fixed_runs``; a candidate set and blocks are not yet taken with two kinds of plot.
 
 How the analysis works
