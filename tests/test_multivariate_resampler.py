@@ -255,33 +255,54 @@ class TestResamplerMethods:
             random_state=0,
         )
         r.fractional(show_progress=False)
-        # n_groups = int(1 / 0.5) = 2 -> drop ~half of the rows each iter.
-        # Train size should be ~n/2.
-        for p in r.parameters:
-            assert 4 <= p["n"] <= 6
+        assert [p["n"] for p in r.parameters] == [5.0] * 10
 
-    def test_fractional_leaves_out_the_first_and_largest_group(self, tiny_dfd: DataFrameDict) -> None:
-        """A fraction of 0.3 makes int(1 / 0.3) = 3 groups of 10 shuffled rows, of sizes 4, 3 and 3.
+    @pytest.mark.parametrize(
+        ("fraction", "left_out"),
+        [(0.01, 1), (0.1, 1), (0.2, 2), (0.3, 3), (0.4, 4), (0.5, 5), (0.51, 5), (0.7, 7), (0.9, 9), (0.99, 9)],
+    )
+    def test_fractional_leaves_out_the_fraction_asked_for(
+        self, tiny_dfd: DataFrameDict, fraction: float, left_out: int
+    ) -> None:
+        """Of 10 rows, ``round(10 * fraction)`` are left out, at least one and at most nine; each other is kept once.
 
-        np.array_split gives the one row left over to the first group, and that group is the one
-        left out, so every fit sees 10 - 4 = 6 rows, each once.
+        It was one of ``int(1 / fraction)`` groups: 4 rows at 0.3, 5 at 0.4, and all ten above 0.5.
         """
         r = Resampler(
             estimator=_RowsEstimator(),
             x=tiny_dfd,
             accessor=_rows,
             use_jackknife=False,
-            fraction_excluded=0.3,
+            fraction_excluded=fraction,
             random_state=0,
         )
         r.fractional(show_progress=False)
         assert r.n_resamples == 10
         for rows in r.parameters:
-            assert len(rows) == len(set(rows)) == 6
+            assert len(rows) == 10 - left_out
+            assert rows == sorted(set(rows))
+        assert len({tuple(rows) for rows in r.parameters}) > 1  # drawn afresh for each fit
 
-    @pytest.mark.parametrize("fraction", [0.0, 1.0, 1.5])
+    def test_fractional_draws_the_rows_it_drew_before(self, tiny_dfd: DataFrameDict) -> None:
+        """Where the number left out was right before, a seed still leaves out the same rows."""
+        r = Resampler(
+            estimator=_RowsEstimator(),
+            x=tiny_dfd,
+            accessor=_rows,
+            use_jackknife=False,
+            fraction_excluded=0.2,
+            random_state=3,
+        )
+        r.fractional(show_progress=False)
+        rng = np.random.default_rng(3)
+        for rows in r.parameters:
+            order = np.arange(10)
+            rng.shuffle(order)
+            assert rows == sorted(order[2:].tolist())
+
+    @pytest.mark.parametrize("fraction", [0.0, 1.0, 1.5, -0.2, float("nan")])
     def test_a_fraction_outside_zero_to_one_is_refused(self, tiny_dfd: DataFrameDict, fraction: float) -> None:
-        """Leaving out no row makes no groups (1 / 0), and leaving out every row leaves nothing to fit."""
+        """Leaving out no row resamples nothing, and leaving out every row leaves nothing to fit."""
         r = Resampler(
             estimator=_StubEstimator(), x=tiny_dfd, accessor=_accessor, use_jackknife=False, fraction_excluded=fraction
         )
@@ -521,6 +542,18 @@ class TestPlotResults:
         # The added vertical line should appear in the figure layout shapes.
         shapes = fig.layout.shapes
         assert len(shapes) >= 1
+
+    def test_the_axis_of_a_fractional_resampling_says_how_many_rows_were_left_out(
+        self, tiny_dfd: DataFrameDict
+    ) -> None:
+        r = Resampler(
+            _RowsEstimator(), tiny_dfd, _noisy_accessor, use_jackknife=False, fraction_excluded=0.3, random_state=0
+        )
+        fig = r.resample(show_progress=False).plot_results()
+        assert (
+            fig.layout.xaxis.title.text
+            == "Parameter Value (estimates with 3 of 10 rows left out; their spread is not the standard error)"
+        )
 
     @staticmethod
     def _jackknife_of_row_means(accessor: Callable[[_RowsEstimator], object]) -> Resampler:

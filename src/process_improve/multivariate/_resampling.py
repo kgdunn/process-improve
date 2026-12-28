@@ -55,7 +55,8 @@ class Resampler:
         Resampling-mode parameters (see ``resample()`` below for the actual precedence):
             * `use_jackknife` flag indicates whether to use jackknife resampling (leave out one sample; rebuild)
             * `bootstrap_rounds` specifies the number of bootstrap rounds if applicable (resample data with replacement)
-            * `fraction_excluded` specifies the fraction of data to exclude in each resample (for fractional resampling)
+            * `fraction_excluded` specifies the fraction of the rows to leave out in each resample (for fractional
+              resampling), strictly between 0 and 1
 
         These are validated as mutually exclusive only when *all three* are set together
         (a ``ValueError`` is raised in that case). Setting just two, such as leaving
@@ -159,8 +160,8 @@ class Resampler:
     def fractional(self, show_progress: bool) -> Resampler:
         """Perform fractional resampling on the given estimator.
 
-        Will repeat N times (N = number of rows in x), each time leaving out a fraction of the data as specified by
-        self.fraction_excluded.
+        Will repeat N times (N = number of rows in x), each time leaving out ``round(fraction_excluded * N)`` rows
+        drawn at random without replacement: at least one row, and at most all but one.
         """
         self.parameters = []
 
@@ -172,14 +173,12 @@ class Resampler:
                 f"`fraction_excluded` must be in the open interval (0, 1) to perform fractional "
                 f"resampling, got {self.fraction_excluded}."
             )
-        n_groups = int(1 / self.fraction_excluded)
+        n_out = max(1, min(round(self.fraction_excluded * len(self.x)), len(self.x) - 1))
         for _ in tqdm(range(len(self.x)), desc="Fractional Resampling", disable=not show_progress):
             # Find the indices to leave out
             all_indices = np.arange(len(self.x))
             self._rng.shuffle(all_indices)
-            groups = np.array_split(all_indices, n_groups)
-            rows_to_drop = groups[0]
-            train_indices = np.setdiff1d(all_indices, rows_to_drop)
+            train_indices = np.sort(all_indices[n_out:])
             x_train = self.x[train_indices]
             parameter = self.accessor(clone(self.estimator).fit(x_train))
             self.parameters.append(parameter)
