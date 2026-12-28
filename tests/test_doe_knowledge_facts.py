@@ -12,6 +12,8 @@ import pytest
 import yaml
 
 from process_improve.experiments import generate_design
+from process_improve.experiments._desirability import composite_desirability
+from process_improve.experiments.designs_response_surface import blocking_alpha
 from process_improve.experiments.factor import Factor
 from process_improve.experiments.knowledge import engine
 from process_improve.experiments.strategy.budget import CCD_HALF_FRACTION_FROM
@@ -20,6 +22,7 @@ DATA = Path(engine.__file__).parent / "data"
 DESIGN_TYPES = {
     entry["id"]: entry for entry in yaml.safe_load((DATA / "design_types.yaml").read_text(encoding="utf-8"))
 }
+CONCEPTS = {entry["id"]: entry for entry in yaml.safe_load((DATA / "concepts.yaml").read_text(encoding="utf-8"))}
 RULES = {rule["id"]: rule for rule in yaml.safe_load((DATA / "decision_rules.yaml").read_text(encoding="utf-8"))}
 
 pytestmark = pytest.mark.filterwarnings("ignore::UserWarning")  # axial runs past the ranges, a DSD with no error df
@@ -192,3 +195,66 @@ def test_a_definitive_screening_design_has_no_resolution() -> None:
     np.testing.assert_allclose(x.T @ second, 0, atol=1e-9)
     assert DESIGN_TYPES["dsd"]["properties"]["resolution"].startswith("None, as it is not a regular fraction")
     assert "III+" not in _prose(DESIGN_TYPES["dsd"])
+
+
+# --------------------------------------------------------------------------- the concepts (EX7B-11)
+
+
+def _stated_axial_distance(cube: int, k: int, cube_centers: int, axial_centers: int) -> float:
+    """Evaluate the formula for orthogonal blocks as the entry on blocking writes it."""
+    text = _prose(CONCEPTS["blocking"]["content"]["expert"])
+    stated = re.search(r"alpha\^2 = F \((\d)k \+ c_a\) / \((\d) \(F \+ c_c\)\)", text)
+    assert stated is not None
+    return float(np.sqrt(cube * (int(stated[1]) * k + axial_centers) / (int(stated[2]) * (cube + cube_centers))))
+
+
+@pytest.mark.parametrize(("k", "cube_centers", "axial_centers"), [(2, 3, 3), (3, 3, 2), (3, 4, 2), (4, 4, 2)])
+def test_the_condition_for_orthogonal_blocks_is_the_one_blocking_alpha_uses(
+    k: int, cube_centers: int, axial_centers: int
+) -> None:
+    """The entry gave ``n_a * d^2 = n_f * alpha^2`` with ``d`` never defined."""
+    alpha = _stated_axial_distance(2**k, k, cube_centers, axial_centers)
+    assert alpha == pytest.approx(blocking_alpha(2**k, cube_centers, k, axial_centers))
+    # The definition: each block holds the same fraction of a factor's sum of squares as of the runs.
+    axial_runs, runs = 2 * k + axial_centers, 2**k + cube_centers + 2 * k + axial_centers
+    assert 2 * alpha**2 / (2**k + 2 * alpha**2) == pytest.approx(axial_runs / runs)
+
+
+def test_generate_design_takes_that_distance_for_a_blocked_ccd() -> None:
+    built = generate_design(_factors(3), design_type="ccd", n_blocks=2, n_center_points=6)
+    x = built.design_actual[["X0", "X1", "X2"]].to_numpy(dtype=float)
+    centers = built.design_actual[(x == 0).all(axis=1)]["Block"].value_counts()
+    axial_block = built.design_actual["Block"][np.abs(x).max(axis=1) > 1].iloc[0]
+    alpha = _stated_axial_distance(8, 3, int(centers.drop(axial_block).sum()), int(centers[axial_block]))
+    assert np.abs(x).max() == pytest.approx(alpha)
+
+
+def test_the_three_principles_are_kept_apart() -> None:
+    """Heredity was given as the formal version of hierarchy, and hierarchy as the basis of Lenth's method."""
+    text = _prose(CONCEPTS["effect_hierarchy"]["content"]["expert"])
+    assert "one of three separate principles" in text
+    sparsity = text[text.index("Effect sparsity:") : text.index("Effect heredity:")]
+    assert "Lenth's method" in sparsity
+    assert "effect_sparsity" in CONCEPTS["effect_hierarchy"]["related_to"]
+    assert "effect_hierarchy" in CONCEPTS["effect_sparsity"]["related_to"]
+
+
+def test_the_two_desirability_formulas_are_the_ones_composite_desirability_works() -> None:
+    """The weighted geometric mean was given as the formula of the 1980 paper, which has no weights."""
+    text = _prose(CONCEPTS["desirability"]["content"]["intermediate"])
+    first, later = text.split("A later extension")
+    d, w = np.array([0.2, 0.5, 0.9]), np.array([1.0, 3.0, 2.0])
+    assert "D = (d_1 * d_2 * ... * d_m)^(1/m)" in first
+    assert composite_desirability(d.tolist()) == pytest.approx(np.prod(d) ** (1 / 3))
+    assert "D = (d_1^w_1 * d_2^w_2 * ... * d_m^w_m)^(1/sum(w))" in later
+    assert composite_desirability(d.tolist(), w.tolist()) == pytest.approx(np.prod(d**w) ** (1 / 6))
+
+
+def test_resolution_bounds_the_order_of_an_alias_from_below() -> None:
+    """In the 2^(5-2) with D = AB and E = AC, resolution III, A is aliased with BD, with CE and with ABCDE."""
+    words = [{0, 1, 3}, {0, 2, 4}, {1, 2, 3, 4}]  # ABD, ACE and their product BCDE
+    resolution = min(map(len, words))
+    orders = {len({0} ^ word) for word in words}
+    assert min(orders) == resolution - 1
+    assert max(orders) > resolution - 1
+    assert "order (resolution - r) or higher" in _prose(CONCEPTS["resolution"]["content"]["intermediate"])

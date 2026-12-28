@@ -15,7 +15,7 @@
       relation. Resolution III: main effects aliased with 2FIs. Resolution IV:
       main effects clear of 2FIs but 2FIs aliased with each other. Resolution V:
       main effects and 2FIs all estimable. The general rule: effects of order r
-      are aliased with effects of order (resolution - r).
+      are aliased with effects of order (resolution - r) or higher.
     expert: >
       Resolution R means no effect involving s factors is aliased with any
       effect involving fewer than R-s factors. Minimum aberration selects, among
@@ -105,11 +105,14 @@
       order interaction is confounded with blocks. In RSM, orthogonal blocking
       ensures block effects do not bias the model coefficients.
     expert: >
-      Orthogonal blocking in CCD requires specific center point allocations
-      so that the block effect is orthogonal to all model terms. For a CCD
-      with n_f factorial points and n_a axial points, the condition is:
-      n_a * d^2 = n_f * alpha^2 where d^2 is related to center point counts.
-      See Myers et al. (2016) Table 7.5 for detailed conditions.
+      Blocks are orthogonal to the model when each block holds the same
+      fraction of every factor's sum of squares as it holds of the runs. For a
+      CCD in k factors, with a block of F cube runs and c_c center runs, and a
+      block of the 2k axial runs and c_a center runs, that sets the axial
+      distance: alpha^2 = F (2k + c_a) / (2 (F + c_c)). A cube run in more than
+      one block also needs main effects and two-factor interactions clear of
+      the blocks. generate_design takes this distance for a CCD that is
+      given n_blocks and no alpha.
   related_to: [randomization, ccd]
 
 - id: center_points
@@ -147,14 +150,14 @@
       resolution III screening designs (sacrificing 2FI estimation) and the
       convention of pooling three-factor and higher interactions into error.
     expert: >
-      Effect hierarchy underpins effect sparsity - the assumption that only a
-      few effects are active (the Pareto principle applied to factorials). It
-      is the basis for Lenth's PSE, the half-normal plot, and Bayesian variable
-      selection in unreplicated factorials. Wu & Hamada (2009) formalize this
-      as the effect heredity principle: an interaction is active only if at
-      least one parent main effect is active (weak heredity) or both are
-      (strong heredity).
-  related_to: [resolution, aliasing]
+      Hierarchy is one of three separate principles for reading a factorial
+      experiment. Effect hierarchy: lower-order effects are more likely to be
+      important than higher-order ones. Effect sparsity: the number of
+      important effects is small; Lenth's method and the half-normal plot rest
+      on it. Effect heredity: an interaction is active only when at least one
+      of its parent main effects is (weak heredity), or both are (strong
+      heredity). Each is a tendency, not a law, and none follows from another.
+  related_to: [resolution, aliasing, effect_sparsity]
 
 - id: effect_sparsity
   title: "Effect Sparsity"
@@ -166,9 +169,9 @@
       every possible effect.
     intermediate: >
       Effect sparsity says that the number of active effects is small relative
-      to the total number of estimable effects. This is formalized as the
-      Pareto principle: roughly 20% of factors account for 80% of the
-      variation. Screening designs exploit this by using low-resolution
+      to the total number of estimable effects. It is the experimental form of
+      the Pareto principle: a few factors account for most of the variation.
+      Screening designs exploit this by using low-resolution
       fractions that can identify the vital few.
     expert: >
       Effect sparsity is the a priori belief that justifies the use of
@@ -191,12 +194,13 @@
     intermediate: >
       Derringer & Suich (1980) desirability functions transform each response
       to d_i in [0,1] using target/minimize/maximize goals with user-specified
-      bounds. The overall desirability D = (d_1^w1 * d_2^w2 * ... * d_m^wm)
-      ^(1/sum_w) is the weighted geometric mean. D = 0 if any individual
-      response is completely unacceptable.
+      bounds. The overall desirability is their geometric mean,
+      D = (d_1 * d_2 * ... * d_m)^(1/m), so D = 0 if any individual response is
+      completely unacceptable. A later extension weights the responses by
+      importance: D = (d_1^w_1 * d_2^w_2 * ... * d_m^w_m)^(1/sum(w)).
     expert: >
       The geometric mean ensures D = 0 when any d_i = 0, enforcing hard
-      constraints. Weights w_i express relative importance. The shape parameter
+      constraints. The weights w_i of the weighted form express relative importance. The shape parameter
       s controls the curvature of the individual desirability: s < 1 makes the
       function concave (easier to satisfy), s > 1 makes it convex (harder to
       satisfy), s = 1 is linear. Optimization is typically done via numerical

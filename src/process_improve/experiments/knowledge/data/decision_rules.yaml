@@ -113,8 +113,8 @@
       Sequential augmentation to CCD requires a resolution V or higher
       factorial base for clean 2FI estimation. Set alpha = (n_f)^(1/4)
       where n_f is the number of factorial points for rotatability. Orthogonal
-      blocking between the factorial and axial portions requires specific
-      center point counts (see Myers et al., Table 7.5).
+      blocking between the factorial and axial portions sets alpha
+      from the center points in each block: see the concept of blocking.
 
 - id: rsm_few_factors_fresh
   topic: design_selection

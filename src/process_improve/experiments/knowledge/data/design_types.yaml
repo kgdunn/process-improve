@@ -305,9 +305,9 @@
     expert: >
       CCD is the workhorse of RSM. The factorial portion can be a full or
       fractional factorial (resolution V or higher recommended). Rotatability
-      requires alpha = (2^k)^(1/4) for full factorial base. Orthogonal blocking
-      is achievable by choosing center point counts that satisfy the orthogonal
-      blocking condition. Face-centered CCD (alpha = 1) sacrifices rotatability
+      requires alpha = (2^k)^(1/4) for full factorial base. The cube and
+      the axial runs make orthogonal blocks at one axial distance, which the
+      center points of each block set. Face-centered CCD (alpha = 1) sacrifices rotatability
       for three-level simplicity and is common in constrained experimental
       regions.
   suitable_for:
