@@ -516,7 +516,8 @@ def test_a_failing_post_hoc_fit_skips_the_attribute(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(designed, helper, fail)
     with pytest.warns(UserWarning, match=r"leaves out the attribute 'A': its fit failed \(LinAlgError: singular\)"):
-        assert run(_degenerate_panel()).empty
+        table = run(_degenerate_panel())
+    assert table.empty
 
 
 def test_an_attribute_that_cannot_be_read_is_named_and_the_others_keep_their_numbers(panel: pd.DataFrame) -> None:
