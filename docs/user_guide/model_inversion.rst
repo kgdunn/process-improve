@@ -245,7 +245,8 @@ fixed input needs none. An input searched without both bounds warns
 (``FutureWarning``) from 2.4.0 and is an error from 3.0.
 
 ``result.proven_optimal`` also needs the answer to be optimal for the inputs it
-uses. Either the optimality conditions hold (``result.kkt_residual`` near 0),
+uses. Either the optimality conditions hold (``result.kkt_residual`` below
+1e-3; the search aims at 1e-6, and where it ends changes with the platform),
 or, when many inputs sit at a bound and the multipliers cannot be read from the
 dependent binding rows, one linear program does no better than the answer: it
 keeps the rules and the bounds, and replaces each limit with its tangent plane
