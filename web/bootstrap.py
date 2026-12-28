@@ -3518,8 +3518,9 @@ def _aliased_groups(coded: np.ndarray, names: list[str], several: Collection[str
     determine only their sum (or difference). A partial correlation, such as the 1/3
     between a main effect and an interaction in a 12-run Plackett-Burman design, is not
     aliasing in this sense. Each group lists its main effect first. A categorical factor of
-    three levels or more (``several``) is no one column, and is left out; the designs that
-    hold one, the full factorial and the Taguchi arrays, keep its main effect clear.
+    three levels or more (``several``) is no one column, and is left out here: a full factorial
+    keeps its main effect clear, a Taguchi array need not, and :func:`_level_correlations`
+    judges it by its levels together.
     """
     labels, r = _effect_correlations(coded, names, several)
     parallel = r > 1 - ALIAS_TOLERANCE
@@ -3551,6 +3552,26 @@ def _effect_correlations(
     varying = np.flatnonzero(norms > ALIAS_TOLERANCE)
     unit = centred[:, varying] / norms[varying]
     return [labels[v] for v in varying], np.abs(unit.T @ unit)
+
+
+def _level_correlations(coded: np.ndarray, names: list[str], several: Collection[str]) -> list[tuple[str, np.ndarray]]:
+    """Return each factor of ``several`` levels with its correlation to each interaction, its levels taken together.
+
+    The interactions are those of :func:`_effect_correlations`, in its order. The multiple correlation is 1 where the
+    interaction is the same in every run of a level, so that its effect is a difference between the levels.
+    """
+    labels, _ = _effect_correlations(coded, names, several)
+    crossed = [[names.index(name) for name in label.split("·")] for label in labels if "·" in label]
+    found = []
+    for name in (n for n in names if n in several):
+        levels = np.unique(coded[:, names.index(name)], return_inverse=True)[1]
+        row = []
+        for i, j in crossed:
+            product = pd.Series(coded[:, i] * coded[:, j])
+            between = product.groupby(levels).transform("mean") - product.mean()
+            row.append(np.linalg.norm(between) / np.linalg.norm(product - product.mean()))
+        found.append((name, np.array(row, dtype=float)))
+    return found
 
 
 def _levels_sentence(factor: dict, coded: np.ndarray, *, given: bool = False) -> str:
@@ -3691,9 +3712,17 @@ def _aliasing_sentence(coded: np.ndarray, names: list[str], several: Collection[
 
     With interactions aliased with each other alone, the main effects are clear of them only when no main effect
     moves with an interaction at all, as in a regular fraction of resolution IV. Runs that are no such fraction, as
-    an optimal design's, can leave one partly aliased: the pair that moves together most is then named.
+    an optimal design's, can leave one partly aliased: the pair that moves together most is then named. A factor of
+    ``several`` levels is judged by its levels together, as the analysis tests it.
     """
-    groups = _aliased_groups(coded, names, several)
+    labels, r = _effect_correlations(coded, names, several)
+    mains = sum("·" not in label for label in labels)
+    in_levels = _level_correlations(coded, names, several)
+    groups = [
+        *([name, *(labels[mains + i] for i in np.flatnonzero(row > 1 - ALIAS_TOLERANCE))] for name, row in in_levels),
+        *_aliased_groups(coded, names, several),
+    ]
+    groups = [group for group in groups if len(group) > 1]
     if not groups:
         return "No main effect or two-factor interaction is fully aliased with another."
     mixed = [g for g in groups if any("·" not in term for term in g)]
@@ -3702,13 +3731,12 @@ def _aliasing_sentence(coded: np.ndarray, names: list[str], several: Collection[
     more = f"; and {len(shown) - ALIASES_SHOWN} more" if len(shown) > ALIASES_SHOWN else ""
     if mixed:
         return f"Main effects are aliased with two-factor interactions: {listed}{more}."
-    labels, r = _effect_correlations(coded, names, several)
-    mains = sum("·" not in label for label in labels)
-    between = r[:mains, mains:]
+    judged = [*labels[:mains], *(name for name, _ in in_levels)]
+    between = np.vstack([r[:mains, mains:], *(row for _, row in in_levels)])
     main, other = np.unravel_index(np.round(between, 9).argmax(), between.shape)  # of equals, the first
     if between[main, other] <= ALIAS_TOLERANCE:
         return f"Main effects are clear of two-factor interactions, which are aliased with each other: {listed}{more}."
-    first, second = labels[main], labels[mains + other]
+    first, second = judged[main], labels[mains + other]
     return (
         f"No main effect is fully aliased with a two-factor interaction, but {first} is partly aliased with {second} "
         f"(correlation {_correlation_words(float(between[main, other]))}), so an effect of {second} shifts the "
@@ -10744,6 +10772,7 @@ def best_settings(request: dict) -> dict:
     tiny = 1e-9 * max(found["spread"], 1.0)
     in_model = _factors_in(coefficients, spec)
     ascent = _ascent(numeric, sense * gradient, tiny) if sense else None
+    judged = _judged_coefficients(design, spec, fitted)  # the tests the findings show
     reply |= {
         "predicted": predicted,
         "reached": reached,
@@ -10760,8 +10789,8 @@ def best_settings(request: dict) -> dict:
         if sense
         else None,
         "ascent": ascent,
-        "ascent_unclear": _in_the_noise(fitted.out["coefficients"], ascent or {}),
-        "unclear": _unclear(fitted.out["coefficients"], names),
+        "ascent_unclear": _in_the_noise(judged, ascent, fitted.lenth) if ascent else [],
+        "unclear": _unclear(judged, names),
         "sensitivity": _sensitivity(reduced, numeric, x, region, in_model),
         "confirm_at": _practical(spec, point, region),
         "confirmation": _confirmation(every_run, spec, fitted),
@@ -10813,6 +10842,7 @@ class _FittedModel:
 
         self.out = fit["out"]
         self.formula = fit["formula"]
+        self.lenth = fit.get("lenth")  # with no run to spare, the margins its effects are judged by
         self.names = names
         self.spec = spec  # with a factor of several levels, whose point's level is written over its contrasts
         self.terms = [c["term"] for c in self.out["coefficients"]]
@@ -11373,12 +11403,25 @@ def _unclear(coefficients: list[dict], names: list[str]) -> bool:
     return bool(known) and all(p >= significance() for p in known)
 
 
-def _in_the_noise(coefficients: list[dict], names: Iterable[str]) -> list[str]:
+def _judged_coefficients(runs: pd.DataFrame, spec: dict, fitted: _FittedModel) -> list[dict]:
+    """Return a fit's coefficients with the tests the findings show: with runs in plots, the split-plot fit's."""
+    if not _plot_columns(spec) or fitted.out["no_noise"]:
+        return fitted.out["coefficients"]
+    y = pd.to_numeric(runs[spec["response"]], errors="coerce")
+    done = y.notna().to_numpy()
+    data = _design_frame(runs, spec, fitted.names)[done].assign(**{spec["response"]: y[done]}).reset_index(drop=True)
+    fit = {"formula": fitted.formula, "out": fitted.out}
+    split = _split_plot(data, fit, _plot_groups(runs[done], spec), spec)
+    return split["out"].get("coefficients", fitted.out["coefficients"])
+
+
+def _in_the_noise(coefficients: list[dict], names: Iterable[str], lenth: dict | None = None) -> list[str]:
     """Return the factors among ``names`` that no real term holds: the fit moves them by what may be noise alone.
 
     A term is real as the findings judge it (:func:`_real`). A fit that tests nothing judges no factor.
     """
-    real = {c["term"]: _real(c, {}) for c in coefficients if c["term"] != "Intercept"}
+    beyond = {e["term"]: bool(e["active_ME"]) for e in (lenth or {}).get("effects", [])}
+    real = {c["term"]: _real(c, beyond) for c in coefficients if c["term"] != "Intercept"}
     judged = [n for n in names if any(is_real is not None and n in _factors_of(t) for t, is_real in real.items())]
     return [n for n in judged if not any(is_real and n in _factors_of(t) for t, is_real in real.items())]
 
@@ -12056,6 +12099,9 @@ def _blend_trade_offs(request: dict, spec: dict, fits: dict[str, _FittedModel], 
         raise ValueError("The page sent balanced settings this page did not write.")
     region = _blend_region(spec)
     tried = region.sample(TRADE_OFF_DRAWN, np.random.default_rng(TRADE_OFF_SEED))
+    corners = tried  # with process variables, whose ranges are longer than the distance asked for
+    if not _process_factors(spec):  # the blend the furthest from another is a corner, which a draw comes short of
+        corners = _blend_vertices(_components(spec), [limit["expression"] for limit in spec.get("constraints") or []])
     models = {
         name: [{"term": c["term"], "coefficient": c["coefficient"]} for c in fit.out["coefficients"]]
         for name, fit in fits.items()
@@ -12088,7 +12134,7 @@ def _blend_trade_offs(request: dict, spec: dict, fits: dict[str, _FittedModel], 
         },
         "held": [],
         "held_columns": {},
-        "too_close": bool(np.linalg.norm(tried - at, axis=1).max() < TRADE_OFF_APART),
+        "too_close": bool(np.linalg.norm(corners - at, axis=1).max() < TRADE_OFF_APART),
         "alternatives": [
             {
                 "settings": dict(zip(names, (round(float(v), 9) for v in o["x"]), strict=True)),

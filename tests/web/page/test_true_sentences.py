@@ -7,6 +7,7 @@ code write the sentence, and holds it to a fit or a calculation made here.
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import pytest
 import statsmodels.api as sm
 from scipy import stats
@@ -172,6 +173,69 @@ def test_a_range_moved_by_what_may_be_noise_is_said_to_be(api, node):
     )
 
 
+def judged_and_moved(api, node, request: dict, factors: list[dict]) -> tuple[list[str], list[str], str]:
+    """Return the terms the findings do not tell from the noise, those the ascent says so of, and its sentence."""
+    findings = api.ok("api_analyze_runs", request)["findings"]
+    best = api.ok("api_best_settings", request)
+    quiet = [name for f in findings if f["kind"] == "no_sign" for name in f["names"]]
+    return quiet, best["ascent_unclear"], written(node, "best.js", [("ascentSentence", [best, factors])])[0]
+
+
+def test_a_factor_the_split_plot_test_finds_is_not_said_to_be_noise_beside_the_ascent(api, node):
+    """F is judged by the runs of one group, which differ little: the ordinary fit's one error would hide it."""
+    plan = {"design_type": "d_optimal", "factors": FACTORS, "model_type": "main_effects", "budget": 16}
+    info = {"response": "y", "response_info": {"goal": "maximize"}}
+    design = api.ok("api_make_design", {**plan, **info, "hard_to_change": ["T"]})
+    sheet = run_sheet(design)
+    x, plot = coded(sheet, FACTORS), sheet["Whole plot"]
+    # Four units of the group's own, up and down in turn, against 0.7 for F and noise of 0.3.
+    shift = plot.map({p: 4.0 * (-1) ** (i // 2 + i) for i, p in enumerate(sorted(plot.unique()))})
+    noise = np.random.default_rng(3).normal(0, 0.3, len(x))
+    y = 60 + 4 * x["T"] + 4 * x["P"] + 0.7 * x["F"] + shift + noise
+    ordinary = sm.OLS(y, sm.add_constant(x)).fit().pvalues
+    assert ordinary["F"] > 0.05, "the ordinary fit does not find F"
+    request = {**held_of(design), "responses": y.round(3).tolist(), "model": "main_effects"}
+    quiet, moved, _ = judged_and_moved(api, node, request, FACTORS)
+    assert "F" not in quiet
+    assert sorted(moved) == sorted(quiet)
+
+
+def test_a_split_plot_study_is_not_said_to_show_nothing_where_its_own_test_finds_a_factor(api):
+    """Every p-value of the ordinary fit is 0.05 or above; the split-plot fit, whose tests the page shows, finds F."""
+    plan = {"design_type": "d_optimal", "factors": FACTORS, "model_type": "main_effects", "budget": 16}
+    info = {"response": "y", "response_info": {"goal": "maximize"}}
+    design = api.ok("api_make_design", {**plan, **info, "hard_to_change": ["T"]})
+    sheet = run_sheet(design)
+    x, plot = coded(sheet, FACTORS), sheet["Whole plot"]
+    # The groups differ by up to 4 units, evenly about 0 at each setting of T, so that T itself does nothing.
+    shift = pd.Series(0.0, index=sheet.index)
+    for _, rows in plot.groupby(x["T"]):
+        groups = sorted(rows.unique())
+        shift[rows.index] = rows.map(dict(zip(groups, np.linspace(-4, 4, len(groups)), strict=True)))
+    y = 60 + 0.7 * x["F"] + shift + np.random.default_rng(3).normal(0, 0.3, len(x))
+    assert sm.OLS(y, sm.add_constant(x)).fit().pvalues.drop("const").min() >= 0.05
+    request = {**held_of(design), "responses": y.round(3).tolist(), "model": "main_effects"}
+    analysis, best = api.ok("api_analyze_runs", request), api.ok("api_best_settings", request)
+    shown = {c["term"]: c["p_value"] for c in analysis["coefficients"]}
+    assert shown["F"] < 0.05
+    assert best["unclear"] is False, "a term the page shows as real is larger than the noise"
+
+
+def test_a_saturated_design_s_ascent_says_what_lenth_s_margin_says(api, node):
+    """Eight runs of seven factors leave none for the noise: the findings and the ascent both go by Lenth's margin."""
+    factors = [{"name": n, "low": -1, "high": 1, "units": ""} for n in "ABCDEFG"]
+    plan = {"design_type": "fractional_factorial", "factors": factors, "resolution": 3, "n_center_points": 0}
+    design = api.ok("api_make_design", {**plan, "response": "y", "response_info": {"goal": "maximize"}})
+    x = coded(run_sheet(design), factors)
+    y = 50 + 9 * x["A"] - 5 * x["B"] + np.random.default_rng(4).normal(0, 0.4, len(x))
+    request = {**held_of(design), "responses": y.round(3).tolist(), "model": "main_effects"}
+    quiet, moved, said = judged_and_moved(api, node, request, factors)
+    assert sorted(quiet) == list("CDEFG")
+    assert set(moved) <= set(quiet)
+    assert moved
+    assert "from the noise, so their ranges may as well stay where they are." in said
+
+
 # ----------------------------------------------------------------------------------------- the notes of a design
 def notes_of(api, **plan: object) -> tuple[dict, str]:
     """Return a design and its note on what is aliased."""
@@ -206,6 +270,22 @@ def test_main_effects_are_clear_of_interactions_only_where_none_moves_with_one(a
     regular, clear = notes_of(api, design_type="fractional_factorial", factors=factors[:4], resolution=4)
     assert largest_partial(regular, names[:4]) == pytest.approx(0, abs=1e-12)
     assert clear.startswith("Main effects are clear of two-factor interactions, which are aliased with each other: ")
+
+
+def test_a_factor_of_four_levels_one_with_an_interaction_is_not_said_to_be_clear_of_it(api):
+    """In the page's own 16-run array, X1·X4 is the same in every run of a level of C: C takes its effect."""
+    catalyst = {"name": "C", "type": "categorical", "levels": ["a", "b", "c", "d"], "units": ""}
+    factors = [catalyst, *({"name": f"X{i}", "low": -1, "high": 1, "units": ""} for i in range(1, 6))]
+    design, note = notes_of(api, design_type="taguchi", factors=factors)
+    runs = run_sheet(design)
+    same = [
+        f"X{i}·X{j}"
+        for i in range(1, 6)
+        for j in range(i + 1, 6)
+        if (runs[f"X{i}"] * runs[f"X{j}"]).groupby(runs["C"]).nunique().max() == 1
+    ]
+    assert len(same) == 2
+    assert note == f"Main effects are aliased with two-factor interactions: C = {' = '.join(same)}."
 
 
 # ------------------------------------------------------------------------------------------- a table of records
