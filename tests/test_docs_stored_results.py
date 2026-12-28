@@ -19,6 +19,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 GUIDE = ROOT / "docs" / "user_guide"
+WORDS = {1: "one", 2: "two", 5: "five", 6: "six", 8: "eight", 9: "nine", 31: "thirty-one", 40: "forty"}
 
 
 def load_script(name: str) -> ModuleType:
@@ -115,3 +116,104 @@ def test_a_reduced_run_of_the_criteria_reaches_the_same_conclusions() -> None:
 
     band = script.slope_band_study(5)
     assert band["of those with 0 < s < 1/2, p < 0.05"] < 0.25 * band["components with 0 < s < 1/2"]
+
+
+# --- batch_control.rst ------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def batches() -> pd.DataFrame:
+    """Return the stored comparison of ``batch_control_comparison.py``, a row for each test batch."""
+    return stored("batch_control_batches.csv", "batch_id")
+
+
+@pytest.fixture(scope="module")
+def sweep() -> pd.DataFrame:
+    """Return the stored sweep of ``batch_control_comparison.py``, a row for each decision point."""
+    return stored("batch_control_sweep.csv", ["model", "sample"])
+
+
+def policy_titers(batches: pd.DataFrame) -> dict[str, pd.Series]:
+    """Return the titer of every batch under each policy: the oracle's row keeps the batches left alone."""
+    return {
+        "replay": batches["replay"],
+        "midcourse": batches["midcourse"],
+        "oracle-from-k": batches["oracle_from_k"].fillna(batches["midcourse"]),
+        "adapted": batches["adapted"],
+    }
+
+
+def test_batch_control_page_quotes_the_stored_comparison(batches: pd.DataFrame, sweep: pd.DataFrame) -> None:
+    titers = policy_titers(batches)
+    replay, midcourse = titers["replay"], titers["midcourse"]
+    corrected = batches[batches["corrected"]]
+    gain = (midcourse - replay)[batches["corrected"]]
+    classes = corrected["class_true"].value_counts()
+    reasons = batches["reason"].value_counts()
+    rise = midcourse.mean() - replay.mean()
+    of_oracle = rise / (titers["oracle-from-k"].mean() - replay.mean())
+    assert_on_page(
+        "batch_control.rst",
+        [
+            *(f"{name:<17}{t.mean():<8.3f}{t.std():<8.3f}{t.min():<8.3f}{t.max():.3f}" for name, t in titers.items()),
+            (
+                f"{WORDS[len(corrected)].capitalize()} of the {WORDS[len(batches)]} batches were corrected, "
+                f"{WORDS[classes['C']]} in the poorest feed class and {WORDS[classes['B']]} in the middle one; "
+                f"{WORDS[reasons['dead_band']]} were left alone by the dead band and {WORDS[reasons['spe_gate']]} was "
+                "stopped by the SPE validity gate."
+            ),
+            (
+                f"gained between {gain.min():+.2f} and {gain.max():+.2f} g/L, mean {gain.mean():+.2f} g/L, and none "
+                f"was harmed. The worst batch in the campaign rose from {replay.min():.2f} to "
+                f"{midcourse[replay.idxmin()]:.2f} g/L."
+            ),
+            (
+                f"standard deviation fell from {replay.std():.2f} to {midcourse.std():.2f} g/L, a "
+                f"{1 - midcourse.std() / replay.std():.0%} reduction, with the mean up {rise:.2f} g/L"
+            ),
+            f"captured {of_oracle:.0%} of the oracle's mean improvement",
+            (
+                f"its minimum ({titers['adapted'].min():.2f} g/L) is *worse* than the corrected policy's "
+                f"({midcourse.min():.2f} g/L)"
+            ),
+            (
+                f"corrects {WORDS[int(sweep.loc[('global', 8), 'corrected'])]} batches for about a third of the "
+                "per-class models' mean gain"
+            ),
+            (
+                f"for each of the {WORDS[len(corrected)]} corrected batches the predicted gain was smaller than the "
+                "executed one"
+            ),
+        ],
+    )
+    assert (gain > 0).all()
+    assert (corrected["y_hat_predicted"] - corrected["y_hat_no_change"] < gain).all()
+    assert sweep.loc[("global", 8), "executed_gain"] / gain.mean() == pytest.approx(1 / 3, abs=0.05)
+    assert (batches["class_assigned"] == batches["class_true"]).mean() == pytest.approx(0.85, abs=0.025)
+
+
+def test_batch_control_page_quotes_the_stored_sweep(sweep: pd.DataFrame) -> None:
+    rows = sweep.loc["per class"]
+    assert_on_page(
+        "batch_control.rst",
+        [
+            f"{k:<11}{k / 2:<6.1f}{f'{row.corrected:.0f} ({row.harmed:.0f} harmed)':<16}{row.predicted_gain:<+17.2f}"
+            f"{row.executed_gain:<+16.2f}{row.oracle_gain:+.2f}"
+            for k, row in rows.iterrows()
+        ],
+    )
+
+
+@pytest.mark.slow
+def test_a_reduced_run_of_the_comparison_reaches_the_same_conclusions(batches: pd.DataFrame) -> None:
+    """The two policies that run without a search on the simulator, on the 40 batches of the stored run."""
+    pytest.importorskip("osqp")
+    script = load_script("batch_control_comparison.py")
+    middle, late = (script.compare(k, include_adapted=False, oracle="none") for k in (8, 14))
+    titers = ["replay", "midcourse"]
+    moved = (middle.batches[titers] - batches[titers]).abs().max()
+    assert (moved < 0.02).all(), "the stored run is out of date: run scripts/batch_control_comparison.py again"
+    assert middle.summary.loc["midcourse", "sd"] < 0.8 * middle.summary.loc["replay", "sd"]
+    assert middle.summary.loc["midcourse", "mean"] > middle.summary.loc["replay", "mean"]
+    assert middle.n_harmed == 0
+    assert late.n_harmed > late.n_corrected / 2

@@ -104,7 +104,7 @@ stopped by the SPE validity gate. Reading the table:
   same corrected batches against the simulator itself (the true process) at
   the same decision point, with each batch's own seed: an estimate of the
   ceiling for any mid-course scheme there, which also knows the disturbances
-  still to come. The data-driven correction captured 58% of the oracle's
+  still to come. The data-driven correction captured 59% of the oracle's
   mean improvement; the rest mixes the error of an empirical model confined
   to the region its history explored, that foresight, and the corrector's
   own limits (movement penalty, validity caps, tighter bounds and rate
@@ -140,6 +140,13 @@ Sample     Day   Corrected       Predicted [g/L]  Executed [g/L]  Oracle [g/L]
 12         6.0   8 (7 harmed)    +0.04            -0.03           +1.86
 14         7.0   8 (8 harmed)    +0.09            -0.23           +1.60
 =========  ====  ==============  ===============  ==============  ============
+
+The script ``scripts/batch_control_comparison.py`` makes both runs. Its stored
+results, :download:`batch_control_batches.csv <data/batch_control_batches.csv>`
+(a row for each test batch) and
+:download:`batch_control_sweep.csv <data/batch_control_sweep.csv>`, give the
+numbers of this section and of the one before, and a test holds the page to
+them.
 
 The window is real and it is in the middle of the batch. Too early, the
 prediction has not yet separated the batches that will fall short from those
