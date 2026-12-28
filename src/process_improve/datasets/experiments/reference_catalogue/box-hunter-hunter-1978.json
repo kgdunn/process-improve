@@ -40586,7 +40586,7 @@
        16
       ],
       "disagreement": "the times of Table 12.7 give -2.25 (the breakfast column is +, +, -, -, -, -, +, +); the sign is lost, and Table 12.9 carries the slip",
-      "found": "-2.3",
+      "found": "-2.2",
       "cause": "source_error"
      }
     },

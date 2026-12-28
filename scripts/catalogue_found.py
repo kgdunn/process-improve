@@ -51,7 +51,10 @@ def compared(entry: dict, expected: dict, check: dict, fits: Fits) -> tuple[str,
 
 
 def written(number: Number) -> str:
-    """Write a value found to the digits of the text it is compared with, or the decimals the check asks for if more."""
+    """Write a value found to the digits of the text it is compared with, or the decimals the check asks for if more.
+
+    A value that is 0 at those digits and is not 0 is written to three figures.
+    """
     found, printed, rule = number
     if not math.isfinite(found):
         raise ValueError(f"The library finds no number to compare with the printed {printed!r}.")
@@ -60,8 +63,14 @@ def written(number: Number) -> str:
     exponent = int(Decimal(reference_catalogue._number(printed)[1]).as_tuple().exponent)
     if rule.get("decimals") is not None:
         exponent = min(exponent, -rule["decimals"])
-    value = Decimal(repr(found)).quantize(Decimal(1).scaleb(exponent))
-    return str(value or abs(value))  # 0, not -0
+    # Twelve figures first: a value halfway between two texts is then written the same on every processor.
+    value = Decimal(f"{found:.12g}")
+    text = value.quantize(Decimal(1).scaleb(exponent))
+    if not text and abs(value) > Decimal("1e-9").scaleb(exponent):
+        # Nothing is left of the value at the source's digits (6.25 beside a printed 2.11E+05, which would hold any
+        # value within 500 of 0): three figures hold it. Rounding error about 0 is below the level and stays 0.
+        text = value.quantize(Decimal(1).scaleb(value.adjusted() - 2))
+    return str(text or abs(text))  # 0, not -0
 
 
 def recorded(expected: dict, check: dict, text: str, numbers: list[Number]) -> str | list:

@@ -175465,7 +175465,7 @@
       "model": "x1 + x2",
       "key": "f",
       "disagreement": "F = 0.000032/0.007257 = 0.004; the book's 0.01 follows from its S_α = 0.00007, whose Σ(q - q̂)² should be 0.2507",
-      "found": "0.00",
+      "found": "0.00446",
       "cause": "source_error"
      }
     },
@@ -198263,7 +198263,7 @@
       "part": "C(Block, Sum) + x1 + x2 + x3 + x4",
       "after": "C(Block, Sum)",
       "disagreement": "1994.5/4 = 498.63; the book's 486.13 divides the transposed 1944.5",
-      "found": "498.63",
+      "found": "498.62",
       "cause": "source_error"
      }
     },
@@ -256347,7 +256347,7 @@
       "model": "(x1 + x2 + x3 + x4) ** 2 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(x4 ** 2)",
       "response": "y2",
       "disagreement": "Book slip: the answer's pure error has 5 df, leaving out runs 33 and 34, which Table E11.17 prints at the same settings (1.3, -1, 2, 2); with them the library takes 6 df. y2's printed 1.22 matches neither 1.19 without them nor 1.595 with them; found 1.595.",
-      "found": "1.59",
+      "found": "1.60",
       "cause": "source_error"
      }
     },
@@ -257838,7 +257838,7 @@
        35
       ],
       "disagreement": "Book slip: the answer's pure error has 5 df, leaving out runs 33 and 34, which Table E11.17 prints at the same settings (1.3, -1, 2, 2); with them the library takes 6 df. y2's printed 1.22 matches neither 1.19 without them nor 1.595 with them; found 1.595.",
-      "found": "1.59",
+      "found": "1.60",
       "cause": "source_error"
      }
     },
@@ -271996,7 +271996,7 @@
        "x1:x2": 0.5
       },
       "disagreement": "Unexplained, small: the fit gives -0.396875; the printed B differs in the fifth decimal, and its eigenvalues are exactly the printed ones (checked).",
-      "found": "-0.39687",
+      "found": "-0.39688",
       "cause": "unexplained"
      }
     },
@@ -323878,7 +323878,7 @@
       },
       "key": "ridge_analysis.path.1.mu",
       "disagreement": "the row's point lies on the path at lambda = -0.030 (a maximum path needs lambda above the largest eigenvalue, -0.0787); the printed -0.3 is a misprint of -0.03",
-      "found": "0.0",
+      "found": "-0.0300",
       "cause": "source_error"
      }
     },
@@ -324139,7 +324139,7 @@
       },
       "key": "ridge_analysis.path.1.mu",
       "disagreement": "the row's point lies on the path at lambda = -0.040 (a maximum path needs lambda above the largest eigenvalue, -0.0787); the printed -0.4 is a misprint of -0.04",
-      "found": "0.0",
+      "found": "-0.0400",
       "cause": "source_error"
      }
     }
@@ -361549,7 +361549,7 @@
       "model": "x1 + x2 + x3 + I(x1 ** 2) + I(x2 ** 2) + I(x3 ** 2) + I(2 * x1 * x2) + I(2 * x1 * x3) + I(2 * x2 * x3)",
       "term": "I(2 * x2 * x3)",
       "disagreement": "b23/2 = 1.5125/2 = 0.75625, which rounds to 0.7562 or 0.7563; the printed 0.7565 halves b23 already rounded to 1.513",
-      "found": "0.7563",
+      "found": "0.7562",
       "cause": "source_rounding"
      }
     },
@@ -409209,7 +409209,7 @@
       "model": "water + alcohol + urea - 1",
       "rows": 5,
       "disagreement": "row 6 of Table E17.5a prints the percentages 0, 3, 3 instead of the pseudocomponents 0, 0.5, 0.5",
-      "found": ["0", "0", "0"],
+      "found": ["0", "0.500", "0.500"],
       "cause": "source_error"
      }
     },

@@ -60,7 +60,7 @@ finds, which the tests then hold it to. A number that is not recomputed must rec
 tests fail without them.
 
 Some numbers have a rule of their own. These five groups may differ by more than that half unit, or
-by a large one:
+by a large one, and a number can be in two of them:
 
 - 732 are bounds, such as p < 0.05. The value may lie anywhere on the right side, and past the bound
   by half a unit of its last digit: 0.054 agrees with < 0.05. 43 of these stand for a number the

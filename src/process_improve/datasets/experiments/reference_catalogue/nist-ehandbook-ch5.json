@@ -13529,7 +13529,7 @@
       "model": "Pressure + H2WF6 + Pressure:H2WF6 + I(Pressure**2) + I(H2WF6**2)",
       "response": "stress",
       "disagreement": "This fit squares H2/WF6 in natural units (2 to 10) while every other column is coded: least squares on the printed coded runs with the natural H2/WF6 squared reproduces every number of the page's table (8.056791, 0.852099, -0.007414, all six standard errors, 0.07721). With the coded square, the model the table names, the library finds 1.1535e-10.",
-      "found": "0E-9",
+      "found": "1.15E-10",
       "cause": "method"
      }
     },

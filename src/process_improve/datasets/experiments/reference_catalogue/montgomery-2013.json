@@ -58012,7 +58012,7 @@
        "statistic": "each"
       },
       "disagreement": "the P-value is 1.2 × 10⁻⁶; the table prints 0.0001 for it, where Design-Expert's Table 6.7 prints <0.0001",
-      "found": "0.0000",
+      "found": "0.00000123",
       "cause": "method"
      }
     },
@@ -148366,7 +148366,7 @@
        51
       ],
       "disagreement": "the least squares fit to nozzle 2's eighteen runs of Table 9.1 is ŷ = −17.8 − 5.1x1 − 12.3x2 + 84.3x1² − 60.3x2² − 0.8x1x2, and in the natural units ŷ = 2526.7 − 50.692S + 70.75P + 0.21063S² − 2.41P² − 0.0075SP; the printed models agree with it in x2, x1x2 and SP only. They agree in every term with a fit in which the means of the middle pressure, at the three speeds, are about 67, 87.5 and −49.6 in place of the table's 87.5, −49.5 and 77: two of the three means one speed to the right, as if a row of nozzle 2's data were shifted by a column in the fit",
-      "found": "84.3",
+      "found": "84.2",
       "cause": "source_error"
      }
     },
@@ -148404,7 +148404,7 @@
        51
       ],
       "disagreement": "the least squares fit to nozzle 2's eighteen runs of Table 9.1 is ŷ = −17.8 − 5.1x1 − 12.3x2 + 84.3x1² − 60.3x2² − 0.8x1x2, and in the natural units ŷ = 2526.7 − 50.692S + 70.75P + 0.21063S² − 2.41P² − 0.0075SP; the printed models agree with it in x2, x1x2 and SP only. They agree in every term with a fit in which the means of the middle pressure, at the three speeds, are about 67, 87.5 and −49.6 in place of the table's 87.5, −49.5 and 77: two of the three means one speed to the right, as if a row of nozzle 2's data were shifted by a column in the fit",
-      "found": "-60.3",
+      "found": "-60.2",
       "cause": "source_error"
      }
     },
@@ -189656,7 +189656,7 @@
       },
       "key": "p",
       "disagreement": "the P-value of F = 14.59 on 6 and 12 degrees of freedom is 0.00007, which Table 13.11 prints as 0.000; Table 13.10 prints it as 0.01",
-      "found": "0.00",
+      "found": "0.0000691",
       "cause": "source_error"
      }
     },
@@ -198327,7 +198327,7 @@
       },
       "key": "p",
       "disagreement": "the P-value of F = 5.137 on 6 and 24 degrees of freedom is 0.0016, as Minitab's 0.002 in Table 14.13; the table prints 0.01",
-      "found": "0.00",
+      "found": "0.00161",
       "cause": "source_error"
      }
     },
@@ -202887,7 +202887,7 @@
       },
       "key": "p",
       "disagreement": "the P-value of F = 42.01 on 3 and 6 degrees of freedom is 0.0002; the table prints 0.01",
-      "found": "0.00",
+      "found": "0.000202",
       "cause": "source_error"
      }
     },
@@ -205452,7 +205452,7 @@
       "term": "A·B",
       "model": "A + B + C + D + E + A:B + A:C + A:D + A:E + B:C + B:D + B:E + C:D + C:E + D:E",
       "disagreement": "every coefficient of Table 14.23 differs from the fit to Table 14.22 by 0.05/16 = 0.003125, with the signs of run 12 (whole plot 6, A+ B− C+ D+ E−): they are the coefficients of the runs with 38.03 there, where Table 14.22 prints 38.08",
-      "found": "7.34313",
+      "found": "7.34312",
       "cause": "source_error"
      }
     },
@@ -205524,7 +205524,7 @@
       "term": "B·C",
       "model": "A + B + C + D + E + A:B + A:C + A:D + A:E + B:C + B:D + B:E + C:D + C:E + D:E",
       "disagreement": "every coefficient of Table 14.23 differs from the fit to Table 14.22 by 0.05/16 = 0.003125, with the signs of run 12 (whole plot 6, A+ B− C+ D+ E−): they are the coefficients of the runs with 38.03 there, where Table 14.22 prints 38.08",
-      "found": "-0.60437",
+      "found": "-0.60438",
       "cause": "source_error"
      }
     },
@@ -205542,7 +205542,7 @@
       "term": "B·D",
       "model": "A + B + C + D + E + A:B + A:C + A:D + A:E + B:C + B:D + B:E + C:D + C:E + D:E",
       "disagreement": "every coefficient of Table 14.23 differs from the fit to Table 14.22 by 0.05/16 = 0.003125, with the signs of run 12 (whole plot 6, A+ B− C+ D+ E−): they are the coefficients of the runs with 38.03 there, where Table 14.22 prints 38.08",
-      "found": "-1.36187",
+      "found": "-1.36188",
       "cause": "source_error"
      }
     },

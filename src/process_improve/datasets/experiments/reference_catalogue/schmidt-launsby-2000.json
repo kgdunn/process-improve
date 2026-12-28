@@ -17024,7 +17024,7 @@
       "kind": "anova_f",
       "model": "A * B * C",
       "disagreement": "follows from the mean square worked from the rounded effect, and the rounded mean square error; unrounded, F = .0625",
-      "found": "0.063",
+      "found": "0.062",
       "cause": "source_rounding",
       "term": "B·C"
      }
@@ -18388,7 +18388,7 @@
       "kind": "p_value",
       "model": "x + I(x ** 2)",
       "disagreement": "the p-value is 0.000038; the software prints .0001, apparently its smallest",
-      "found": "0.0000",
+      "found": "0.0000381",
       "cause": "method",
       "term": "Intercept"
      }
@@ -41467,7 +41467,7 @@
        "statistic": "mean"
       },
       "disagreement": "the book's R̄ for run 4 is 3.000, but its twelve printed ranges sum to 38, an average of 3.167; the averages that include run 4 follow the 3.000",
-      "found": "-0.063",
+      "found": "-0.062",
       "cause": "source_error"
      }
     },
@@ -41684,7 +41684,7 @@
        "statistic": "mean"
       },
       "disagreement": "the book's R̄ for run 4 is 3.000, but its twelve printed ranges sum to 38, an average of 3.167; the averages that include run 4 follow the 3.000",
-      "found": "-0.187",
+      "found": "-0.188",
       "cause": "source_error"
      }
     },
@@ -45787,7 +45787,7 @@
        "statistic": "each"
       },
       "disagreement": "the p-values follow from about 29 degrees of freedom; the fit to the 54 readings, whose t values the book prints, leaves 39",
-      "found": "0.00000",
+      "found": "0.00000341",
       "cause": "method"
      }
     },
@@ -54455,7 +54455,7 @@
       "term": "T²",
       "model": "T + TE + N + I(T ** 2) + I(N ** 2)",
       "disagreement": "the significance column repeats Table 5.38's (0.0016, 0.0802, 0.0656); the t values printed beside them give 6e-7",
-      "found": "0.0000",
+      "found": "6.23E-7",
       "cause": "source_error"
      }
     },
@@ -102605,7 +102605,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (b, (1), a, ab) as though they were in Yates order, which gives the printed sum of squares; in Yates order the library's A is 0.0000028",
-      "found": "0.0000",
+      "found": "0.00000276",
       "cause": "source_error"
      }
     },
@@ -102677,7 +102677,7 @@
        "statistic": "each"
       },
       "disagreement": "the book runs Yates's algorithm on the run totals in run-number order (b, (1), a, ab) as though they were in Yates order, which gives the printed mean square; in Yates order the library's A is 0.0000028",
-      "found": "0.0000",
+      "found": "0.00000276",
       "cause": "source_error"
      }
     },
@@ -109836,7 +109836,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives 6.25. Table 2 does not follow from the printed runs, with the centre runs' pump type at -1 and +1 or at 0: its sums of squares for A and A·D are far from 16 times the squares of Table 3's coefficients, 6.25 and 132.25",
-      "found": "0E+3",
+      "found": "6.25",
       "cause": "source_error"
      }
     },
@@ -109855,7 +109855,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 1.2E-06 and p = 0.9992, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
-      "found": "0.00",
+      "found": "0.00000120",
       "cause": "source_error"
      }
     },
@@ -110367,7 +110367,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives 132.25. Table 2 does not follow from the printed runs, with the centre runs' pump type at -1 and +1 or at 0: its sums of squares for A and A·D are far from 16 times the squares of Table 3's coefficients, 6.25 and 132.25",
-      "found": "0E+3",
+      "found": "132",
       "cause": "source_error"
      }
     },
@@ -110386,7 +110386,7 @@
       "model": "A + B + C + D + A:B + A:C + A:D + B:C + B:D + C:D + A:B:C + A:B:D + A:C:D + B:C:D",
       "response": "y",
       "disagreement": "Table 1 gives F = 2.5E-05 and p = 0.9963, against an error mean square of 5.214E+06 on 3 degrees of freedom; Table 2's error mean square is 5.05E+06",
-      "found": "0.00",
+      "found": "0.0000254",
       "cause": "source_error"
      }
     },

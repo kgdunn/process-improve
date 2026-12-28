@@ -15912,7 +15912,7 @@
       "kind": "ss_residual",
       "model": "C + I(C**2) + V + I(V**2) + N + I(N**2) + C:V + C:I(V**2) + C:N + C:I(N**2) + I(C**2):V + I(C**2):I(V**2) + I(C**2):N + I(C**2):I(N**2) + V:N + V:I(N**2) + I(V**2):N + I(V**2):I(N**2) + C:V:N + C:V:I(N**2) + C:I(V**2):N + C:I(V**2):I(N**2) + I(C**2):V:N + I(C**2):V:I(N**2) + I(C**2):I(V**2):N + I(C**2):I(V**2):I(N**2)",
       "disagreement": "the remainder by subtraction from the rounded sums of squares above; from the replicate differences it is 21,038.5",
-      "found": "21039",
+      "found": "21038",
       "cause": "source_rounding"
      }
     },

@@ -102,10 +102,19 @@ def test_a_value_that_moves_away_from_the_recorded_one_is_told_apart():
     assert "the library finds '0.27', but it finds 0.284 now" in moved
     # An expression of the source has no digits, so six figures are kept; a matrix is held entry by entry; words whole.
     assert catalogue_found.recorded({"value": "2/3"}, {}, "", [(0.5, "2/3", {"expression": True})]) == "0.5"
+    # A value that is 0 at the source's digits would be held by nothing: it is written to three figures instead.
+    assert catalogue_found.written((6.250000000047602, "2.11E+05", {})) == "6.25"
+    assert catalogue_found.written((1.153497422132532e-10, "1.04e-07", {})) == "1.15E-10"
+    assert catalogue_found.written((-0.03001622281328701, "-0.3", {})) == "-0.0300"
+    assert catalogue_found.written((0.4999999999999989, "-1", {})) == "0.500"
+    # Rounding error about 0 stays 0, and so does a value at a tie that another processor ends a bit away from.
+    assert catalogue_found.written((-7.105427357601002e-15, "1.0", {})) == "0.0"
+    assert catalogue_found.written((406.12499999999994, "406.13", {})) == "406.12"
+    assert catalogue_found.written((406.125, "406.13", {})) == "406.12"
     matrix = {"value": [["1.0", "2.0"], ["3.0", "4.0"]]}
     entries = [(1.04, "1.0", {}), (2.26, "2.0", {}), (-0.01, "3.0", {}), (4.0, "4.0", {})]
     rows = catalogue_found.recorded(matrix, {}, "", entries)
-    assert rows == [["1.0", "2.3"], ["0.0", "4.0"]]
+    assert rows == [["1.0", "2.3"], ["-0.0100", "4.0"]]
     assert _not_as_recorded(matrix, {"found": rows}, "", entries) is None
     assert "2.26" in _not_as_recorded(matrix, {"found": [["1.0", "2.2"], ["0.0", "4.0"]]}, "", entries)
     assert "finds 'AB' now" in _not_as_recorded({"value": "AC"}, {"found": "AD"}, "AB", [])
@@ -1767,6 +1776,8 @@ def test_blocks_confound_the_chosen_effects_and_their_products_read_as_alias_cha
     design_q = {"kind": "block_effects", "generators": ["G=ABCD", "H=ACEF", "J=CDEF"], "of": "CFG, AGJ"}
     assert _design_check(design_q, "CFG, AGJ = BEF = DGH, ADE = EHJ", 9)[1]
     assert not _design_check(design_q, "CFG, AGJ, ABC", 9)[1]
+    # The text in the report: shortest word of each chain, in one order, whatever order Python holds the set in.
+    assert _design_check(design_q, "CFG, AGJ = BEF = DGH, ADE = EHJ", 9)[0] == "ADE, AGJ, CFG"
 
 
 def test_a_fraction_of_a_full_factorial_and_the_runs_in_each_block_are_design_properties():

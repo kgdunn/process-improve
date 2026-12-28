@@ -785,7 +785,7 @@
       "model": "A*B*C",
       "printed": "7",
       "disagreement": "the answer key marks this option incorrect: the effect of C is 3.5 min",
-      "found": "3",
+      "found": "4",
       "cause": "incorrect_option"
      }
     },
@@ -830,7 +830,7 @@
       "model": "A*B*C",
       "printed": "+3.5",
       "disagreement": "the answer key marks this option incorrect: the coefficient of C is 1.75; 3.5 is the effect",
-      "found": "1.7",
+      "found": "1.8",
       "cause": "incorrect_option"
      }
     },
@@ -1805,7 +1805,7 @@
       "term": "T·D",
       "model": "T*D",
       "disagreement": "the answer key marks this option incorrect: b_TD is 1.5; 3 is the interaction effect, twice b_TD",
-      "found": "1",
+      "found": "2",
       "cause": "incorrect_option"
      }
     },
@@ -6307,7 +6307,7 @@
       "term": "F",
       "model": "R + F + P",
       "disagreement": "the answer key marks this option incorrect; the fit gives 0.375",
-      "found": "0.37",
+      "found": "0.38",
       "cause": "incorrect_option"
      }
     },
@@ -7472,7 +7472,7 @@
       "term": "B",
       "model": "A + B + C",
       "disagreement": "the answer key marks this option incorrect; the fit gives 1.75",
-      "found": "1.7",
+      "found": "1.8",
       "cause": "incorrect_option"
      }
     },
@@ -7495,7 +7495,7 @@
       "term": "C",
       "model": "A + B + C",
       "disagreement": "the answer key marks this option incorrect; the fit gives -0.25",
-      "found": "-0.3",
+      "found": "-0.2",
       "cause": "incorrect_option"
      }
     }
@@ -9328,7 +9328,7 @@
       "runs": [1, 2, 3, 4, 5],
       "goal": "minimize",
       "disagreement": "the answer key marks this option incorrect: a step of -1 in x_A along the line of steepest ascent goes down it, and moves x_B by 1.25/3.25 x -1 = -0.38, not -1",
-      "found": "0",
+      "found": "-0.385",
       "cause": "incorrect_option"
      }
     },
@@ -10770,7 +10770,7 @@
       "model": "P*T",
       "runs": [1, 2, 3, 4],
       "disagreement": "the answer key marks this option incorrect; the fit gives -3.5",
-      "found": "-3",
+      "found": "-4",
       "cause": "incorrect_option"
      }
     },
@@ -10795,7 +10795,7 @@
       "model": "P*T",
       "runs": [1, 2, 3, 4],
       "disagreement": "the answer key marks this option incorrect; the fit gives 0.5",
-      "found": "0",
+      "found": "0.500",
       "cause": "incorrect_option"
      }
     },
@@ -11433,7 +11433,7 @@
       "runs": [1, 2, 3, 4],
       "response": "reposts",
       "disagreement": "the answer key marks this option incorrect; the fit gives 1.5",
-      "found": "1",
+      "found": "2",
       "cause": "incorrect_option"
      }
     },
@@ -11991,7 +11991,7 @@
       "model": "L*N",
       "runs": [1, 2, 3, 4],
       "disagreement": "the answer key marks this option incorrect; the fit gives -6.25",
-      "found": "-6.3",
+      "found": "-6.2",
       "cause": "incorrect_option"
      }
     },
