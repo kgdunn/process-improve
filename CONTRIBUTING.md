@@ -39,13 +39,17 @@ would not install there, and the free-threaded CI job leaves the group out
 The full suite:
 
 ```bash
-pytest -o "addopts="
+pytest
 ```
+
+`addopts` in `pytest.ini` runs it in parallel, fails on a marker that is not registered, and
+measures coverage with its gate. Do not clear it with `-o "addopts="`, which switches all three
+off; `--no-cov` drops the coverage alone, for a run of part of the suite.
 
 A focused subset, for example the multivariate tests:
 
 ```bash
-pytest tests/test_multivariate.py -v -o "addopts="
+pytest tests/test_multivariate.py -v --no-cov
 ```
 
 Only the tests your branch can affect, judged from a static import graph of
@@ -70,8 +74,8 @@ the newest Python, and the other `test` rows, `test-free-threaded` and
 `coverage` skip their steps (`.github/actions/reaches-library`). A push to
 `main` and the nightly run test everything on every row. Each job is split into duration-balanced shards: two for each
 `test` and `test-free-threaded` row, four for the `coverage` job. The 3.12 `test` row
-runs under `python -O` (`PYTHONOPTIMIZE=1`), to catch validation that an
-`assert` would lose:
+runs with `PYTHONOPTIMIZE=1`, to catch validation that an `assert` would lose
+(the flag of `python -O -m pytest` would not reach the parallel workers):
 
 ```bash
 pytest --shard=2/4                     # the second of four shards
@@ -97,22 +101,24 @@ multi-second or network-bound tests on every save.
 
 | Marker | Meaning | Example | When to add |
 |--------|---------|---------|-------------|
-| (none) / `unit` | Fast in-process unit test. The implicit default; no decorator needed. | `test_check_random_state_resolves_int` | Default. |
-| `integration` | Crosses module boundaries or exercises an external library's surface (statsmodels, plotly). | `test_pca_round_trip_via_sklearn_pipeline` | Add when the test wires several modules together. |
-| `slow` | Multi-second wall-clock time, even on a fast laptop. | `test_tpls_full_fit_on_simca_dataset` | Add when the test takes >= 2 s. |
+| (none) / `unit` | Fast in-process unit test. The implicit default; no decorator needed. | `test_int_returns_a_generator` | Default. |
+| `integration` | Crosses module boundaries or exercises an external library's surface (statsmodels, plotly). | `test_campaign_output_feeds_the_alignment_tooling` | Add when the test wires several modules together. |
+| `slow` | Multi-second wall-clock time, even on a fast laptop. | `test_permutation_null_flags_drivers_over_noise` | Add when the test takes >= 2 s. |
 | `dataset` | Loads a bundled or remote real-world dataset (network or large file). | `test_oildoe_loads` | Add when the test depends on a real-data fixture, especially remote ones. |
+
+`tests/test_readme_guards.py` checks that each example exists and carries its marker.
 
 Common opt-in / opt-out invocations:
 
 ```bash
 # Skip network-dependent dataset tests (useful when offline):
-pytest -m "not dataset" -o "addopts="
+pytest -m "not dataset" --no-cov
 
 # Skip slow tests during local iteration:
-pytest -m "not slow" -o "addopts="
+pytest -m "not slow" --no-cov
 
 # Run only the network-dependent dataset tests:
-pytest -m dataset -o "addopts="
+pytest -m dataset --no-cov
 
 # CI runs the full suite (no marker filter).
 ```
@@ -176,10 +182,11 @@ equivalent change on its line with `# pragma: no mutate - <why>`, so a reviewer 
 reason. Start each new module from a fresh `mutants/` directory: a rerun after editing the source
 can report a mutant as killed when it was not.
 
-A mutant whose tests run past mutmut's time limit (about 30 times their usual CPU time) counts as
-caught, as in mutmut's own score: the change made the code loop or slow down, and the tests saw it.
-Whether a mutant times out depends on the machine, so one that timed out on CI may fail its tests
-locally instead; either way it is caught.
+A mutant whose tests run past mutmut's time limit (3 times the summed time of every test that
+reaches it, `timeout_multiplier` in `pyproject.toml`, or twice that in CPU time) counts as caught, as
+in mutmut's own score: the change made the code loop or slow down, and the tests saw it. Whether a
+mutant times out depends on the machine, so one that timed out on CI may fail its tests locally
+instead; either way it is caught.
 
 A test that draws random numbers or folds passes a seed or a `random_state` to each draw, so a
 mutant is killed on every run or on none. `tests/test_seeded_randomness.py` fails on a generator, a
@@ -486,9 +493,11 @@ a CI gate, in both directions:
   lower `BUDGET` in `tools/complexity_budget.py`. That is what stops a refactor
   being silently spent by the next change.
 
-**Target: halve the 2026-06 baseline of 185 breaches, to 91, by v2.0.** Roughly
-one function split per release gets there; picking the top entry of the report
-is a good default.
+**Target: 91 breaches, half of the 185 of June 2026.** It was set for v2.0, which
+shipped above it, and has no new date. The script prints today's count. Since
+June, `max-args` went from 5 to 7, so part of the fall since then is a wider
+limit and not a split function. The top entry of the report is a good one to
+split next.
 
 A new `# noqa` for one of these four rules needs a trailing comment saying why
 the refactor is deferred, the same as any other deliberate suppression.
@@ -609,7 +618,7 @@ mcp_server` raises the module's own `ImportError`.
    synthetic data.
 4. If the method belongs on both PCA and PLS, implement it on both with the
    same API signature.
-5. Verify with `pytest tests/test_multivariate.py -v -o "addopts="`.
+5. Verify with `pytest tests/test_multivariate.py -v --no-cov`.
 
 <a id="adding-a-case-to-the-reference-catalogue"></a>
 

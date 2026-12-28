@@ -4,6 +4,7 @@
 cover the rest of the page, offline: the calls quoted in its text and tables, the links into
 this repository and its documentation, and the installation instructions, which must match
 ``pyproject.toml``. Links to other sites are checked weekly by ``tools/check_readme_links.py``.
+Two more hold the example tests of ``CONTRIBUTING.md`` and the package's own list of its subpackages.
 """
 
 from __future__ import annotations
@@ -218,3 +219,35 @@ def test_installation_instructions_match_pyproject() -> None:
         assert listed[extra] == extras[extra], f"[{extra}]: the README lists {sorted(listed[extra])}"
     missing = set().union(*listed.values()) - extras["all"]
     assert not missing, f"the README says [all] installs everything above, but it lacks {sorted(missing)}"
+
+
+def _markers(name: str) -> list[set[str]]:
+    """Return the pytest markers written above each test called ``name``."""
+    found = []
+    for path in sorted((ROOT / "tests").rglob("test_*.py")):
+        source = path.read_text(encoding="utf-8")
+        if f"def {name}(" in source:
+            for node in ast.walk(ast.parse(source)):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
+                    written = (ast.unparse(decorator) for decorator in node.decorator_list)
+                    found.append({text.split(".")[2] for text in written if text.startswith("pytest.mark.")})
+    return found
+
+
+def test_the_test_tiers_of_the_contributing_guide_name_real_tests() -> None:
+    """Three of the four example tests did not exist; each now does, once, with the marker of its row."""
+    guide = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    table = guide.split("### Test tiers")[1].split("### ")[0]
+    rows = re.findall(r"^\| (?:\(none\) / )?`(\w+)` \|[^|]*\| `(test_\w+)` \|", table, flags=re.MULTILINE)
+    assert [tier for tier, _ in rows] == ["unit", "integration", "slow", "dataset"]
+    tiers = {tier for tier, _ in rows}
+    for tier, name in rows:
+        assert [markers & tiers for markers in _markers(name)] == [{tier} - {"unit"}], name
+
+
+def test_the_package_docstring_lists_every_subpackage() -> None:
+    """Six of the subpackages were missing from ``help(process_improve)``."""
+    package = Path(process_improve.__file__).parent
+    listed = re.findall(r"^(\w+)\n    \S", process_improve.__doc__ or "", flags=re.MULTILINE)
+    held = {path.parent.name for path in package.glob("*/__init__.py")} | {"datasets"}
+    assert sorted(listed) == sorted(held)
