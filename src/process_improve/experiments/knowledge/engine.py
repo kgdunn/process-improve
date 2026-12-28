@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import operator as _op
 import re
-from numbers import Real
+from numbers import Integral
 from pathlib import Path
 from typing import Any
 
@@ -347,7 +347,9 @@ def _whole(context: dict[str, Any], key: str) -> int | None:
     value = context.get(key)
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, Real) or not value >= 1 or value % 1 != 0:
+    if isinstance(value, float) and value.is_integer():  # 7.0, as JSON can give a count
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, Integral) or value < 1:
         raise ValueError(f"context[{key!r}] must be a positive whole number; got {value!r}.")
     return int(value)
 
@@ -358,7 +360,7 @@ def _strategy_for(context: dict[str, Any], n_factors: int, budget: int | None) -
     ``sequential`` False says that the study is one design with no screening before it, which the planner does for
     factors that prior knowledge has confirmed. From eight factors on it is left to screen them first.
     """
-    from process_improve.experiments.factor import Factor, Response  # noqa: PLC0415
+    from process_improve.experiments.factor import Factor, Response, ResponseGoal  # noqa: PLC0415
     from process_improve.experiments.strategy.engine import recommend_strategy  # noqa: PLC0415
 
     optimize = context["goal"] == "optimization"
@@ -366,7 +368,7 @@ def _strategy_for(context: dict[str, Any], n_factors: int, budget: int | None) -
     factors = [Factor(name=f"X{i + 1}", low=-1, high=1) for i in range(n_factors)]
     return recommend_strategy(
         factors=factors,
-        responses=[Response(name="y", goal="maximize")] if optimize else None,
+        responses=[Response(name="y", goal=ResponseGoal.maximize)] if optimize else None,
         budget=budget,
         hard_to_change_factors=["X1"] if context.get("has_hard_to_change") else None,
         prior_knowledge="The effects of the factors are confirmed." if one_design else None,
