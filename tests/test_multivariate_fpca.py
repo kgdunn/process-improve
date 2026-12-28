@@ -83,6 +83,56 @@ def test_the_eigenfunctions_are_orthonormal_as_functions_and_the_scores_uncorrel
     assert model.scores_.index.equals(curves.index)
 
 
+def test_transform_reads_a_frame_by_its_grid_and_refuses_another_one():
+    """Curves on a grid shifted by 0.5 were given the scores of the fitted grid, by position (#1986)."""
+    curves = _smooth_curves(n_points=41)
+    model = FPCA(n_components=2).fit(curves)
+    scores = model.scores_.to_numpy()
+    shuffled = curves.iloc[:, np.random.default_rng(0).permutation(41)]
+    as_text = shuffled.rename(columns="{:.6f}".format)  # as a CSV file gives them back
+    for same in (shuffled, as_text, curves.to_numpy(), pd.DataFrame(curves.to_numpy())):
+        assert model.transform(same).to_numpy() == pytest.approx(scores, abs=1e-8)
+    for other in (curves.rename(columns=lambda t: t + 0.5), curves.set_axis([f"p{i}" for i in range(41)], axis=1)):
+        with pytest.raises(
+            ValueError, match=r"columns are not the fitted grid, 41 points from 0 to 1: the first are \["
+        ):
+            model.transform(other)
+    # A shift of one point is another grid however far from 0 the grid starts, as a clock's seconds do.
+    clock = curves.set_axis(1.7e9 + np.arange(41.0), axis=1)
+    late = FPCA(n_components=2).fit(clock)
+    with pytest.raises(ValueError, match="are not the fitted grid"):
+        late.transform(clock.rename(columns=lambda t: t + 1.0))
+    with pytest.raises(ValueError, match="The grid has 41 points but the curves have 40 columns"):
+        model.transform(curves.iloc[:, :40])
+
+
+def test_transform_matches_the_names_of_a_frame_fitted_with_its_grid_given():
+    curves = _smooth_curves(n_points=41)
+    named = curves.set_axis([f"p{i}" for i in range(41)], axis=1)
+    model = FPCA(n_components=2).fit(named, grid=curves.columns.to_numpy())
+    scores = model.scores_.to_numpy()
+    for same in (named.iloc[:, ::-1], curves, curves.iloc[:, ::-1]):  # by name, or by the grid's own numbers
+        assert model.transform(same).to_numpy() == pytest.approx(scores, abs=1e-8)
+    with pytest.raises(ValueError, match="are not the fitted grid"):
+        model.transform(named.rename(columns={"p0": "q0"}))
+    unnamed = FPCA(n_components=2).fit(curves.to_numpy(), grid=curves.columns.to_numpy())
+    assert unnamed.transform(named).to_numpy() == pytest.approx(scores, abs=1e-8)
+    del unnamed._point_labels  # a model pickled before the labels were kept
+    assert unnamed.transform(named).to_numpy() == pytest.approx(scores, abs=1e-8)
+
+
+def test_dates_as_the_names_of_new_curves_are_names_and_no_grid():
+    """A fit to an array has positions only, and a date is no point of its grid: the frame is read by position."""
+    curves = _smooth_curves(n_points=41)
+    model = FPCA(n_components=2).fit(curves.to_numpy(), grid=curves.columns.to_numpy())
+    for names in (pd.date_range("2026-01-01", periods=41, freq="h"), pd.timedelta_range(0, periods=41, freq="s")):
+        dated = curves.set_axis(names, axis=1)
+        assert model.transform(dated).to_numpy() == pytest.approx(model.scores_.to_numpy(), abs=1e-8)
+    by_name = FPCA(n_components=2).fit(curves)
+    with pytest.raises(ValueError, match="are not the fitted grid"):
+        by_name.transform(curves.set_axis(pd.date_range("2026-01-01", periods=41, freq="h"), axis=1))
+
+
 def test_transform_gives_the_fitted_scores_and_inverse_transform_rebuilds_the_curves():
     curves = _smooth_curves()
     model = FPCA(n_components=3, smoothing=1e-9).fit(curves)

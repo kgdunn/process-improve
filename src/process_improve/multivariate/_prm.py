@@ -31,7 +31,15 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 
-from ._common import DataMatrix, check_at_least_one, check_response_block, epsqrt, refuse_empty_block, user_stacklevel
+from ._common import (
+    DataMatrix,
+    SpecificationWarning,
+    check_at_least_one,
+    check_response_block,
+    epsqrt,
+    refuse_empty_block,
+    user_stacklevel,
+)
 from ._pls import PLS
 from ._preprocessing import MCUVScaler
 from ._robust import fair_weights, l1_median, row_norms
@@ -178,7 +186,8 @@ class PRM(PLS):
         recommended by Serneels et al. Smaller is more aggressive: an
         observation at :math:`c` standardized units gets weight 0.25.
     max_weight_iter : int, optional
-        Maximum reweighting iterations, default 100. Each one is a full PLS fit.
+        Maximum reweighting iterations, default 100. Each one is a full PLS fit. A
+        loop that stops here without converging gives a ``SpecificationWarning``.
     coefficient_tol : float, optional
         The relative change in the norm of the regression of y on the unit-length
         scores below which the reweighting stops, default 0.01 as in the paper.
@@ -443,6 +452,13 @@ class PRM(PLS):
             if change <= threshold:  # pragma: no mutate - < differs only at a change of exactly the threshold
                 self.weights_converged_ = True
                 break
+        if not self.weights_converged_:
+            warnings.warn(
+                f"PRM: the reweighting stopped at max_weight_iter={self.max_weight_iter} without meeting "
+                f"coefficient_tol={self.coefficient_tol}; the weights are not settled.",
+                SpecificationWarning,
+                stacklevel=user_stacklevel(),
+            )
 
         # The returned model is the last fit, and the weights are the ones it gives each
         # row, as the paper has it; no fit after them, which would be another model.

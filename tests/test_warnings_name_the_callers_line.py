@@ -373,6 +373,18 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
         lambda: PLS(n_components=1).fit(X, Y).score(X, Y * np.nan),
         r"^The score is NaN: no column of Y has enough observed values",
     ),
+    "PCA TSR: too few passes for the imputed cells to settle": (
+        lambda: PCA(n_components=2, algorithm="tsr", max_iter=1).fit(STANDARDISED.mask(_RNG.random((30, 4)) < 0.2)),
+        "PCA TSR: the imputed cells were still changing",
+    ),
+    "PCA: a block that was not centered": (
+        lambda: PCA(n_components=1).fit(X + 5.0),
+        "PCA centers nothing",
+    ),
+    "OPLS: a block that was not centered, without scaling": (
+        lambda: OPLS(n_orthogonal_components=1, scale=False).fit(X + 5.0, Y - Y.mean()),
+        r"OPLS\(scale=False\) fits no intercept",
+    ),
     "PCA: a column with nothing observed": (
         lambda: PCA(n_components=1, algorithm="nipals").fit(_with_an_empty_column(STANDARDISED)),
         r"Block X has columns with no observed values",
@@ -491,6 +503,10 @@ CASES: dict[str, tuple[Callable[[], object], str]] = {
     "PRM: weight_tol is deprecated": (
         lambda: PRM(n_components=1, weight_tol=1e-4).fit(X, Y),
         r"PRM\.weight_tol is deprecated",
+    ),
+    "PRM: too few reweighting passes": (
+        lambda: PRM(n_components=1, max_weight_iter=1).fit(X, Y),
+        r"PRM: the reweighting stopped at max_weight_iter=1",
     ),
     "PRM: copy is deprecated": (
         lambda: PRM(n_components=1, copy=True).fit(X, Y),

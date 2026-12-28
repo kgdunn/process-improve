@@ -23,7 +23,7 @@ import pytest
 from sklearn.base import clone
 from sklearn.model_selection import KFold
 
-from process_improve.multivariate import PCA, PLS, vip
+from process_improve.multivariate import ASCA, OPLS, PCA, PLS, vip
 from process_improve.multivariate._common import SpecificationWarning, UncenteredDataWarning
 from process_improve.multivariate._preprocessing import _looks_prescaled, _uncentred_columns, _warn_scaling_traps
 
@@ -132,6 +132,56 @@ class TestUncentredBlockWarning:
         y = pd.DataFrame({"y": 2 * x["a"] - x["b"]})
         with _no_specification_warning():
             PLS(n_components=2, scale=False).fit(x, y)
+
+
+class TestTheRestOfTheFamily:
+    """PCA and ``OPLS(scale=False)`` center nothing either, and said nothing (#1986)."""
+
+    @staticmethod
+    def _raw() -> pd.DataFrame:
+        return _standardised_x(30).add([100.0, 50.0, 10.0, 5.0, 0.0])
+
+    @pytest.mark.parametrize("algorithm", ["svd", "nipals", "tsr"])
+    def test_pca_warns_of_a_raw_block(self, algorithm: str) -> None:
+        """Its first component is the mean: an R2 of 0.99 on five columns that share nothing."""
+        with pytest.warns(UncenteredDataWarning) as record:
+            model = PCA(n_components=1, algorithm=algorithm).fit(self._raw())
+        expected = (
+            "PCA centers nothing, but column(s) 'a', 'b', 'c', 'd' of the X block have a mean that is large relative "
+            "to their own spread. The consequence is not an error: the un-centered columns act as an uncontrolled "
+            "constant term, so the loadings and R2 describe the offset rather than the variation around it. Center "
+            "the block first (MCUVScaler().fit_transform(X), or X - X.mean()). Fitting un-centered on purpose? "
+            "Filter the category UncenteredDataWarning."
+        )
+        assert [str(w.message) for w in record] == [expected]
+        if algorithm == "tsr":  # its loadings come from the covariance, though its scores do not
+            return
+        assert model.r2_cumulative_.iloc[-1] > 0.99
+        direction = np.array([100.0, 50.0, 10.0, 5.0, 0.0])
+        assert abs(model.loadings_.iloc[:, 0] @ direction) / np.linalg.norm(direction) > 0.999
+
+    def test_pca_is_quiet_on_a_centered_block_and_where_a_routine_of_the_package_fits_it(self) -> None:
+        raw = self._raw()
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UncenteredDataWarning)
+            PCA(n_components=1).fit(raw - raw.mean())
+            PCA(n_components=1).fit(raw.mask(raw > raw.quantile(0.9)) - raw.mask(raw > raw.quantile(0.9)).mean())
+            PCA.select_n_components(raw, max_components=2, cv=3, random_state=0)  # each fold is centered inside
+            # ASCA fits a PCA to the matrix of each term, and that of a measured factor is not centered.
+            ASCA(model="dose").fit(raw, pd.DataFrame({"dose": np.linspace(1.0, 2.0, len(raw))}, index=raw.index))
+
+    def test_opls_without_scaling_warns_of_each_raw_block(self) -> None:
+        x = self._raw()
+        y = pd.DataFrame({"y": 2 * x["a"] - x["b"] + 5.0})
+        with pytest.warns(UncenteredDataWarning) as record:
+            OPLS(n_orthogonal_components=1, scale=False).fit(x, y)
+        messages = [str(w.message) for w in record if w.category is UncenteredDataWarning]
+        assert [m.partition(" block")[0][-1] for m in messages] == ["Y", "X"]
+        assert all(m.startswith("OPLS(scale=False) fits no intercept and centers nothing, but") for m in messages)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UncenteredDataWarning)
+            OPLS(n_orthogonal_components=1).fit(x, y)
+            OPLS(n_orthogonal_components=1, scale=False).fit(x - x.mean(), y - y.mean())
 
 
 @pytest.mark.parametrize("units", [1.0, 1e-160, 1e160, 1e-300])

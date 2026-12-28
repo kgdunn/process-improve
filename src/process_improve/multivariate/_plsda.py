@@ -34,16 +34,19 @@ from ._common import (
     NotEnoughVarianceError,
     SpecificationWarning,
     _model_method,
+    _nz,
     check_whole,
+    effective_rows,
     epsqrt,
     user_stacklevel,
+    weighted_variance,
 )
 from ._pls import PLS
 from .plots import confusion_matrix_plot as _confusion_matrix_plot
 
-#: Floor for a class-conditional standard deviation. A class with one training member
-#: has no spread at all, and a class whose members all score identically has none
-#: either; both would divide by zero in the Gaussian below.
+#: Floor for a class-conditional standard deviation. A class whose members all score
+#: identically has no spread, and neither has one of two classes of one member each;
+#: both would divide by zero in the Gaussian below.
 _SD_FLOOR = float(np.sqrt(np.finfo(float).eps))
 
 
@@ -52,11 +55,43 @@ def _gaussian_log_density(x: np.ndarray, mean: float, sd: float) -> np.ndarray:
     return -0.5 * ((x - mean) / sd) ** 2 - np.log(sd)
 
 
-def _mean_and_sd(values: np.ndarray) -> tuple[float, float]:
-    """Mean and sample standard deviation, with a single value giving a spread of zero."""
-    if values.size < 2:  # one observation has a mean but no spread
-        return float(values[0]), 0.0
-    return float(values.mean()), float(values.std(ddof=1))
+def _freedom(values: np.ndarray, weights: np.ndarray | None) -> float:
+    """Return the degrees of freedom of a spread about the mean: the rows, or their effective number, less one."""
+    return (values.size if weights is None else effective_rows(weights)) - 1
+
+
+def _mean_and_sd(values: np.ndarray, weights: np.ndarray | None = None) -> tuple[float, float]:
+    """Mean and sample standard deviation, in the rows' weights, with a single value giving a spread of zero."""
+    mean = float(np.average(values, weights=weights))
+    # One observation has a mean but no spread.
+    if _freedom(values, weights) <= epsqrt:  # pragma: no mutate - < differs only at a freedom of exactly epsqrt
+        return mean, 0.0
+    if weights is None:
+        return mean, float(values.std(ddof=1))
+    return mean, float(np.sqrt(weighted_variance(values, weights)))
+
+
+def _gaussian_of(
+    values: np.ndarray, rows: np.ndarray, labels: np.ndarray, weights: np.ndarray | None
+) -> tuple[float, float]:
+    """Return the mean and spread of the values in ``rows``; one row alone takes the spread pooled within the classes.
+
+    One value has no spread of its own. Taken as none, its density is a spike, and no new row but
+    one of exactly that value could be given the class (#1986). The pooled spread,
+    ``sum_g (n_g - 1) s_g^2 / sum_g (n_g - 1)``, is the one linear discriminant analysis gives every
+    class (Hastie, Tibshirani and Friedman, 2009, section 4.3). It is 0 when every class has one member.
+    """
+
+    def part(members: np.ndarray) -> tuple[np.ndarray, np.ndarray | None]:
+        return values[members], None if weights is None else weights[members]
+
+    mean, sd = _mean_and_sd(*part(rows))
+    if _freedom(*part(rows)) > epsqrt:  # pragma: no mutate - >= differs only at a freedom of exactly epsqrt
+        return mean, sd
+    classes = [part(labels == klass) for klass in np.unique(labels)]
+    freedom = np.array([_freedom(*members) for members in classes])
+    spreads = np.array([_mean_and_sd(*members)[1] for members in classes])
+    return mean, float(np.sqrt(freedom @ spreads**2 / _nz(float(freedom.sum()))))
 
 
 def _one_column(values: np.ndarray) -> np.ndarray:
@@ -200,7 +235,8 @@ class PLSDA(ClassifierMixin, PLS):
         class at a reported midpoint: it predicts one class on both sides of it.
     class_statistics_ : pd.DataFrame
         One row per class, columns ``mean_in``, ``sd_in``, ``mean_out``, ``sd_out``,
-        ``prior``, ``threshold``: the fitted Gaussians the ``"bayes"`` rule uses.
+        ``prior``, ``threshold``: the fitted Gaussians the ``"bayes"`` rule uses. The spread
+        of a class with one member is the one pooled within the classes.
     confusion_matrix_ : pd.DataFrame
         Training-set confusion matrix, rows the true class and columns the predicted one.
     accuracy_ : float
@@ -234,6 +270,9 @@ class PLSDA(ClassifierMixin, PLS):
 
     Brereton, R.G. & Lloyd, G.R. (2014). Partial least squares discriminant analysis:
     taking the magic away. *Journal of Chemometrics* 28:213-225.
+
+    Hastie, T., Tibshirani, R. & Friedman, J. (2009). *The Elements of Statistical
+    Learning*, 2nd edition, section 4.3 (the pooled spread). Springer.
 
     Pérez, N.F., Ferré, J. & Boqué, R. (2009). Calculation of the reliability of
     classification in discriminant partial least-squares binary classification.
@@ -311,7 +350,10 @@ class PLSDA(ClassifierMixin, PLS):
         y : array-like of shape (n_samples,)
             Class labels: strings, integers, or anything :func:`numpy.unique` can sort.
         sample_weight : array-like of shape (n_samples,), optional
-            Passed through to :meth:`PLS.fit`.
+            Passed through to :meth:`PLS.fit`, and the weight each row has in the decision
+            layer: the class Gaussians, the ``"empirical"`` priors and the thresholds. A row
+            of weight 0 is left out of both, and of the training-set diagnostics, as if
+            dropped; a class with no other rows is not a class of the model.
 
         Returns
         -------
@@ -337,7 +379,14 @@ class PLSDA(ClassifierMixin, PLS):
             raise ValueError(msg)
 
         labels, dummy = _indicator_matrix(X, y)
-        classes = np.unique(labels)
+        # The rows the fit uses. Weights that PLS.fit is to refuse leave none out here.
+        weights = None if sample_weight is None else np.asarray(sample_weight, dtype=float).ravel()
+        if weights is not None and weights.shape == labels.shape and np.all(weights >= 0):
+            used = weights > 0
+            dummy = dummy.loc[:, np.isin(np.unique(labels), labels[used])]  # a class with no row left is no class
+        else:
+            used = np.ones(labels.shape, dtype=bool)
+        classes = np.unique(labels[used])
         min_classes = 2
         if classes.size < min_classes:
             msg = f"PLSDA needs at least {min_classes} classes to discriminate between; y holds {classes.tolist()}."
@@ -345,18 +394,20 @@ class PLSDA(ClassifierMixin, PLS):
 
         self.classes_ = classes
         self.n_classes_ = int(classes.size)
-        self.priors_ = self._resolve_priors(labels)
+        used_weights = None if weights is None or weights.shape != labels.shape else weights[used]
+        self.priors_ = self._resolve_priors(labels[used], used_weights)
         super().fit(X, dummy, sample_weight=sample_weight)
-        self._fit_decision_layer(labels)
+        self._fit_decision_layer(labels[used], self.predictions_[used], used_weights)
         return self
 
-    def _resolve_priors(self, labels: np.ndarray) -> np.ndarray:
+    def _resolve_priors(self, labels: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
         """Turn the ``priors`` constructor argument into an array summing to 1."""
         if isinstance(self.priors, str):
             if self.priors == "uniform":
                 return np.full(self.n_classes_, 1.0 / self.n_classes_)
             if self.priors == "empirical":
-                counts = np.array([(labels == c).sum() for c in self.classes_])
+                size = np.ones(labels.shape) if weights is None else weights
+                counts = np.array([size[labels == c].sum() for c in self.classes_])
                 return counts / counts.sum()
             msg = f"priors must be 'empirical', 'uniform', or an array; got {self.priors!r}."
             raise ValueError(msg)
@@ -370,20 +421,19 @@ class PLSDA(ClassifierMixin, PLS):
             raise ValueError(msg)
         return priors
 
-    def _fit_decision_layer(self, labels: np.ndarray) -> None:
-        """Fit the per-class Gaussians and record the training-set diagnostics.
+    def _fit_decision_layer(self, labels: np.ndarray, scores: pd.DataFrame, weights: np.ndarray | None) -> None:
+        """Fit the per-class Gaussians and record the training-set diagnostics, over the rows the fit used.
 
-        Uses ``predictions_``, the in-sample indicator predictions PLS already stores on
+        ``scores`` are those rows of ``predictions_``, the in-sample indicator predictions PLS already stores on
         the original (un-scaled) Y scale, rather than re-predicting: the numbers are the
         same and the training X does not have to be kept alive on the model.
         """
-        scores = self.predictions_
         rows = []
         for position, klass in enumerate(self.classes_):
             column = scores.iloc[:, position].to_numpy()
             inside = labels == klass
-            mean_in, sd_in = _mean_and_sd(column[inside])
-            mean_out, sd_out = _mean_and_sd(column[~inside])
+            mean_in, sd_in = _gaussian_of(column, inside, labels, weights)
+            mean_out, sd_out = _gaussian_of(column, ~inside, labels, weights)
             prior = float(self.priors_[position])
             rows.append(
                 {
@@ -396,7 +446,7 @@ class PLSDA(ClassifierMixin, PLS):
                 }
             )
         if self.n_classes_ == 2:
-            self._two_class_gaussians = self._gaussians_of_two_classes(labels == self.classes_[0])
+            self._two_class_gaussians = self._gaussians_of_two_classes(labels == self.classes_[0], scores, weights)
         self.class_statistics_ = pd.DataFrame(rows, index=pd.Index(self.classes_, name="class"))
         self.thresholds_ = self.class_statistics_["threshold"]
 
@@ -440,6 +490,9 @@ class PLSDA(ClassifierMixin, PLS):
         those of a PLS-DA are not quite. Either way it accounts for how tightly each class
         scores, for how well it separates from the rest, and for how common it is.
 
+        A class with one training member has no spread of its own, and takes the spread
+        pooled within the classes, as linear discriminant analysis gives every class.
+
         It is still only as good as the Gaussian assumption, which a bimodal class or one
         with three training members will not satisfy. The raw quantity the model actually
         computes is :meth:`decision_function`.
@@ -459,10 +512,13 @@ class PLSDA(ClassifierMixin, PLS):
         shifted = np.exp(evidence - evidence.max(axis=1, keepdims=True))
         return shifted / shifted.sum(axis=1, keepdims=True)
 
-    def _gaussians_of_two_classes(self, first: np.ndarray) -> tuple[float, float, float, float]:
+    @staticmethod
+    def _gaussians_of_two_classes(
+        first: np.ndarray, scores: pd.DataFrame, weights: np.ndarray | None
+    ) -> tuple[float, float, float, float]:
         """Return the mean and spread of :func:`_one_column` over the training rows of each of two classes."""
-        both = _one_column(self.predictions_.to_numpy())
-        return (*_mean_and_sd(both[first]), *_mean_and_sd(both[~first]))
+        both = _one_column(scores.to_numpy())
+        return (*_gaussian_of(both, first, first, weights), *_gaussian_of(both, ~first, first, weights))
 
     def _rows_of_the_first_class(self) -> np.ndarray:
         """Return which training rows are of the first of two classes, for a model that did not keep its labels.
@@ -502,7 +558,9 @@ class PLSDA(ClassifierMixin, PLS):
         priors = self.class_statistics_["prior"].to_numpy()
         if self.n_classes_ == 2:
             if not hasattr(self, "_two_class_gaussians"):  # a model pickled before the rule read them (#1986)
-                self._two_class_gaussians = self._gaussians_of_two_classes(self._rows_of_the_first_class())
+                self._two_class_gaussians = self._gaussians_of_two_classes(
+                    self._rows_of_the_first_class(), self.predictions_, None
+                )
             mean_a, sd_a, mean_b, sd_b = self._two_class_gaussians
             both = _one_column(values)
             ratio = _gaussian_log_density(both, mean_a, max(sd_a, _SD_FLOOR)) - _gaussian_log_density(

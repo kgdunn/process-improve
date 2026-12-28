@@ -19,7 +19,7 @@ import pandas as pd
 import pytest
 
 from process_improve.multivariate._common import NotEnoughVarianceError, SpecificationWarning
-from process_improve.multivariate.methods import OPLS, PLS, MCUVScaler
+from process_improve.multivariate.methods import OPLS, PLS, MCUVScaler, UncenteredDataWarning
 
 
 @pytest.fixture
@@ -496,6 +496,7 @@ class TestLabels:
         X, y = cheese
         with warnings.catch_warnings():
             warnings.simplefilter("error")
+            warnings.simplefilter("ignore", UncenteredDataWarning)  # these blocks are raw
             for scale in (True, False):
                 opls = OPLS(n_orthogonal_components=1, scale=scale).fit(X, y)
                 opls.predict(X)

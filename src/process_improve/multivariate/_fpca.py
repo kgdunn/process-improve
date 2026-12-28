@@ -199,6 +199,7 @@ class FPCA(TransformerMixin, BaseEstimator):
         """
         self._validate_params()
         values, self._sample_index, self.grid_ = self._read(X, grid)
+        self._point_labels = X.columns.copy() if isinstance(X, pd.DataFrame) else None
         n_curves, n_points = values.shape
         if n_curves < 2:
             raise ValueError(f"FPCA needs at least two curves; got {n_curves}.")
@@ -232,14 +233,22 @@ class FPCA(TransformerMixin, BaseEstimator):
         Parameters
         ----------
         X : pd.DataFrame or np.ndarray of shape (n_curves, n_points)
-            One curve per row, on ``grid_``; ``NaN`` where a curve was not measured.
+            One curve per row, on ``grid_``; ``NaN`` where a curve was not measured. A
+            DataFrame's columns are matched, in any order, to those of the fitted frame, or as
+            numbers to ``grid_``; an array's, and those of a frame numbered from 0, are read by
+            position.
 
         Returns
         -------
         pd.DataFrame of shape (n_curves, n_components)
             The scores.
+
+        Raises
+        ------
+        ValueError
+            If the curves are on another grid than the fitted one.
         """
-        values, index, _ = self._read(X, self.grid_)
+        values, index, _ = self._read(self._on_the_fitted_grid(X), self.grid_)
         weighted = (self._coefficients(values, self.smoothing_) - self._mean_coef) @ self._root_gram
         return pd.DataFrame(weighted @ self.pca_.loadings_.to_numpy(), index=index, columns=self._component_names)
 
@@ -275,6 +284,34 @@ class FPCA(TransformerMixin, BaseEstimator):
         return pd.DataFrame(curves.T, index=index, columns=at)
 
     # ----------------------------------------------------------------------------------------- helpers
+    def _on_the_fitted_grid(self, X: pd.DataFrame | np.ndarray) -> pd.DataFrame | np.ndarray:
+        """Return new curves with their columns in the order of the grid, refusing a frame on another one (#1986)."""
+        if not isinstance(X, pd.DataFrame) or X.shape[1] != self.grid_.size:  # _read refuses another count
+            return X
+        labels = X.columns
+        fitted = getattr(self, "_point_labels", None)  # a model pickled before they were kept has none
+        if fitted is not None and labels.is_unique and fitted.is_unique and fitted.isin(labels).all():
+            return X[fitted]
+        # As numbers only where fit() would read them so: a date is a name, whatever integer it is kept as.
+        named = pd.api.types.is_datetime64_any_dtype(labels) or pd.api.types.is_timedelta64_dtype(labels)
+        at = (
+            np.full(labels.size, np.nan)
+            if named
+            else pd.to_numeric(labels.to_series(), errors="coerce").to_numpy(float)
+        )
+        order = np.argsort(at)
+        # Within a thousandth of the closest two points: a grid written to a file as text is still the grid.
+        if np.allclose(at[order], self.grid_, rtol=0.0, atol=1e-3 * np.diff(self.grid_).min()):
+            return X.iloc[:, order]
+        positions = pd.RangeIndex(labels.size)
+        fitted_unnamed = fitted is None or fitted.equals(positions)
+        if labels.equals(positions) or (fitted_unnamed and np.isnan(at).all()):
+            return X  # columns numbered from 0, or named where the fit had no names: positions are all there is
+        raise ValueError(
+            f"The curves' columns are not the fitted grid, {self.grid_.size} points from {self.grid_[0]:g} to "
+            f"{self.grid_[-1]:g}: the first are {labels[:3].tolist()}. Measure or interpolate the curves on grid_."
+        )
+
     @staticmethod
     def _read(X: pd.DataFrame | np.ndarray, grid: np.ndarray | None) -> tuple[np.ndarray, pd.Index, np.ndarray]:
         """Return the curves as floats, their index, and the grid, checked."""
