@@ -380,16 +380,42 @@ def test_other_settings_that_do_as_well_are_found(
 
 
 def test_a_response_held_in_range_limits_the_settings_that_do_as_well() -> None:
-    """A is held at 0.5 by its own range, and the goal is met there from B = 0 up."""
+    """A is held within 0.001 of 0.5 by its own range, and the goal is met there from B = 0 up."""
     models = [straight([1.0, 0.5], 10.0), straight([1.0, 0.0], 0.0, "a")]
     goals = [
         {"response": "y", "goal": "maximize", "low": 5.0, "high": 10.5},
-        {"response": "a", "goal": "in_range", "low": 0.5 - 1e-6, "high": 0.5 + 1e-6},
+        {"response": "a", "goal": "in_range", "low": 0.499, "high": 0.501},
     ]
     found = optimize_responses(models, goals=goals)["desirability"]
     assert found["other_settings_as_good"] is True
-    goals[0]["high"] = 11.0  # reached at B = 1 alone
+    goals[0]["high"] = 11.0  # reached within 0.002 of B = 1 alone
     assert optimize_responses(models, goals=goals)["desirability"]["other_settings_as_good"] is False
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("half", [0.001, 0.01])
+def test_a_tie_beside_the_edge_of_a_range_is_found_wherever_the_search_begins(half: float) -> None:
+    """A is held within *half* of 0.5, and the goal is met there from B = 0 up, from each of 40 starts.
+
+    A search stops on the edge of the range, outside it by a rounding error. While such a setting scored 0,
+    1 to 7 of the 40 starts missed the tie, and which of them depended on the processor.
+    """
+    models = [straight([1.0, 0.5], 10.0), straight([1.0, 0.0], 0.0, "a")]
+    goals = [
+        {"response": "y", "goal": "maximize", "low": 5.0, "high": 10.5},
+        {"response": "a", "goal": "in_range", "low": 0.5 - half, "high": 0.5 + half},
+    ]
+
+    def found() -> tuple[float, set[bool]]:
+        """Return the lowest score reported over the 40 starts, and what they said of other settings."""
+        best = [optimize_responses(models, goals=goals, random_state=seed)["desirability"] for seed in range(40)]
+        return min(b["composite_desirability"] for b in best), {b["other_settings_as_good"] for b in best}
+
+    lowest, said = found()
+    assert lowest >= 1.0 - 1e-6
+    assert said == {True}
+    goals[0]["high"] = 11.0  # reached within 2 * half of B = 1 alone: no other setting, 0.05 apart or more
+    assert found()[1] == {False}
 
 
 @pytest.mark.parametrize(
