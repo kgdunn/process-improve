@@ -51,12 +51,21 @@ _ACTIVE = 1e-5  # a rule within this (relative) of its bound is binding
 _MAX_ROUNDS = 200  # outer-approximation rounds before the search reports it is not proven optimal
 _FIRST_TRY_ITERATIONS = 100  # SLSQP from the model center settles in tens of iterations when an answer exists
 _RESTARTS = 3  # SLSQP restarts from where it stopped, while the optimality conditions do not hold there
-_KKT_TOLERANCE = 1e-6  # the optimality conditions' relative residual below which a point is the optimum
+_KKT_TOLERANCE = 1e-6  # the optimality conditions' relative residual the search aims at: it starts again above it
+# The residual below which an answer is reported as optimal for its inputs. Where SLSQP ends is a matter of the
+# platform and the scipy release: over 300 simulated problems its answers end between 1e-16 and 1e-5 (one problem:
+# 5e-7 with one scipy release and 7e-6 with another), and a search that stalled short of the optimum ends above 1e-2.
+# The level sits between the two. At `_KKT_TOLERANCE` itself the report changed with the platform.
+_KKT_SETTLED = 1e-3
 _PROOF_TOLERANCE = 1e-6  # a tangent-plane bound within this fraction of the answer's objective proves it
 
 _NO_LINEAR = "No inputs within their bounds meet the linear rules and the windows, whatever their T² and SPE."
 _NO_COUNT = "Without the counting rules inputs meet every rule, but none do with them."
 _NOT_SETTLED = "The continuous search did not settle on a point that meets every rule."
+_NOT_OPTIMAL_FOR_ITS_INPUTS = (
+    "No other set of inputs does better, but the search stopped short of the best amounts of these inputs: the "
+    "optimality conditions hold only to a residual of {residual:.2g}. It is not proven optimal."
+)
 _NO_OTHER = "No further answer leaves out {leave_out} of the counted inputs that each earlier answer uses."
 
 
@@ -1224,14 +1233,17 @@ def _result(problem: _Problem, solution: _Solution) -> Bunch:
     x = solution.z[: problem.n]
     bounds = problem.continuous_bounds(solution.on)
     table, residual = _constraint_table(problem, solution.z[problem.keep()], bounds)
-    settled = residual < _KKT_TOLERANCE or _proven_by_planes(problem, solution.z[problem.keep()], bounds)
+    settled = residual < _KKT_SETTLED or _proven_by_planes(problem, solution.z[problem.keep()], bounds)
+    message = solution.message
+    if solution.proven and not settled:
+        message = _NOT_OPTIMAL_FOR_ITS_INPUTS.format(residual=residual)
     used = {
         g: [n for n in names if abs(x[problem.names.index(n)]) > 1e-9]
         for g, names in _all_groups(affine, problem.rules).items()
     }
     limits = {lim.name: lim.limit for lim in problem.limits}
     return Bunch(
-        feasible=True, message=solution.message, x_new=pd.Series(x, index=affine.names, name="x_new"),
+        feasible=True, message=message, x_new=pd.Series(x, index=affine.names, name="x_new"),
         y_hat=pd.Series(affine.predict(x), index=affine.y_names, name="y_hat"),
         scores=pd.Series(affine.scores(x), index=[f"t{a + 1}" for a in range(len(affine.t0))], name="scores"),
         hotellings_t2=affine.hotellings_t2(x), t2_limit=limits["T²"],
@@ -1315,11 +1327,14 @@ def optimal_inversion(
             (a lot at 100% of its material, held both by its bound and by the material's total) has NaN: its price
             is not its own.
         ``kkt_residual`` : float
-            How nearly the optimality conditions hold at the answer; near 0 at an optimum.
+            How nearly the optimality conditions hold at the answer, relative to the size of the objective's
+            gradient; near 0 at an optimum. The search aims below 1e-6 and starts again above it. Where it ends
+            changes with the platform and the scipy release, up to about 1e-5 for the same answer.
         ``proven_optimal`` : bool
-            The search proved no better answer exists, and the answer is optimal for its inputs: the optimality
-            conditions hold, or a linear program over the limits' tangent planes at the answer does no better. With
-            no answer: the search proved none exists; False when it stopped before it could.
+            The search proved no better answer exists, and the answer is optimal for its inputs: ``kkt_residual``
+            is below 1e-3, or a linear program over the limits' tangent planes at the answer does no better. A
+            search that stalled short of the optimum ends with a residual above 1e-2. With no answer: the search
+            proved none exists; False when it stopped before it could.
         ``n_cuts`` : int
             The tangent planes the counting rules needed.
         ``message`` : str
