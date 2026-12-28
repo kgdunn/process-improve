@@ -340,7 +340,11 @@ def _dispatch_optimal_family(
         very_hard_to_change=kwargs.get("very_hard_to_change"),
         crossed=kwargs.get("crossed", False),
     )
-    return _dispatch_optimal(criterion, request)
+    runs, meta = _dispatch_optimal(criterion, request)
+    if not (request.hard_to_change or request.very_hard_to_change):  # a split-plot design's plots are not the runs
+        for key in {"trace_criterion", "max_prediction_variance"} & meta.keys():
+            meta[key] /= kwargs.get("n_replicates", 1)  # of the finished design: each replicate of the runs divides it
+    return runs, meta
 
 
 def _dispatch_alias_optimal(
@@ -1167,8 +1171,38 @@ def _extra_center_points(
     return 0
 
 
-def _warn_if_no_error_df(design_type: str, result: DesignResult, factors: list[Factor]) -> None:
+def _warn_if_saturated(design_type: str, result: DesignResult, factors: list[Factor]) -> None:
+    """Warn when an optimal design of the default size has as many runs as its model has coefficients.
+
+    The default, ``2 * k + 1`` runs or the model's size when that is more, leaves no run over to estimate error with
+    for a quadratic model of two or more factors, and for an interactions model of three or more.
+    """
+    from process_improve.experiments.designs_optimal import _coded_rows  # noqa: PLC0415
+
+    model_type = result.metadata["model_type"]
+    rows = _coded_rows(factors, result.design, model_type)
+    if result.blocks is not None:
+        rows = np.hstack([rows, _block_columns(result.blocks, len(rows))])
+    n_estimated = int(np.linalg.matrix_rank(rows))
+    if len(rows) > n_estimated:
+        return
+    fitted = "is" if result.blocks is None else "and the blocks are"
+    warnings.warn(
+        f"This {design_type!r} design leaves no degrees of freedom for error once the {model_type!r} model {fitted} "
+        f"fitted, so no effect can be tested: no budget was given, and the default is {len(rows)} runs for "
+        f"{n_estimated} coefficients. Give a larger budget: each run beyond {len(rows)} is one degree of freedom.",
+        category=UserWarning,
+        stacklevel=user_stacklevel(),
+    )
+
+
+def _warn_if_no_error_df(
+    design_type: str, result: DesignResult, factors: list[Factor], budget: int | None = None
+) -> None:
     """Warn when a DSD or OMARS design leaves ``analyze_omars`` no degrees of freedom to estimate error.
+
+    An optimal design is warned about when ``budget`` is None (:func:`_warn_if_saturated`): the caller who gave one
+    chose its size. The mixture engines' own default leaves runs for error.
 
     The staged analysis estimates the error variance from what the full second-order model in the
     continuous factors, and the blocks of a blocked design, cannot fit. The default design for an
@@ -1176,6 +1210,9 @@ def _warn_if_no_error_df(design_type: str, result: DesignResult, factors: list[F
     them by their size and against the second-order terms, which misses main effects when
     second-order effects are active (the module documentation of ``omars`` has the numbers).
     """
+    optimal = design_type in {*_OPTIMAL_FAMILIES, "alias_optimal"}
+    if optimal and budget is None and all(f.type != FactorType.mixture for f in factors):
+        _warn_if_saturated(design_type, result, factors)
     columns = [f.name for f in factors if f.type != FactorType.categorical]
     if design_type not in _OWN_CENTER_RUNS or not columns:
         return
@@ -1377,7 +1414,9 @@ def generate_design(  # noqa: PLR0913
         replicates included. The optimal, mixture, space-filling and supersaturated
         designs (a group-orthogonal one to exactly *budget* runs, or ``ValueError`` naming
         the run counts that have one), and OMARS with a budget, are built to it (OMARS to the largest
-        foldover size within it). With *n_replicates*, a design the budget sizes is
+        foldover size within it). Without a budget an optimal design has ``2k + 1`` runs, or one
+        for each coefficient of the model when that is more, and a ``UserWarning`` says when that
+        leaves no degrees of freedom for error. With *n_replicates*, a design the budget sizes is
         built for one replicate, ``(budget - center runs made once) // n_replicates``
         runs, and then replicated; ``ValueError`` is raised when the finished design,
         with the center runs that blocks add, has more runs than *budget*. A fractional
@@ -1539,8 +1578,11 @@ def generate_design(  # noqa: PLR0913
         Names of hard-to-change factors, for a split-plot design: they are set once for
         each whole plot, and the design is D-, I- or A-optimal on the generalized least
         squares information ``X'V^-1 X``, with the whole-plot variance half the run-to-run
-        variance. Only the optimal families build one, so any other *design_type* raises
-        ``ValueError``; with *design_type* unset, a D-optimal design is chosen.
+        variance. The runs are returned in the order the search leaves them, whole plot by whole
+        plot, and ``random_state`` does not randomize it: before running, put the whole plots in
+        random order, and the runs in random order within each (the user guide's page on
+        split-plot experiments has the lines that do it). Only the optimal families build one, so
+        any other *design_type* raises ``ValueError``; with *design_type* unset, a D-optimal design is chosen.
     model_type : str
         Model the optimal designs (``"d_optimal"``, ``"i_optimal"``,
         ``"a_optimal"``, ``"e_optimal"``, ``"g_optimal"``, ``"k_optimal"``) are built
@@ -1893,7 +1935,7 @@ def generate_design(  # noqa: PLR0913
         randomize=not split_plot,
         block_generators=block_generators,
     )
-    _warn_if_no_error_df(design_type, result, factors)
+    _warn_if_no_error_df(design_type, result, factors, budget)
     return _with_the_blends_error_df(result, factors)
 
 

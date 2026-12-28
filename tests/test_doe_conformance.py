@@ -540,6 +540,56 @@ class TestNoErrorDegreesOfFreedom:
             warnings.filterwarnings("error", message=".*no degrees of freedom for error")
             generate_design(_factors(k), "dsd", **kwargs)
 
+    @pytest.mark.parametrize(
+        ("k", "options", "n_runs"),
+        [
+            (2, {"model_type": "quadratic"}, 6),
+            (3, {"model_type": "interactions"}, 7),
+            (3, {"model_type": "interactions", "n_blocks": 2}, 8),
+        ],
+        ids=["quadratic", "interactions", "blocks"],
+    )
+    def test_an_optimal_design_of_the_default_size_warns_when_saturated(
+        self, k: int, options: dict, n_runs: int
+    ) -> None:
+        """The intercept, k main effects, the pairs and (quadratic) the squares, and a block effect: as many as runs."""
+        with pytest.warns(UserWarning, match=f"no budget was given, and the default is {n_runs} runs for {n_runs} "):
+            design = generate_design(_factors(k), "d_optimal", **options)
+        assert design.n_runs == n_runs
+
+    def test_an_alias_optimal_design_of_the_default_size_warns_when_saturated(self) -> None:
+        with pytest.warns(UserWarning, match="no budget was given, and the default is 7 runs for 7 coefficients"):
+            generate_design(_factors(3), "alias_optimal", model_type="interactions", alias_terms="quadratic")
+
+    def test_the_levels_of_a_factor_count_as_the_coefficients_they_take(self) -> None:
+        """A factor of 6 levels and one of 2: the intercept and 5 + 1 main effects, more than 2 * 2 + 1 runs."""
+        factors = [
+            Factor(name=n, type="categorical", levels=list(levels)) for n, levels in (("u", "abcdef"), ("v", "xy"))
+        ]
+        with pytest.warns(UserWarning, match="the default is 7 runs for 7 coefficients"):
+            generate_design(factors, "d_optimal", model_type="main_effects")
+
+    @pytest.mark.parametrize(
+        ("k", "options"),
+        [
+            (3, {"model_type": "main_effects"}),
+            (2, {"model_type": "interactions"}),
+            (3, {"model_type": "interactions", "n_replicates": 2}),
+            (3, {"model_type": "interactions", "budget": 7}),
+        ],
+        ids=["main-effects", "two-factors", "replicates", "a-budget-given"],
+    )
+    def test_an_optimal_design_with_runs_for_error_or_a_budget_does_not_warn(self, k: int, options: dict) -> None:
+        with warnings.catch_warnings():
+            warnings.filterwarnings("error", message=".*no degrees of freedom for error")
+            generate_design(_factors(k), "d_optimal", **options)
+
+    def test_an_optimal_mixture_design_of_the_default_size_does_not_warn(self) -> None:
+        """Its default is three runs more than the model has terms."""
+        with warnings.catch_warnings():
+            warnings.filterwarnings("error", message=".*no degrees of freedom for error")
+            generate_design([Factor(name=n, type="mixture") for n in "ABC"], "d_optimal")
+
     def test_analyze_omars_agrees_with_the_warning(self) -> None:
         with pytest.warns(UserWarning, match="no degrees of freedom for error"):
             design = generate_design(_factors(6), "dsd").design[[f"x{i}" for i in range(6)]]

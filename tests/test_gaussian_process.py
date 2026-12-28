@@ -123,6 +123,18 @@ class TestMontgomeryExample114:
         assert (at_runs["std_error"] < 1e-4 * np.sqrt(plume_fit.sigma2)).all()
 
 
+@pytest.mark.parametrize(
+    "function", [WAVY, ADDITIVE, lambda d: 50 * WAVY(d)], ids=["wavy", "ill-conditioned", "scaled"]
+)
+def test_the_nugget_leaves_a_small_standard_error_at_a_run_that_is_not_0(function):
+    """The documentation's sentence: a nugget of 1e-10 is always added, so it is sqrt(sigma2 * 1e-10) there, or less."""
+    runs = three_inputs(function)
+    fit = fit_gaussian_process(runs, "y")
+    at_runs = fit.predict(runs)["std_error"] / np.sqrt(fit.sigma2 * 1e-10)
+    assert at_runs.between(0.2, 1.001).all()
+    assert 0.5 < at_runs.median() < 1.001
+
+
 def test_the_standard_error_is_the_kriging_variance():
     """Sacks, Welch, Mitchell and Wynn (1989), Equation 7: sigma^2 [1 - (1, r') [[0, 1'], [1, R]]^-1 (1, r')']."""
     runs = three_inputs(WAVY)

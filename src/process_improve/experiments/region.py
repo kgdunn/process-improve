@@ -950,6 +950,35 @@ class DesignRegion:
         vertices = self._polytope_vertices()
         return None if vertices is None else polytope_rule(vertices, index, most_points)
 
+    def _straight_limits(self) -> tuple[np.ndarray, np.ndarray, list[int]] | None:
+        """Return the limits beside :attr:`bounds` of a region that has straight ones only, in design units, or None.
+
+        Returns
+        -------
+        tuple[np.ndarray, np.ndarray, list[int]] or None
+            ``(a, b, blended)``: a point ``x`` of the region meets ``a @ x <= b`` and its bounds, and its columns
+            ``blended`` (the mixture components) sum to 1. None when the region has rules on categorical
+            factors, a factor that can be left out, or a curved constraint.
+        """
+        if self.rules is not None or self._sets is not None or self._gaps:
+            return None
+        if self.kind == "mixture":
+            n_bounds = 2 * len(self.names)  # the first rows are the components' bounds
+            return self._a[n_bounds:], self._b[n_bounds:], self._mixture_columns
+        if self.kind == "box":
+            rows = self._linear()
+            return None if rows.nonlinear else (rows.a, rows.b, [])
+        parts = [part._straight_limits() for part in self._parts]
+        a_rows, b_rows = [np.empty((0, len(self.names)))], [np.empty(0)]
+        for limits, columns in zip(parts, self._part_columns, strict=True):
+            if limits is None:
+                return None
+            lifted = np.zeros((len(limits[1]), len(self.names)))
+            lifted[:, columns] = limits[0]
+            a_rows.append(lifted)
+            b_rows.append(limits[1])
+        return np.vstack(a_rows), np.concatenate(b_rows), self._mixture_columns
+
     def _polytope_vertices(self) -> np.ndarray | None:
         """Return the vertices of a mixture region or a box with constraints, in design units.
 

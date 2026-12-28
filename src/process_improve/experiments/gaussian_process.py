@@ -31,6 +31,15 @@ The prediction at :math:`x` is :math:`\hat\mu + r(x)^T w` with weights :math:`w 
 which passes through every run, and its variance is
 :math:`\hat\sigma^2 [1 - r^T R^{-1} r + (1 - 1^T R^{-1} r)^2 / (1^T R^{-1} 1)]`.
 
+Every fit adds :math:`10^{-10}` to the diagonal of :math:`R`, a nugget that lets its Cholesky factor
+exist when the runs are strongly correlated. So the interpolation is that close and not exact: at a run
+the standard error is close to :math:`\sqrt{\hat\sigma^2 \, 10^{-10}}`, not 0 (that at most, and less
+where the other runs all but fix the output there). Where :math:`R` is well conditioned nothing else is
+seen of the nugget. Where :math:`R` is ill-conditioned (a condition number near :math:`10^{10}`, the
+normal state for a smooth output, whose :math:`\theta` is small) it also moves :math:`\hat\mu`, the
+predictions and their standard errors in digits that are printed, so they differ from those of a program
+that adds no nugget or another one.
+
 A physical experiment's runs scatter: two runs at one setting give two results. With ``noise=True``
 the model adds a noise term, :math:`R + g I`, where :math:`g` is the noise variance over the process
 variance, estimated with :math:`\theta` (a nugget). The prediction then smooths the runs rather than
@@ -134,9 +143,12 @@ class GaussianProcessFit:
         -------
         pandas.DataFrame
             ``predicted`` and ``std_error``, the standard error of the mean output there, one row
-            per point. For the interpolating model the prediction at a run is the run's output and
-            its standard error is 0. A model with a noise term adds ``std_error_new_run``, the
-            standard error of one new run there, which takes the noise in too.
+            per point. For the interpolating model the prediction at a run is the run's output, and
+            its standard error is near 0 but not 0: a nugget of 1e-10 is always added to the correlation
+            matrix, which makes it ``sqrt(sigma2 * 1e-10)`` there, or somewhat less (see the module's
+            documentation for when that nugget moves ``mu`` and the predictions too). A model with a
+            noise term adds ``std_error_new_run``, the standard error of one new run there, which takes
+            the noise in too.
         """
         x = self._points(points)[0]
         r = np.exp(-_squared_differences(x, self.runs, self._unordered) @ self.theta)  # (m, n)

@@ -282,7 +282,7 @@ def definitive_screening_runs(n_factors: int) -> int:
 
 
 def box_behnken_runs(n_factors: int) -> int | None:
-    """Return the run count of the published Box-Behnken design for *n_factors*.
+    """Return the run count of the published Box-Behnken design for *n_factors*, held for 3 to 7 factors.
 
     Parameters
     ----------
@@ -293,7 +293,10 @@ def box_behnken_runs(n_factors: int) -> int | None:
     -------
     int or None
         Design runs plus the center runs the published tables quote, or ``None``
-        when Box and Behnken did not publish a design for that factor count.
+        above seven factors, where this table holds no count. That is the limit of
+        the table, not of what was published: ``generate_design`` with
+        ``design_type="box_behnken"`` builds Box and Behnken's (1960) designs for 9,
+        10, 11, 12 and 16 factors too.
 
     Examples
     --------
@@ -324,8 +327,8 @@ def omars_anchor_entry(design: str, n_factors: int) -> OmarsTradeOffTableEntry |
     Returns
     -------
     OmarsTradeOffTableEntry or None
-        ``None`` where no such design was published for that factor count, which
-        is every Box-Behnken design above seven factors.
+        ``None`` where the table holds no such design, which is every Box-Behnken
+        design above seven factors (see :func:`box_behnken_runs`).
 
     Raises
     ------
