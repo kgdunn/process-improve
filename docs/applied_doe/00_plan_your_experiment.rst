@@ -6,7 +6,7 @@ Plan your own experiment
 ========================
 
 Adapted from Kevin Dunn's *Planning / discussing an experimental design:
-a template* (CC BY 4.0, 2019-2026).  This page is the pre-flight
+a template* (CC BY 4.0, 2019-2027).  This page is the pre-flight
 checklist for any of the modules that follow.  Fill it in *before*
 running the first experiment.
 
