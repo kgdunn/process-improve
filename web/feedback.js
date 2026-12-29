@@ -249,7 +249,7 @@ export const ISSUE_TEMPLATE = "web_app.yml";
 export const LINK_MAX = 8000;
 
 /** Where the reader's own email of a report goes: the address the repository gives for reports (SECURITY.md). */
-export const MAIL_TO = "kgdunn@gmail.com";
+export const MAIL_TO = "Kevin.Dunn@learnche.org";
 
 /** What a message or a context cut to fit in a link ends with. */
 const CUT_NOTE = "\n[The rest did not fit in the link: copy the report to send all of it.]";

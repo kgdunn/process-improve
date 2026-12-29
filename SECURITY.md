@@ -36,7 +36,7 @@ Instead, use one of these private channels:
    and click **"Report a vulnerability"**. This opens a private advisory visible
    only to you and the maintainers.
 2. **Email.** Write to the maintainer, Kevin Dunn, at
-   `kgdunn@gmail.com` with a subject line starting `[process-improve security]`.
+   `Kevin.Dunn@learnche.org` with a subject line starting `[process-improve security]`.
 
 Please include, as far as you can:
 

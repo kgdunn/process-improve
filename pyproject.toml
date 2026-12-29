@@ -19,7 +19,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Information Analysis",
 ]
 authors = [
-    { name = "Kevin Dunn", email = "kgdunn@gmail.com" },
+    { name = "Kevin Dunn", email = "Kevin.Dunn@learnche.org" },
 ]
 dependencies = [
     # ENG-13 (#295): the runtime closure is intentionally trimmed to the
