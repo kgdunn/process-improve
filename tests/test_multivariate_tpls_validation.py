@@ -1104,7 +1104,10 @@ def test_an_amount_is_named_in_any_units() -> None:
 
 @pytest.mark.parametrize(("dtype", "missing"), [("Float64", pd.NA), (object, np.nan)], ids=["nullable", "object"])
 def test_rows_of_a_dtype_that_diagnose_takes_are_read_as_it_reads_them(dtype: object, missing: object) -> None:
-    """Diagnose reads rows of a nullable or an object dtype as float, and so does the check: a missing cell is no value."""
+    """Diagnose reads rows of a nullable or an object dtype as float, and so does the check: a missing cell is no value.
+
+    Read in the frame's own dtype, an object column raised a TypeError after diagnose had answered.
+    """
     model, blocks = _with_materials_no_blend_uses("unused")
     blocks["F"]["G"] = blocks["F"]["G"].astype(dtype)
     blocks["F"]["G"].loc[["blend2", "blend5"], "unused"] = [missing, 0.3]
