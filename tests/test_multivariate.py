@@ -7129,9 +7129,16 @@ class TestTPLSWrittenOut:
 
         new = copy.deepcopy(blocks)
         new["F"]["B"] += np.arange(new["F"]["B"].shape[0])[:, np.newaxis]  # what a new row holds in B adds nothing
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = model.diagnose(DataFrameDict(new))
+        # A scaled F group with no variation is left out column by column, so neither the scores nor its SPE see
+        # what a new row holds in it, and diagnose says so (#2051). Any other group here keeps its residual.
+        said = [(w.category, w.filename) for w in caught if "columns that the fit left out" in str(w.message)]
+        assert said == ([(SpecificationWarning, __file__)] if constant == "F" and not skip_f else [])
+        assert len(caught) == len(said)
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            result = model.diagnose(DataFrameDict(new))
             vip = model.vip()
             limits = {block: model.spe_limit[block]["B"](0.95) for block in ("D", "F")}
         expected = reference.diagnose(DataFrameDict(without))
