@@ -91,3 +91,51 @@ class TestWhatIsStillTaken:
     def test_copies_are_right_in_any_units(self) -> None:
         design = _square(0, 1)
         assert augment_design(design, "replicate")["new_runs"] == design.to_dict(orient="records")
+
+
+class TestRunsChosenBetweenMinusOneAndOne:
+    """A design at 0 and 1 got runs at -1, outside its own ranges, and nothing said so."""
+
+    CHOOSE = ("add_runs_optimal", "add_runs_space_filling")
+
+    @pytest.mark.parametrize("kind", CHOOSE)
+    @pytest.mark.parametrize("levels", [(0, 1), (0.2, 0.8), (10, 30)])
+    def test_a_design_with_no_level_below_zero_is_refused(self, kind: str, levels: tuple[float, float]) -> None:
+        with pytest.raises(ValueError, match="chooses runs from -1 to \\+1") as refused:
+            augment_design(_square(*levels), kind, n_additional_runs=2, factor_names=["A", "B"])
+        assert f"'A ({levels[0]:g}, {levels[1]:g})', 'B (" in str(refused.value)
+
+    @pytest.mark.parametrize("kind", CHOOSE)
+    def test_recoded_or_with_the_ranges_the_runs_stay_inside(self, kind: str) -> None:
+        coded = (_square(0, 1) - 0.5) / 0.5
+        ranges = {"factors": [{"name": n, "low": 0, "high": 1} for n in "AB"]}
+        for design, options in ((coded, {}), (_square(0, 1), {"region": ranges})):
+            new = pd.DataFrame(augment_design(design, kind, n_additional_runs=2, **options)["new_runs"])
+            assert new.abs().to_numpy().max() <= 1 + 1e-9
+
+    @pytest.mark.parametrize("kind", CHOOSE)
+    @pytest.mark.parametrize("columns", [{"A": [0, 1, 0, 1]}, {"A": [-1, 0, -1, 0], "B": [-1, -1, 0, 0]}])
+    def test_runs_that_fill_part_of_the_range_are_taken(self, kind: str, columns: dict[str, list[int]]) -> None:
+        """New runs go where the existing ones have not been, so a factor may lie on one side of 0."""
+        design = _square(-1, 1).assign(**columns)
+        assert augment_design(design, kind, n_additional_runs=2)["n_runs_after"] == 6
+
+    @pytest.mark.parametrize("kind", CHOOSE)
+    def test_a_factor_held_at_one_level_does_not_count(self, kind: str) -> None:
+        design = _square(0, 1).assign(B=1)
+        with pytest.raises(ValueError, match=r"not centered on 0: \['A \(0, 1\)'\]"):
+            augment_design(design, kind, n_additional_runs=2, target_model="main_effects")
+
+
+class TestASemifoldAtOtherLevelsThanOne:
+    """A 2^2 at -2 and +2 got no runs: only a run at exactly -1 was at the low level."""
+
+    @pytest.mark.parametrize("half", [0.5, 1, 2])
+    def test_the_low_half_is_repeated_at_the_high_level(self, half: float) -> None:
+        result = augment_design(_square(-half, half), "semifold", fold_on="A")
+        assert result["new_runs"] == [{"A": half, "B": -half}, {"A": half, "B": half}]
+        assert result["n_runs_after"] == 6
+
+    def test_a_run_at_minus_one_keeps_the_axial_and_center_runs_out(self) -> None:
+        design = pd.concat([_square(-1.0, 1.0), pd.DataFrame({"A": [-1.4, 0.0], "B": [0.0, 0.0]})], ignore_index=True)
+        assert augment_design(design, "semifold", fold_on="A")["new_runs"] == [{"A": 1, "B": -1}, {"A": 1, "B": 1}]

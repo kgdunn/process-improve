@@ -30,6 +30,7 @@ redundant: ``linear`` has one term per component, ``quadratic`` adds ``x_i x_j``
 from __future__ import annotations
 
 import ast
+import functools
 import itertools
 import logging
 import math
@@ -45,12 +46,13 @@ from scipy.stats import qmc
 
 from process_improve._random import check_random_state
 from process_improve.experiments._count_rules import UsedSets, count_rules, used_sets, without_count_rules
+from process_improve.experiments._criterion_report import Points, ReportedModel
 from process_improve.experiments._uniform_sampling import UniformSampler, _linear_row
 from process_improve.experiments.designs_constrained import (
+    _N_G_REGION_SAMPLES,
     ConstrainedOptions,
     _compile,
     budget_beside_fixed_runs,
-    criterion_metadata,
     factor_lookup,
     fedorov_exchange,
     independent_columns,
@@ -58,6 +60,7 @@ from process_improve.experiments.designs_constrained import (
     parse_constraint,
     piece_vertices,
     refuse_budget_short_of_fixed_runs,
+    region_criterion_metadata,
     search_directions,
     selection_counts,
 )
@@ -969,6 +972,26 @@ def _refuse_one_blend(vertices: np.ndarray) -> None:
         )
 
 
+def _as_points(factors: list[Factor], blends: np.ndarray) -> Points:
+    """Return blends as a column per component, for :func:`region_criterion_metadata`."""
+    return dict(zip([f.name for f in factors], blends.T, strict=True))
+
+
+def _reported_model(
+    factors: list[Factor],
+    constraints: list[Constraint] | None,
+    model_rows: Callable[[np.ndarray], np.ndarray],
+    model: str,
+) -> ReportedModel:
+    """Return the Scheffé model over the mixture region, as :func:`region_criterion_metadata` takes it."""
+    from process_improve.experiments.region import DesignRegion  # noqa: PLC0415  region imports this module
+
+    def rows(points: Points) -> np.ndarray:
+        return model_rows(np.column_stack([points[f.name] for f in factors]))
+
+    return ReportedModel(DesignRegion(factors, constraints), {}, rows, SCHEFFE_DEGREE[model])
+
+
 def constrained_mixture_design(
     factors: list[Factor],
     budget: int | None,
@@ -1043,13 +1066,14 @@ def constrained_mixture_design(
     def model_rows(points: np.ndarray) -> np.ndarray:
         return scheffe_matrix(points, model)[:, columns]
 
-    def region_rows() -> np.ndarray:
-        if blends.labels is not None or left_out:
-            # The supplied blends stand for the region. shortcut: so do the candidates when a component can be
-            # left out, whose region is made of pieces that no sampler here draws from, upgrade with one.
-            return model_rows(pool)
+    # The supplied blends stand for the region. shortcut: so do the candidates when a component can be left out, whose
+    # region is made of pieces that no sampler here draws from, upgrade with one.
+    stands_in = blends.labels is not None or left_out
+
+    @functools.cache  # one draw, for the search and for the report of its design
+    def region_blends() -> np.ndarray:
         low = np.array([f.low or 0.0 for f in factors], dtype=float)
-        return model_rows(_uniform_blends(a_mat, b_vec, low, candidates["vertex"], rng))
+        return pool if stands_in else _uniform_blends(a_mat, b_vec, low, candidates["vertex"], rng)
 
     if budget is None and blends.labels is not None:
         budget = budget_beside_fixed_runs(model_rows(fixed), blends.n_parameters, 3)
@@ -1067,11 +1091,18 @@ def constrained_mixture_design(
         refuse_budget_below_model(budget, len(columns), model)
         f_pool, f_fixed = model_rows(pool), model_rows(fixed)
         _refuse_budget_short_of_fixed_blends(f_fixed, budget)
-        criterion = make_criterion(opts.criterion, len(columns), region_rows, f_pool)
+        criterion = make_criterion(opts.criterion, len(columns), lambda: model_rows(region_blends()), f_pool)
         rows, logdet = fedorov_exchange(f_pool, budget - len(fixed), f_fixed, rng, criterion)
         design = np.vstack([fixed, pool[rows]])
         method = f"{opts.criterion}_{'user_candidates' if blends.labels is not None else 'extreme_vertices'}"
-        chosen = (rows, {"optimality_criterion": opts.criterion, **criterion_metadata(criterion, logdet)})
+        reported = region_criterion_metadata(
+            criterion,
+            logdet,
+            np.vstack([f_fixed, f_pool[rows]]),
+            None if stands_in else lambda: _reported_model(factors, constraints, model_rows, model),
+            lambda: [_as_points(factors, each) for each in (pool, region_blends()[:_N_G_REGION_SAMPLES])],
+        )
+        chosen = (rows, {"optimality_criterion": opts.criterion, **reported})
 
     if np.linalg.matrix_rank(model_rows(design)) < len(columns):
         raise ValueError(

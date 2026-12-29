@@ -1052,12 +1052,12 @@ class TestDoeKnowledge:
         assert "error" not in result
 
     def test_a_context_value_of_the_wrong_type_is_an_error_envelope(self) -> None:
-        """A rule compares n_factors with a number; text there is reported back instead of raising."""
+        """The number of factors is counted with; text there is reported back instead of raising."""
         result = execute_tool_call(
             "doe_knowledge",
             {"query": "screening", "topic": "design_selection", "context": {"n_factors": "seven"}},
         )
-        assert result == {"error": "'>=' not supported between instances of 'str' and 'int'"}
+        assert result == {"error": "context['n_factors'] must be a positive whole number; got 'seven'."}
 
 
 # ---------------------------------------------------------------------------

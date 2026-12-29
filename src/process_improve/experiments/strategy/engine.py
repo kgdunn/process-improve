@@ -2,8 +2,8 @@
 
 """Deterministic rule engine for DOE strategy recommendation.
 
-Implements ~50 decision rules from Montgomery, NIST, and Stat-Ease SCOR
-to recommend multi-stage experimental strategies.  No LLM or randomness -
+Implements ~50 decision rules, drawn from Montgomery and the NIST handbook among
+others, to recommend multi-stage experimental strategies.  No LLM or randomness -
 identical inputs always produce identical outputs.
 """
 
@@ -16,7 +16,6 @@ import re
 import warnings
 from typing import Any, Literal, cast
 
-from process_improve.experiments.designs_response_surface import dsd_run_count
 from process_improve.experiments.designs_screening import plackett_burman_runs
 from process_improve.experiments.factor import Constraint, Factor, Response
 from process_improve.experiments.strategy.budget import (
@@ -253,6 +252,23 @@ def _constraint_params(spec: DOEProblemSpec) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+#: Fewest and most significant factors a screening is planned to find: its success criteria, its
+#: transition rules and the plan's assumption all read this pair.
+_VITAL_FEW = (2, 5)
+
+#: The same pair for one DSD in place of both stages, which fits a quadratic model in three active factors.
+_VITAL_FEW_ONE_DSD = (2, 3)
+
+
+def _screening_outcome(n_factors: int, vital_few: tuple[int, int] = _VITAL_FEW) -> dict[str, Any]:
+    """Return the ``success_criteria`` and ``transition_rules`` of a screening stage, from one pair of numbers."""
+    low, high = vital_few[0], min(vital_few[1], n_factors)
+    return {
+        "success_criteria": {"min_significant_factors": low, "max_significant_factors": high},
+        "transition_rules": _screening_transition_rules(low, high, n_factors),
+    }
+
+
 def _mixture_screening_stage(spec: DOEProblemSpec, n: int) -> ExperimentalStage:
     """Screening stage when all factors are mixture components.
 
@@ -357,8 +373,7 @@ def _optimal_screening_stage(spec: DOEProblemSpec, n: int) -> ExperimentalStage:
             f"Screen {n} factors with a D-optimal main-effects design, which places categorical factors "
             "at all their levels."
         ),
-        success_criteria={"min_significant_factors": 1},
-        transition_rules=_screening_transition_rules(),
+        **_screening_outcome(n),
     )
 
 
@@ -374,8 +389,7 @@ def _factorial_screening_stage(spec: DOEProblemSpec, n: int) -> ExperimentalStag
         factors=spec.factor_names,
         estimated_runs=_built_runs(spec.factors, design_type, params),
         purpose=f"Screen {n} factors to identify significant main effects and interactions.",
-        success_criteria={"min_significant_factors": 1},
-        transition_rules=_screening_transition_rules(),
+        **_screening_outcome(n),
     )
 
 
@@ -516,29 +530,29 @@ def _select_screening_design(
         factors=spec.factor_names,
         estimated_runs=_built_runs(spec.factors, design_type, params),
         purpose=f"Screen {n} candidate factors to identify the vital few.",
-        success_criteria={"min_significant_factors": 1, "max_significant_factors": 5},
-        transition_rules=_screening_transition_rules(),
+        **_screening_outcome(n),
     )
 
 
-def _screening_transition_rules() -> list[TransitionRule]:
-    """Return standard transition rules after a screening stage."""
+def _screening_transition_rules(low: int, high: int, n_factors: int) -> list[TransitionRule]:
+    """Return the transition rules after a screening of ``n_factors`` meant to find ``low`` to ``high`` of them."""
+    too_many = TransitionRule(
+        condition=f"{high + 1}+ significant factors identified",
+        action="sub_group_factors",
+        fallback="run_additional_screening",
+    )
     return [
         TransitionRule(
-            condition="0-1 significant factors identified",
+            condition=f"0-{low - 1} significant factors identified",
             action="broaden_factor_ranges",
             fallback="check_measurement_system",
         ),
         TransitionRule(
-            condition="2-5 significant factors identified",
+            condition=f"{low}-{high} significant factors identified",
             action="proceed_to_optimization",
             fallback="proceed_to_optimization",
         ),
-        TransitionRule(
-            condition="6+ significant factors identified",
-            action="sub_group_factors",
-            fallback="run_additional_screening",
-        ),
+        *([too_many] if n_factors > high else []),
         TransitionRule(
             condition="Curvature detected via center points",
             action="proceed_to_optimization",
@@ -624,6 +638,11 @@ def _rsm_factor_names(spec: DOEProblemSpec, has_screening: bool) -> list[str]:
     return ordered[: min(spec.n_factors, 3)]
 
 
+#: Most factors one CCD is planned for. Its run count is read off the design built, and the half-fraction cube
+#: of 18 factors has 2^17 runs; each factor more doubles the time and the memory.
+_MOST_CCD_FACTORS = 18
+
+
 def _optimal_rsm_design(spec: DOEProblemSpec, factors: list[Factor]) -> tuple[str, dict[str, Any], str]:
     """D-optimal quadratic design: for constraints, categorical factors or a single factor."""
     params: dict[str, Any] = {"model_type": "quadratic", "budget": _optimal_runs(factors, "quadratic")}
@@ -683,10 +702,37 @@ def _rsm_design(
         return "box_behnken", params, _box_behnken_reason(n_rsm)
     else:
         reason = "Face-centered CCD keeps every run within the factor ranges."
+    if n_rsm > _MOST_CCD_FACTORS:
+        raise ValueError(
+            f"prior_knowledge skips the screening and leaves {n_rsm} factors for one response surface design; at most "
+            f'{_MOST_CCD_FACTORS} can be planned. Name the factors known to be significant ("A and B are '
+            'significant"), or leave prior_knowledge out to plan a screening first.'
+        )
     params["alpha"] = "face_centered"
     if n_rsm >= CCD_HALF_FRACTION_FROM:
         params["cube"] = "fractional"  # a resolution V half fraction, not the full 2^k cube
     return "ccd", params, reason
+
+
+def _optimization_purpose(spec: DOEProblemSpec, n_rsm: int, has_screening: bool, reason: str) -> str:
+    """Say what the optimization stage fits, over which factors, and the ``reason`` for its design."""
+    if has_screening:
+        factor_label = (
+            f"the {n_rsm} significant factors. The listed factors are placeholders: run this stage on "
+            "the factors screening finds significant"
+        )
+    else:
+        factor_label = f"all {n_rsm} factors" if n_rsm == spec.n_factors else f"the {n_rsm} known significant factors"
+    return f"Fit quadratic response surface model for {factor_label}. {reason}"
+
+
+def _budget_sized_reason(n_rsm: int, runs: int) -> str:
+    """Say what sets the size of a D-optimal design that stands in for a classical one, for numeric factors."""
+    n_terms = (n_rsm + 1) * (n_rsm + 2) // 2
+    return (
+        f"A D-optimal design takes the size the plan has room for: {runs} runs for the {n_terms} coefficients of "
+        "the quadratic model."
+    )
 
 
 def _select_rsm_design(
@@ -709,14 +755,6 @@ def _select_rsm_design(
     names = _rsm_factor_names(spec, has_screening)
     factors = _factors_named(spec, names)
     design_type, params, reason = _rsm_design(spec, factors, template, has_screening)
-    n_rsm = len(names)
-    if has_screening:
-        factor_label = (
-            f"the {n_rsm} significant factors. The listed factors are placeholders: run this stage on "
-            "the factors screening finds significant"
-        )
-    else:
-        factor_label = f"all {n_rsm} factors" if n_rsm == spec.n_factors else f"the {n_rsm} known significant factors"
 
     return ExperimentalStage(
         stage_number=stage_number,
@@ -725,7 +763,7 @@ def _select_rsm_design(
         design_params=params,
         factors=names,
         estimated_runs=_built_runs(factors, design_type, params),
-        purpose=f"Fit quadratic response surface model for {factor_label}. {reason}",
+        purpose=_optimization_purpose(spec, len(names), has_screening, reason),
         success_criteria={"min_r_squared": 0.7, "adequate_precision": 4.0},
         transition_rules=[
             TransitionRule(
@@ -868,8 +906,10 @@ def _apply_split_plot(
         return stages
 
     htc = set(spec.hard_to_change_factors or [])
+    has_screening = any(s.stage_name == "Screening" for s in stages)
     updated: list[ExperimentalStage] = []
     for stage in stages:
+        purpose = stage.purpose
         whole_plot = [name for name in stage.factors if name in htc]
         if stage.stage_name not in ("Screening", "Optimization") or not whole_plot:
             updated.append(stage)
@@ -884,9 +924,13 @@ def _apply_split_plot(
                 "hard_to_change": whole_plot,
                 **_constraint_params(spec),
             }
+            if stage.stage_name == "Optimization":
+                purpose = _optimization_purpose(
+                    spec, len(stage.factors), has_screening, "The design is for the quadratic model."
+                )
         factors = _factors_named(spec, stage.factors)
         purpose = (
-            f"{stage.purpose} Split-plot: {', '.join(whole_plot)} change only between whole plots, "
+            f"{purpose} Split-plot: {', '.join(whole_plot)} change only between whole plots, "
             "so the runs come from a D-optimal split-plot design."
         )
         updated.append(
@@ -1027,8 +1071,7 @@ def _single_dsd_plan(
         factors=spec.factor_names,
         estimated_runs=_built_runs(spec.factors, "dsd", params),
         purpose=f"Screen all {spec.n_factors} factors and detect curvature in one definitive screening design; {fits}.",
-        success_criteria={"min_significant_factors": 1, "max_significant_factors": 3},
-        transition_rules=_screening_transition_rules(),
+        **_screening_outcome(spec.n_factors, _VITAL_FEW_ONE_DSD),
     )
     confirmation = next(s for s in stages if s.stage_name == "Confirmation")
     smallest = confirmation.model_copy(update={"design_params": {"n_replicates": 3}, "estimated_runs": 3})
@@ -1123,6 +1166,7 @@ def _shrink_to_budget(
 
     spare = budget - sum(runs(i) for i in range(len(stages)))
     _spend_spare_runs(options, level, spare, [_factors_named(spec, stage.factors) for stage in stages])
+    has_screening = any(s.stage_name == "Screening" for s in stages)
     fitted: list[ExperimentalStage] = []
     changes: list[str] = []
     for i, stage in enumerate(stages):
@@ -1132,9 +1176,12 @@ def _shrink_to_budget(
                 f"{stage.stage_name}: {stage.design_type} ({stage.estimated_runs} runs) "
                 f"became {design_type} ({n_runs} runs)"
             )
-        fitted.append(
-            stage.model_copy(update={"design_type": design_type, "design_params": params, "estimated_runs": n_runs})
-        )
+        update = {"design_type": design_type, "design_params": params, "estimated_runs": n_runs}
+        if stage.stage_name == "Optimization" and design_type != stage.design_type:  # its reason was the old design's
+            n_rsm = len(stage.factors)
+            reason = _budget_sized_reason(n_rsm, n_runs)
+            update["purpose"] = _optimization_purpose(spec, n_rsm, has_screening, reason)
+        fitted.append(stage.model_copy(update=update))
     return fitted, changes
 
 
@@ -1238,8 +1285,39 @@ def _compute_strategy_id(spec: DOEProblemSpec) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _build_assumptions(spec: DOEProblemSpec, has_screening: bool) -> list[str]:
+#: What each screening design can hide of the two-factor interactions, by design type. A full factorial
+#: is not here: it estimates every one.
+_INTERACTION_RISK = {
+    "plackett_burman": (
+        "the Plackett-Burman screening design has resolution III, so a two-factor interaction biases main "
+        "effects of factors outside it."
+    ),
+    "fractional_factorial": (
+        "the fractional factorial screening design has resolution IV, so the two-factor interactions are aliased "
+        "with each other."
+    ),
+    "dsd": (
+        "the definitive screening design keeps the main effects clear of two-factor interactions, but the "
+        "interactions are partially aliased with each other and with the squares."
+    ),
+    "supersaturated": (
+        "the supersaturated screening design has too few runs to estimate every main effect, so main effects are "
+        "partially aliased with each other and with two-factor interactions."
+    ),
+    "d_optimal": (
+        "the D-optimal screening design is for main effects only, so an active two-factor interaction can bias them."
+    ),
+}
+
+
+def _screening_stage(stages: list[ExperimentalStage]) -> ExperimentalStage | None:
+    """Return the stage of a plan that screens the factors, alone or with the optimization in one DSD."""
+    return next((s for s in stages if s.stage_name.startswith("Screening")), None)
+
+
+def _build_assumptions(spec: DOEProblemSpec, stages: list[ExperimentalStage]) -> list[str]:
     """Build the list of assumptions for the strategy."""
+    screening = _screening_stage(stages)
     assumptions = [
         "Factor ranges are set wide enough to detect effects.",
         "Measurement system is adequate (repeatability << effect sizes).",
@@ -1251,13 +1329,17 @@ def _build_assumptions(spec: DOEProblemSpec, has_screening: bool) -> list[str]:
             f"The ranges of {', '.join(hard)} are hard limits: every stage keeps them inside, and a later round "
             "does not move or widen them."
         )
-    if has_screening and spec.has_mixture:
+    if screening and spec.has_mixture:
         assumptions.append(
             "Every component stays in the plan: the proportions must sum to 1, so screening ranks the components' "
             "effects and does not drop a component the way it drops a process factor."
         )
-    elif has_screening:
-        assumptions.append("Screening will identify 2-4 significant factors for optimization.")
+    elif screening:
+        few = screening.success_criteria
+        assumptions.append(
+            f"Screening will identify {few['min_significant_factors']}-{few['max_significant_factors']} significant "
+            "factors for optimization."
+        )
         assumptions.append("Effect sparsity: only a few factors dominate the response.")
         assumptions.append("Effect heredity: interactions are only important if parent main effects are active.")
     if spec.prior_knowledge and spec.prior_knowledge.confidence >= 0.6:
@@ -1268,6 +1350,7 @@ def _build_assumptions(spec: DOEProblemSpec, has_screening: bool) -> list[str]:
 def _build_risks(
     spec: DOEProblemSpec,
     classification: dict[str, Any],
+    stages: list[ExperimentalStage],
     budget_warnings: list[str],
     template: dict[str, Any],
 ) -> list[str]:
@@ -1282,8 +1365,12 @@ def _build_risks(
         )
     if spec.has_mixture:
         risks.append("Mixture constraints require specialized designs and Scheffe polynomial models.")
-    if classification["n_factors"] >= 8 and not spec.has_mixture:
-        risks.append("With 8+ factors, screening may miss important interactions (resolution III/IV limitation).")
+    screening = _screening_stage(stages)
+    if classification["n_factors"] >= 8 and screening and screening.design_type in _INTERACTION_RISK:
+        risks.append(
+            f"With {classification['n_factors']} factors, screening may miss important interactions: "
+            f"{_INTERACTION_RISK[screening.design_type]}"
+        )
     risks.extend(template.get("special_considerations", []))
     if not any(f.hard_limits for f in spec.factors):
         risks.extend(template.get("soft_range_considerations", []))
@@ -1307,17 +1394,21 @@ def _build_alternatives(
                 "the simplex cannot be run."
             )
         return alternatives
+    two_level = all(len(f.levels or []) <= 2 for f in spec.factors if f.type.value == "categorical")
     if n >= 6 and "dsd" not in planned:
-        alternatives.append(
-            f"Definitive Screening Design ({dsd_run_count(n)} runs) to combine screening and curvature detection."
-        )
+        if two_level:  # a DSD takes no categorical factor with more levels
+            dsd = _screening_design_params("dsd", 0, all_continuous=spec.n_continuous == n, n_factors=n)
+            alternatives.append(
+                f"Definitive Screening Design ({_built_runs(spec.factors, 'dsd', dsd)} runs) to combine screening and "
+                "curvature detection."
+            )
     elif n >= 6 and spec.n_continuous == n:
         alternatives.append(
             f"Plackett-Burman design with 3 center runs ({plackett_burman_runs(n) + 3} runs) if runs are scarcer "
             "than the DSD allows: each two-factor interaction then biases the main effects of the factors "
             "outside it, so analyze it with a stepwise search that can take interactions in."
         )
-    if n <= 5:
+    if n <= 5 and two_level and "full_factorial" not in planned:
         alternatives.append(f"Full factorial 2^{n} ({2**n} runs) if budget allows complete information.")
     if n >= 4:
         alternatives.append("I-optimal design for better prediction variance at the cost of simpler interpretation.")
@@ -1599,8 +1690,8 @@ def recommend_strategy(  # noqa: C901, PLR0913
         total_estimated_runs=total_runs,
         minimum_total_runs=sum(s.estimated_runs for s in stages if not s.conditional),
         budget_allocation=budget_dict,
-        assumptions=_build_assumptions(spec, has_screening),
-        risks=_build_risks(spec, classification, budget_warnings, template),
+        assumptions=_build_assumptions(spec, stages),
+        risks=_build_risks(spec, classification, stages, budget_warnings, template),
         alternative_strategies=_build_alternatives(spec, classification, stages),
         domain=domain_enum.value,
         detail_level=detail_level,

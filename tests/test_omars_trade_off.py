@@ -22,6 +22,7 @@ from process_improve.experiments.designs_omars_ilp import (
     _min_half_runs,
     _model_rank,
 )
+from process_improve.experiments.designs_response_surface import dispatch_box_behnken
 from process_improve.experiments.omars_trade_off import (
     DEFAULT_FACTORS,
     DEFAULT_RUNS,
@@ -352,8 +353,14 @@ class TestAnchorRunCounts:
     def test_box_behnken_runs(self, k, expected):
         assert box_behnken_runs(k) == expected
 
-    def test_box_behnken_is_absent_where_none_was_published(self):
-        assert box_behnken_runs(8) is None
+    @pytest.mark.parametrize(("k", "published"), [(8, None), (9, 120), (10, 160), (11, 176), (12, 192), (16, 384)])
+    def test_box_behnken_is_absent_above_seven_factors_published_or_not(self, k, published):
+        """The limit is the table's: the package builds the published designs of 9 to 12 and 16 factors."""
+        assert box_behnken_runs(k) is None
+        assert omars_anchor_entry("bbd", k) is None
+        design, metadata = dispatch_box_behnken([Factor(name=f"x{i}", low=0, high=1) for i in range(k)], 0)
+        assert metadata["construction"].startswith("published_blocks") == (published is not None)
+        assert published is None or len(design) == published
 
     @pytest.mark.parametrize("k", DEFAULT_FACTORS)
     def test_the_dsd_is_the_smallest_design_of_its_family(self, k):

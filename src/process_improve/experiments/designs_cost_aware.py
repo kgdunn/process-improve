@@ -121,7 +121,9 @@ def cost_aware_design(  # noqa: PLR0913
     model : {"main_effects", "interactions", "quadratic"}
         The model whose terms the design should estimate well.
     variance_ratio : float
-        The ratio of a stretch's variance to a run's, the same for every costly factor, from above 0 to 1e6.
+        The ratio of a stretch's variance to a run's, the same for every costly factor, from above 0 to 1e6. The
+        default here is 1.0 for a quadratic model; a split-plot design of ``generate_design`` takes 0.5 and an
+        interactions model.
     random_state : int, numpy.random.Generator or None
         Seeds the starts and the sequence of exchanges; see :doc:`/development/reproducibility`.
 

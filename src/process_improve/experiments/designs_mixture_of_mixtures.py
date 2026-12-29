@@ -43,6 +43,7 @@ the components (``model_type="scheffe_quadratic"``) fits such a region.
 
 from __future__ import annotations
 
+import functools
 import itertools
 import logging
 from typing import TYPE_CHECKING
@@ -51,12 +52,14 @@ import numpy as np
 
 from process_improve._random import check_random_state
 from process_improve.experiments._count_rules import without_count_rules
+from process_improve.experiments._criterion_report import ReportedModel
 from process_improve.experiments.designs_constrained import (
+    _N_G_REGION_SAMPLES,
     ConstrainedOptions,
     budget_beside_fixed_runs,
-    criterion_metadata,
     fedorov_exchange,
     make_criterion,
+    region_criterion_metadata,
     selection_counts,
 )
 from process_improve.experiments.designs_mixture_constrained import (
@@ -275,6 +278,8 @@ def mixture_of_mixtures_design(
         candidate blends cannot support the model, a candidate or fixed run is not a
         blend, or the budget leaves no run to choose beside the fixed ones.
     """
+    from process_improve.experiments.region import DesignRegion  # noqa: PLC0415  region imports this module
+
     opts = options if options is not None else ConstrainedOptions(model_type="scheffe_quadratic * scheffe_quadratic")
     constraints = list(constraints or [])
     model = crossed_scheffe_model(factors, opts.model_type)
@@ -318,17 +323,16 @@ def mixture_of_mixtures_design(
     budget = budget_beside_fixed_runs(f_fixed, p, _EXTRA_RUNS) if budget is None else budget
     _refuse_budget_short_of_fixed_blends(f_fixed, budget)
 
-    def region_rows() -> np.ndarray:
-        from process_improve.experiments.region import DesignRegion  # noqa: PLC0415  region imports this module
+    region = DesignRegion(factors, constraints)
+    # The caller's blends stand for the region. shortcut: so do the candidate blends for a region made of pieces, which
+    # no sampler here draws from; upgrade with such a sampler.
+    stands_in = opts.candidates is not None or bool(region.gaps or region.counts)
 
-        region = DesignRegion(factors, constraints)
-        if opts.candidates is not None or region.gaps or region.counts:  # the caller's blends stand for the region
-            # shortcut: the candidate blends stand for a region made of pieces, which no sampler here draws
-            # from; upgrade with such a sampler.
-            return f_pool
-        return model_rows(region.sample(_N_REGION_SAMPLES, rng))
+    @functools.cache  # one draw, for the search and for the report of its design
+    def region_blends() -> np.ndarray:
+        return points if stands_in else region.sample(_N_REGION_SAMPLES, rng)
 
-    criterion = make_criterion(opts.criterion, p, region_rows, f_pool)
+    criterion = make_criterion(opts.criterion, p, lambda: model_rows(region_blends()), f_pool)
     rows, value = fedorov_exchange(f_pool, budget - len(fixed), f_fixed, rng, criterion)
     meta = {
         "backend": "candidate_exchange",
@@ -342,7 +346,15 @@ def mixture_of_mixtures_design(
         "n_candidates": len(points),
         "constraints": [c.expression for c in constraints],
         "constraints_enforced": True,
-        **criterion_metadata(criterion, value),
+        **region_criterion_metadata(
+            criterion,
+            value,
+            np.vstack([f_fixed, f_pool[rows]]),
+            None if stands_in else lambda: ReportedModel(region, {}, model.matrix, model.degree(names)),
+            lambda: [
+                dict(zip(names, blends.T, strict=True)) for blends in (points, region_blends()[:_N_G_REGION_SAMPLES])
+            ],
+        ),
         **_fixed_run_metadata(fixed, factors, limits, sets),
     }
     if opts.candidates is not None:

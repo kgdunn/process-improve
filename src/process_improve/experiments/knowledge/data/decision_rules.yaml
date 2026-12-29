@@ -1,5 +1,7 @@
 # Decision Rules for DOE Design Selection
-# Each rule maps a set of experimental conditions to a recommended design.
+# Each rule maps a set of experimental conditions to a recommended design. With a number of factors and a
+# goal, query_design_selection serves a rule only when its design fits the budget, and takes the design from
+# recommend_strategy when no rule does.
 
 - id: screening_many_factors_tight_budget
   topic: design_selection
@@ -10,23 +12,46 @@
     - {key: goal, op: "==", value: screening}
   recommend:
     primary: plackett_burman
-    rationale: "PB in 12 runs screens up to 11 factors at resolution III"
+    rationale: "The smallest Plackett-Burman design with more runs than factors estimates every main effect"
     alternatives:
       - design: dsd
-        rationale: "DSD estimates some quadratic effects but needs 2k+1 runs"
+        rationale: "A DSD also detects curvature, in 2k+1 runs for an even number of factors and 2k+3 for an odd one"
   explanation:
     novice: >
       With many factors and few runs, use a Plackett-Burman design to find
       which factors matter most. You can investigate them more deeply later.
     intermediate: >
-      At 6+ factors with ≤20 runs, PB designs offer the best screening
-      efficiency. They estimate main effects only; interactions are partially
-      aliased. If curvature detection matters, a DSD needs 2k+1 runs.
+      A Plackett-Burman design has a run count that is a multiple of 4, and
+      needs one run more than factors. It estimates main effects only, and
+      two-factor interactions are aliased with them, in part or in full. If
+      the budget holds 16 runs, a resolution IV fraction of six to eight
+      factors keeps the main effects clear of two-factor interactions.
     expert: >
       PB designs from Hadamard matrices provide N runs for N-1 factors
       (N a multiple of 4). For non-geometric PBs (N=12, 20, 24), the partial
       alias structure is complex but main effects remain orthogonal. DSDs
       offer the advantage of orthogonality between main effects and 2FIs.
+
+- id: screening_few_factors
+  topic: design_selection
+  description: "Screening three factors"
+  conditions:
+    - {key: n_factors, op: "==", value: 3}
+    - {key: goal, op: "==", value: screening}
+  recommend:
+    primary: full_factorial
+    rationale: "All combinations are few enough to run, and no effect is aliased with another"
+    alternatives: []
+  explanation:
+    novice: >
+      With three factors, run every combination of their low and high
+      settings, and add a few center points to check for curvature.
+    intermediate: >
+      A 2^3 takes 8 runs, before center points. Every main effect and
+      interaction is estimated.
+    expert: >
+      The full factorial has infinite resolution. Its half fraction, with
+      C=AB, has resolution III.
 
 - id: screening_moderate_factors
   topic: design_selection
@@ -37,26 +62,27 @@
     - {key: goal, op: "==", value: screening}
   recommend:
     primary: fractional_factorial
-    rationale: "Resolution IV fraction provides clean main effects"
+    rationale: "A fraction of resolution IV or higher keeps main effects clear of two-factor interactions"
     alternatives:
       - design: dsd
-        rationale: "DSD adds curvature detection in 2k+1 runs"
+        rationale: "A DSD also detects curvature, in 2k+1 runs for an even number of factors and 2k+3 for an odd one"
       - design: full_factorial
-        rationale: "Feasible for 4 factors (16 runs) if budget allows"
+        rationale: "Every interaction is estimated too, which is feasible for four factors if the budget allows"
   explanation:
     novice: >
       For 4–6 factors, a fractional factorial is the standard choice. Pick a
       resolution IV fraction so main effects are not mixed up with interactions.
     intermediate: >
-      A 2^(k-1) resolution IV fraction halves the full factorial while keeping
-      main effects clear of two-factor interactions. For k=4, that is 8 runs.
-      A DSD in 2k+1 runs adds curvature detection if that is a concern.
+      A half fraction of four or five factors, or a quarter fraction of six,
+      keeps main effects clear of two-factor interactions: 8 runs for four
+      factors and 16 runs for five or six, before center points. A DSD adds
+      curvature detection if that is a concern.
     expert: >
-      Resolution IV fractions (e.g. 2^(4-1)_IV, 2^(5-1)_V, 2^(6-2)_IV) keep
-      main effects free of 2FI aliases. The 2^(5-1) design is actually
-      resolution V, making it especially powerful. Consider minimum-aberration
-      generators; for k=6, the 2^(6-2) with generators E=ABC, F=BCD gives
-      resolution IV with minimum aberration.
+      Resolution IV fractions (e.g. 2^(4-1)_IV, 2^(6-2)_IV) keep main effects
+      free of 2FI aliases. The 2^(5-1) with E=ABCD has resolution V, so its
+      two-factor interactions are also clear of each other. For k=6, the
+      2^(6-2) with generators E=ABC, F=BCD gives resolution IV with minimum
+      aberration.
 
 - id: rsm_few_factors_sequential
   topic: design_selection
@@ -71,7 +97,7 @@
     rationale: "CCD augments an existing factorial with axial + center points"
     alternatives:
       - design: box_behnken
-        rationale: "Fewer runs if starting fresh and corners are problematic"
+        rationale: "No more runs if starting fresh, and no run at a corner of the cube"
   explanation:
     novice: >
       If you already ran a factorial and want to fit a curved model, add star
@@ -85,8 +111,8 @@
       Sequential augmentation to CCD requires a resolution V or higher
       factorial base for clean 2FI estimation. Set alpha = (n_f)^(1/4)
       where n_f is the number of factorial points for rotatability. Orthogonal
-      blocking between the factorial and axial portions requires specific
-      center point counts (see Myers et al., Table 7.5).
+      blocking between the factorial and axial portions sets alpha
+      from the center points in each block: see the concept of blocking.
 
 - id: rsm_few_factors_fresh
   topic: design_selection
@@ -98,31 +124,32 @@
     - {key: sequential, op: "==", value: false}
   recommend:
     primary: box_behnken
-    rationale: "No more runs than a CCD, avoids extreme corners"
+    rationale: "Avoids the extreme corners and, for up to five factors, needs no more runs than a CCD"
     alternatives:
       - design: ccd
         rationale: "Better if rotatability or sequential buildup might be needed later"
   explanation:
     novice: >
       Starting a new experiment to find optimal conditions? A Box-Behnken
-      design needs no more runs than a CCD and avoids extreme factor combinations.
+      design avoids extreme factor combinations and, for up to five factors,
+      needs no more runs than a CCD.
     intermediate: >
       BBD is efficient for 3–7 factors when the experimental region corners are
-      not meaningful or are hard to achieve. It provides near-rotatability and
-      estimates all quadratic terms.
+      not meaningful or are hard to achieve. It is rotatable for four and seven
+      factors, nearly so for the others, and estimates all quadratic terms.
     expert: >
       With three center points each, BBD needs 15 runs against 17 for a CCD at
-      k=3, the same 27 at k=4, and far fewer from k=6 (51 against 79), where the
-      CCD's full factorial grows. The trade-off is that BBD cannot be
+      k=3 and the same 27 at k=4. From k=6 the CCD takes a half fraction as its
+      cube: 47 runs at k=6, against 51 for the BBD. The trade-off is that BBD cannot be
       sequentially augmented from a factorial base, and prediction variance at
       the vertices is higher.
 
 - id: two_factor_study
   topic: design_selection
-  description: "Only 2 factors to study"
+  description: "Only 2 factors to screen"
   conditions:
     - {key: n_factors, op: "==", value: 2}
-    - {key: goal, op: "in", value: [screening, optimization]}
+    - {key: goal, op: "==", value: screening}
   recommend:
     primary: full_factorial
     rationale: "Only 4 runs for a 2^2; add center points for curvature check"
@@ -142,6 +169,31 @@
       + 5 center). A BBD does not exist for k=2. If the experimental region
       is irregular, consider a D-optimal design.
 
+- id: two_factor_optimization
+  topic: design_selection
+  description: "Only 2 factors to optimize"
+  conditions:
+    - {key: n_factors, op: "==", value: 2}
+    - {key: goal, op: "==", value: optimization}
+  recommend:
+    primary: ccd
+    rationale: "Two factors need no screening: a CCD fits the full quadratic model at once"
+    alternatives:
+      - design: full_factorial
+        rationale: "A 2^2 takes 4 runs, plus center points that check for curvature; axial points can follow"
+  explanation:
+    novice: >
+      With just 2 factors there is nothing to screen. Run all 4 combinations,
+      the 4 axial points and a few center points, and fit a curved model.
+    intermediate: >
+      A CCD holds a 2^2, 4 axial points and center points. It can be run in two
+      steps: the 2^2 with center points first and, if they show curvature, the
+      axial points, at the face centers (alpha=1) to stay inside the ranges.
+    expert: >
+      For k=2, a CCD with alpha=sqrt(2) has 13 points (4 factorial + 4 axial
+      + 5 center). A BBD does not exist for k=2. If the experimental region
+      is irregular, consider a D-optimal design.
+
 - id: many_factors_curvature_needed
   topic: design_selection
   description: "Many factors when curvature detection is important"
@@ -151,7 +203,7 @@
     - {key: curvature_important, op: "==", value: true}
   recommend:
     primary: dsd
-    rationale: "DSDs detect curvature during screening at 2k+1 runs"
+    rationale: "DSDs detect curvature during screening, in 2k+1 runs (2k+3 for an odd number of factors)"
     alternatives:
       - design: plackett_burman
         rationale: "Cheaper but no curvature information"
@@ -161,7 +213,7 @@
       a Definitive Screening Design detects curvature during the screening
       phase.
     intermediate: >
-      DSDs use 2k+1 runs and provide main effects orthogonal to 2FI and
+      DSDs use 2k+1 runs (2k+3 for an odd number of factors) and provide main effects orthogonal to 2FI and
       quadratic terms. If at most ~3 factors are active, the full quadratic
       model for those factors can be estimated from the screening data.
     expert: >

@@ -120,6 +120,26 @@ being told:
    Name: d_optimal design (coded)
    Size: 4 experiments; 5 columns.
 
+The design is in the order the search leaves it: whole plot by whole plot, and not
+randomized. ``random_state`` seeds the search, not a run order. To guard against a drift
+over time, randomize it before running, within what the whole plots allow: the whole plots
+in random order, and the runs in random order within each whole plot. That changes neither
+the design nor its criterion:
+
+.. code-block:: python
+
+   import pandas as pd
+
+   rng = np.random.default_rng(7)  # note the seed on the run sheet
+   plots = rng.permutation(runs["WholePlot"].unique())
+   shuffled = [runs[runs["WholePlot"] == plot].sample(frac=1, random_state=rng) for plot in plots]
+   run_sheet = pd.concat(shuffled).assign(RunOrder=range(1, len(runs) + 1))
+
+   setups = (run_sheet["WholePlot"] != run_sheet["WholePlot"].shift()).sum()
+   print(setups == runs["WholePlot"].nunique())  # True: each whole plot is still set up once
+
+Runs that were made already (``fixed_runs``) stay first, with the whole plots they are in.
+
 Run the experiment, join the responses on, and analyze. Here the responses are
 simulated, with a whole-plot error whose standard deviation is four times the run-to-run error's:
 
@@ -197,7 +217,9 @@ it. The design has a ``WholePlot`` and a ``SubPlot`` column:
    6         6     -1.0      1.0  -1.0   -1.0          1        2
    7         7      1.0      1.0   1.0    1.0          2        3
 
-Run the experiment in this order. There are now three sources of error: the whole plots,
+This order is not randomized either. Before running, put the whole plots in random order,
+the subplots in random order within each whole plot, and the runs in random order within
+each subplot. There are now three sources of error: the whole plots,
 the subplots and the runs. ``analysis_type="split_plot"`` finds both columns and gives each
 term the error of its own stratum. Here the responses are simulated:
 
@@ -252,13 +274,40 @@ times the columns:
    print(list(crossed.design.columns))
    # ['RunOrder', 'Furnace', 'Coating', 'Time', 'Speed', 'Row', 'Column']
 
+Before running, put the rows in random order and the columns in random order.
+
 The analysis is the same call: it finds the ``Row`` and ``Column`` columns of such a
 design. For data from elsewhere, name the columns: ``whole_plot=["Lot", "Cycle"]``.
 
 Both designs are D-optimal by default (``design_type="i_optimal"`` or ``"a_optimal"`` for
 the others), for a variance of each kind of plot that is half the run-to-run variance.
 ``evaluate_design(design, random_effects={"WholePlot": 0.5, "SubPlot": 0.5})`` and
-``compare_designs`` score them with those variances. Both take ``constraints`` and
+``compare_designs`` score them with those variances. The entry points differ in the ratio they
+assume and in their default model:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 60 20 20
+
+   * - Entry point
+     - Variance ratio
+     - Default model
+   * - ``generate_design`` with ``hard_to_change``, and with ``very_hard_to_change``, nested or crossed
+     - 0.5 (fixed)
+     - ``"interactions"``
+   * - ``split_plot_design`` with ``SplitPlotOptions``
+     - 0.5
+     - ``"interactions"``
+   * - ``strip_plot_design`` with ``StripPlotOptions``, ``split_split_plot_design`` with ``SplitSplitPlotOptions``
+     - 1.0 for each
+     - ``"main_effects"``
+   * - ``cost_aware_design``, ``cost_aware_run_order``
+     - 1.0
+     - ``"quadratic"``
+
+``split_plot_design``, ``strip_plot_design`` and ``split_split_plot_design`` are in
+``process_improve.experiments.designs_split_plot``; give their options the ratio an earlier experiment
+estimated, such as the 9.4 of the corrosion experiment. Nested and crossed designs both take ``constraints`` and
 ``fixed_runs``; a candidate set and blocks are not yet taken with two kinds of plot.
 
 How the analysis works

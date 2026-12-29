@@ -380,7 +380,9 @@ class PLSDA(ClassifierMixin, PLS):
 
         labels, dummy = _indicator_matrix(X, y)
         # The rows the fit uses. Weights that PLS.fit is to refuse leave none out here.
-        weights = None if sample_weight is None else np.asarray(sample_weight, dtype=float).ravel()
+        weights: np.ndarray | None = None
+        if sample_weight is not None:
+            weights = np.asarray(sample_weight, dtype=float).ravel()
         if weights is not None and weights.shape == labels.shape and np.all(weights >= 0):
             used = weights > 0
             dummy = dummy.loc[:, np.isin(np.unique(labels), labels[used])]  # a class with no row left is no class

@@ -144,8 +144,8 @@ def _floor_budget_at_model_size(factors: list[Factor], budget: int, model_type: 
     n_parameters = _n_model_parameters(factors, model_type)
     if budget < n_parameters:
         logger.warning(
-            "A budget of %d run(s) cannot estimate a '%s' model over %d factor(s), which has %d "
-            "coefficients; raising the budget to %d. Reduce the model or the number of factors to "
+            "No budget was given, and the default of %d run(s) cannot estimate a '%s' model over %d factor(s), "
+            "which has %d coefficients; using %d runs. Reduce the model or the number of factors to "
             "run fewer experiments.",
             budget,
             model_type,
@@ -556,16 +556,18 @@ def _exchange_scale_metadata(factors: list[Factor], design: pd.DataFrame, criter
 
     pyoptex reports ``metric_value`` on its own scale: ``det(X'X)^(1/p)`` for D and
     ``-trace`` for A and I. This adds ``log_det_information`` or ``trace_criterion``,
-    computed in the candidate exchange's coding (I-optimality averaged over a fixed
-    uniform sample of the factor box). Both code a categorical factor by the same contrasts
+    computed in the candidate exchange's coding (I-optimality averaged over the factor box,
+    from its exact moments unless a factor can be left out). Both code a categorical factor by the same contrasts
     (orthogonal ones for three or more levels), so for A-optimality ``trace_criterion``
     equals ``-metric_value``.
     """
     from process_improve.experiments.designs_constrained import (  # noqa: PLC0415
         _Region,
-        _uniform_rows,
-        criterion_metadata,
+        _reported_model,
+        _uniform_settings,
         make_criterion,
+        model_matrix,
+        region_criterion_metadata,
     )
     from process_improve.experiments.factor import FactorType  # noqa: PLC0415
 
@@ -576,9 +578,12 @@ def _exchange_scale_metadata(factors: list[Factor], design: pd.DataFrame, criter
     # Fixed sample: quadrature points for I, so the value reported for a design does not vary between calls.
     rng = np.random.default_rng(0)
     chosen = make_criterion(
-        criterion, rows.shape[1], lambda: _uniform_rows(region, model, rng, np.zeros((1, len(continuous))))
+        criterion,
+        rows.shape[1],
+        lambda: model_matrix(region, *_uniform_settings(region, rng, np.zeros((1, len(continuous)))), model),
     )
-    return criterion_metadata(chosen, chosen.value(rows.T @ rows))
+    value = chosen.value(rows.T @ rows)
+    return region_criterion_metadata(chosen, value, rows, lambda: _reported_model(region, model, []))
 
 
 # ---------------------------------------------------------------------------

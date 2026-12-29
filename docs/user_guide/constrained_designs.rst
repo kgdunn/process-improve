@@ -586,9 +586,17 @@ its own measure:
      - 5.09
      - 0.325
 
-For the I-optimal design the average is taken over the constrained region itself,
-sampled uniformly, so the design is chosen for the same region ``evaluate_design``
-uses to judge it:
+For the I-optimal design the average is taken over the constrained region itself, so the
+design is chosen for the same region ``evaluate_design`` uses to judge it. The search
+averages over a uniform sample of the region. What the metadata report is worked for the
+design returned: ``trace_criterion``, the average prediction variance, from the region's exact
+moments, and for a G-optimal design ``max_prediction_variance``, the largest one, by a climb
+from the best points. ``metadata["integration"]`` is then ``"exact"`` and
+``metadata["max_search"]`` ``"optimize"``. Each is ``"sample"`` where the region has a curved
+limit, a rule on a categorical factor or a factor that can be left out, and
+``"candidates"`` over a candidate set of your own. A ``"sample"`` value is that of the points the
+search drew, 20,000 for the average and 3,000 for the largest, so it moves with the seed: the
+average of one design by about half a percent over 20 seeds.
 
 .. code-block:: python
 
