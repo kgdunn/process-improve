@@ -1102,6 +1102,16 @@ def test_an_amount_is_named_in_any_units() -> None:
     assert _told(model, blocks)[1] == [_NOT_SEEN.format(found="F[\"G\"]: 'unused' (1 row of 20)")]
 
 
+@pytest.mark.parametrize(("dtype", "missing"), [("Float64", pd.NA), (object, np.nan)], ids=["nullable", "object"])
+def test_rows_of_a_dtype_that_diagnose_takes_are_read_as_it_reads_them(dtype: object, missing: object) -> None:
+    """Diagnose reads rows of a nullable or an object dtype as float, and so does the check: a missing cell is no value."""
+    model, blocks = _with_materials_no_blend_uses("unused")
+    blocks["F"]["G"] = blocks["F"]["G"].astype(dtype)
+    blocks["F"]["G"].loc[["blend2", "blend5"], "unused"] = [missing, 0.3]
+
+    assert _told(model, blocks)[1] == [_NOT_SEEN.format(found="F[\"G\"]: 'unused' (1 row of 20)")]
+
+
 @pytest.mark.parametrize(("block", "group", "column"), [("F", "G", "mat3"), ("Z", "Z1", "z2")], ids=["F", "Z"])
 def test_a_value_in_a_column_the_fit_never_observed_is_named(block: str, group: str, column: str) -> None:
     """A column with no observed value is left out as a constant one is, and any value a new row has in it is named."""
