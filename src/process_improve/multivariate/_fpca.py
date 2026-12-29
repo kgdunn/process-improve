@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Functional principal component analysis (FPCA) of curves.
 
 Each row of the data is one curve, measured at the points of a common grid; a point a

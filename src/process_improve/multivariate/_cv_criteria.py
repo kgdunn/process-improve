@@ -1,4 +1,4 @@
-r"""(c) Kevin Dunn, 2010-2026. MIT License.
+r"""(c) Kevin Dunn. MIT License.
 
 Compare predictive and latent-structure validation of a PLS model, component by component.
 

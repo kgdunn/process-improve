@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Judge results against values stated before the data: a known mean, a new observation, a norm.
 
 Box, Hunter and Hunter (chapters 2 and 6) set results against values that were known, or stated, before

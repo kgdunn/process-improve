@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Online (real-time) monitoring of batches against a fitted batch model.
 
 Implements the Nomikos-MacGregor online monitoring scheme: build a batchwise

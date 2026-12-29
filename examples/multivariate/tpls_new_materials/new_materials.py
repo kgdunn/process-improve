@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Predict with a fitted TPLS model when a blend uses a material that was not in training.
 
 A new material is a new row of D (its properties are known) and a new column of F (its

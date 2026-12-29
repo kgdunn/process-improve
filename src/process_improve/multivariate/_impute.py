@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Fill missing cells by EM on a low-rank model of the whole matrix (#189).
 
 PLS fitted to incomplete data needs the missing cells estimated, and the obvious

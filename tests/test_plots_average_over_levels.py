@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """A factor of labels that is not held is averaged over its levels, term by term and exactly.
 
 The oracle is the average it stands for: the prediction at every combination of the levels not held, one by

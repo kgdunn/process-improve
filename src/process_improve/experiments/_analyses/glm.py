@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Generalized linear models: a response that is a count, a proportion or a positive skewed amount.
 
 Least squares assumes the response varies by the same amount about every fitted value. A count of

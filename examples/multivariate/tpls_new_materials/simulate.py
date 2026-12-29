@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Simulate T-shaped data (D, F, Z, Y) from a known truth, to test prediction with new materials.
 
 The generative model, for two groups of materials ("A", where new materials appear, and "B"):

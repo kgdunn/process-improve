@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """scikit-learn transformers over the batch alignment and feature-extraction functions.
 
 :class:`ResampleAligner` and :class:`DTWAligner` put batches of unequal duration on one

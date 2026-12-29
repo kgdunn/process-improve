@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Leave-one-material-out study of how well each method predicts blends that use a new material.
 
 For every material ``j`` of the chosen group, the blends that use ``j`` are the test set, and

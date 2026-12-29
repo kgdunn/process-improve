@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""A reference distribution from a record of past results, to judge a new difference of averages.
 
 A plant trial compares the average of :math:`n` runs by one method with the average of the next

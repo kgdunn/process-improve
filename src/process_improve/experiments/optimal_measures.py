@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""The D-optimal design measure: the fraction of the runs at each candidate setting that maximises the information.
 
 An exact design puts whole runs at its settings. A *design measure* puts a fraction :math:`w_i` of

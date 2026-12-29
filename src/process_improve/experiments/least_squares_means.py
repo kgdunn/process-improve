@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Least-squares means of a factor's levels, and their Tukey, Dunnett or unadjusted comparisons.
 
 When every level of a factor meets every level of the others equally often, the average of the

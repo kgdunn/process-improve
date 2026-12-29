@@ -1,4 +1,4 @@
-"""(c) Kevin Dunn, 2010-2026. MIT License.
+"""(c) Kevin Dunn. MIT License.
 
 A robust fit of any linear model by iteratively reweighted least squares (Box and Draper, 2007,
 Section 3.13 and Appendix 3A; Section 7.5 for a model with blocks).

@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Robust building blocks for the resistant multivariate estimators (#191).
 
 Partial Robust M-regression needs two primitives the package did not already

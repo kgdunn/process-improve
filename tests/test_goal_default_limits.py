@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """A desirability goal that leaves a limit or its target out takes it from the observed responses."""
 
 from __future__ import annotations

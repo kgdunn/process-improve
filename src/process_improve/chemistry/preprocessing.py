@@ -1,4 +1,4 @@
-"""(c) Kevin Dunn, 2010-2026. MIT License.
+"""(c) Kevin Dunn. MIT License.
 
 Preprocessing a product-by-compound block of concentrations or peak areas.
 

@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Tests for the adaptive (recursive) PCA and PLS estimators.
 
 Covers, for both estimators:

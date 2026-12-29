@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """MCP tool wrapper: ``analyze_omars``, the staged analysis of a DSD or OMARS design."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""How to split runs between the two levels of a factor, when the levels differ in noise or in cost.
 
 To estimate the difference between two levels A and B from :math:`n_A` and :math:`n_B` runs, the

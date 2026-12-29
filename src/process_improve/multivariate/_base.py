@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Shared base class and mixins for the latent-variable estimators (ENG-17).
 
 PCA and PLS duplicated a large block of identical scaffolding: the ENG-05

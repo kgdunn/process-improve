@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """The D-optimal design measure, checked against measures known in closed form and the equivalence theorem."""
 
 from __future__ import annotations

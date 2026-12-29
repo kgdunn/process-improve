@@ -1,4 +1,4 @@
-r"""(c) Kevin Dunn, 2010-2026. MIT License.
+r"""(c) Kevin Dunn. MIT License.
 
 Data with a known latent structure, for checking latent-variable methods.
 

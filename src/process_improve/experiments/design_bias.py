@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""The bias of a fitted polynomial when the true function is of higher degree, and the moments that set it.
 
 A design fitted with the polynomial of degree :math:`d_1` in its :math:`p_1` terms :math:`x_1`,

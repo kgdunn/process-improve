@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Optimal designs on experimental units with known covariates, each unit used once.
 
 Some experiments run on units that carry a measured property the experimenter cannot set: a

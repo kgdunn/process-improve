@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Loader functions for the batch datasets bundled with, or hosted for, the package.
 
 Each trajectory loader returns the standard batch-data dictionary used

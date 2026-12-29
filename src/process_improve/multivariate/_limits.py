@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Confidence limits and ellipse geometry for the multivariate package (ENG-01).
 
 Holds the statistical limits used to flag unusual observations in a fitted PCA /

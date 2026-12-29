@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Fitting a linear model to an experiment: :func:`lm`, the :class:`Model` it returns, and its summary.
 
 The helpers that read, check and rewrite a formula live in :mod:`process_improve.experiments._formula`, which

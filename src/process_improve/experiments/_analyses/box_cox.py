@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Box-Cox transformation diagnostic (ENG-02).
 
 The power ``lambda`` is chosen as Box and Cox (1964) and Montgomery (*Design and

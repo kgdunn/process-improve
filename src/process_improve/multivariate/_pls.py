@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Projection to Latent Structures (PLS) regression estimator (ENG-01).
 
 The sklearn-compatible :class:`PLS` regressor (NIPALS, missing-data aware), with

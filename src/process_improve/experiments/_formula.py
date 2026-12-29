@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Reading, checking and rewriting a model formula: what the design generators and the fits both need of one.
 
 Nothing here fits a model, so nothing here needs statsmodels: a design is generated, scored and augmented with

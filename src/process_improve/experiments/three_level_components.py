@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""The orthogonal components of the interactions of three-level factors.
 
 In a :math:`3^k` factorial each main effect has two degrees of freedom, and an interaction of

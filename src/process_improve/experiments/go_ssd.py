@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 
 """Two-stage analysis of a group-orthogonal supersaturated design (GO-SSD).
 

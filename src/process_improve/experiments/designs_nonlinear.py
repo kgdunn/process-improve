@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Optimal designs for a model that is nonlinear in its parameters.
 
 For a model such as a rate law, a dose-response curve or a logistic model for a pass/fail

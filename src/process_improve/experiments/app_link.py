@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Links that open in Factorial (https://factori.al/), the package's browser app.
 
 What a link opens is packed after the ``#``, which a browser sends to no server. Two kinds exist, and

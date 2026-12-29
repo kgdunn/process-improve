@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Shared helpers for projecting a partially observed batch (private).
 
 A running batch has its unfolded ``[Z | X]`` row complete up to the current

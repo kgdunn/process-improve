@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Three-level fractional factorials, :math:`3^{k-p}`, made from generators in arithmetic modulo 3.
 
 Each factor takes the digits 0, 1 and 2, its low, middle and high levels. A :math:`3^{k-p}` fraction

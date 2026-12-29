@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Multistratum analysis of variance: split-plot, strip-plot and other designs with several sizes of unit.
 
 A design that restricts its randomization (a hard-to-change factor set once for several runs, a

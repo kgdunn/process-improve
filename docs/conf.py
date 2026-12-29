@@ -16,7 +16,8 @@ _pyproject = tomllib.loads(_repo_root.joinpath("pyproject.toml").read_text(encod
 release = _pyproject["project"]["version"]
 
 project = "process-improve"
-copyright = "2010-2026, Kevin Dunn"  # noqa: A001
+# Sphinx fills in %Y with the year of the build.
+copyright = "2010-%Y, Kevin Dunn"  # noqa: A001
 author = "Kevin Dunn"
 
 # -- General configuration ---------------------------------------------------

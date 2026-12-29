@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Pin the numbers quoted in the model-inversion worked example.
 
 The cheddar-cheese example is written up in *Process Improvement using Data*,

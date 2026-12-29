@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """The candidate ways to predict blends that use a new material, behind one calling convention.
 
 Every zero-shot method is ``method(train, test_f, test_z, d_new, n_components) -> predicted Y``:

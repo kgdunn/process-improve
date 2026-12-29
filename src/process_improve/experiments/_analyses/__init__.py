@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Per-analysis implementations behind :func:`analyze_experiment` (ENG-02).
 
 Each module holds one (or a small cohesive group) of the ``_run_*`` analysis

@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Resampling utilities for the multivariate estimators (ENG-01).
 
 Holds :class:`Resampler`, which rebuilds an estimator across jackknife,

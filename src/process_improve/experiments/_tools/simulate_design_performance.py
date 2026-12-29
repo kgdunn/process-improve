@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """MCP tool wrapper: ``simulate_design_performance``, designs judged on a hypothesized process by simulation."""
 
 from __future__ import annotations

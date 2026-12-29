@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Per-tool MCP wrappers for designed experiments (ENG-02).
 
 Each module in this package defines exactly one agent-callable tool: a pydantic

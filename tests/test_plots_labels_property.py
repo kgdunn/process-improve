@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Whatever a factor's levels are, and however the formula writes it, a plot draws the fit's own prediction.
 
 One property over a grid: the way the factor is written (bare, in ``C()`` with each contrast, in a named

@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Variance dispersion: how a design's prediction variance spreads over spheres about its center.
 
 The scaled prediction variance of a design of :math:`N` runs at a point :math:`x` (in coded units) is

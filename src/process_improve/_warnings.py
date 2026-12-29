@@ -1,4 +1,4 @@
-"""(c) Kevin Dunn, 2010-2026. MIT License.
+"""(c) Kevin Dunn. MIT License.
 
 The ``stacklevel`` that points a warning at the caller's line, for every warning the package raises.
 

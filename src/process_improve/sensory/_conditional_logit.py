@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""The conditional (multinomial) logit model, fitted by maximum likelihood.
 
 A respondent picks one of the alternatives shown in a task. Alternative :math:`a` has a row

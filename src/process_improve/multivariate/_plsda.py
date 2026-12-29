@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """PLS discriminant analysis (#375): a classification layer over :class:`PLS`.
 
 PLS-DA is ordinary PLS regression against a class-indicator ``Y``. Everything that

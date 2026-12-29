@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """MCP tool wrapper: ``interaction_components``, the two-degree-of-freedom components of three-level interactions."""
 
 from __future__ import annotations

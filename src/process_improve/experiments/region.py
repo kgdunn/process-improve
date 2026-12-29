@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 
 """The experimental region: the set of factor settings a design, an evaluation and an optimum may use.
 

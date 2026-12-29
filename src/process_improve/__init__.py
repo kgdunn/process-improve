@@ -36,7 +36,7 @@ review
 datasets
     Sample data sets, as files: no module to import.
 
-(c) Kevin Dunn, 2010-2026. MIT License.
+(c) Kevin Dunn. MIT License.
 """
 
 from __future__ import annotations

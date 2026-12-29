@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Analyses of blocked and two-way layouts that the classical sources print (#800).
 
 - :func:`tukey_nonadditivity`: Tukey's one degree of freedom for nonadditivity, and the power of

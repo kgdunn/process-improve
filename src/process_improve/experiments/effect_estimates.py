@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 
 """Judge the effects of an unreplicated two-level factorial from the estimates alone (#803 H3).
 

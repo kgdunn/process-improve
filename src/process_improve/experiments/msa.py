@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Measurement system analysis: lay out a gauge repeatability and reproducibility study.
 
 A gauge R&R study measures parts by operators (or instruments, or days), each part several times,

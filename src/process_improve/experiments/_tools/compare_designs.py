@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """MCP tool wrapper: ``compare_designs``, designs scored for one fixed model on the measures of design quality."""
 
 from __future__ import annotations

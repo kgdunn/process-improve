@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 
 """Plots of a fitted mixture model: over a triangle of three components, and along each Cox direction.
 

@@ -1,4 +1,4 @@
-"""(c) Kevin Dunn, 2010-2026. MIT License.
+"""(c) Kevin Dunn. MIT License.
 
 Deterministic reshaping of panel data into the ``descriptive_long`` schema.
 

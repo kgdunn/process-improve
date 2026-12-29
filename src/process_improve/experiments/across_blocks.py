@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 
 r"""Models fitted across blocks: fit, choose the form, and predict the next block.
 

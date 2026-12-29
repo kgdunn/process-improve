@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Tests for the O-PLS estimator and the equivalence with PLS.
 
 The central results checked here come from García-Carrión et al., "On the

@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Post-fit diagnostics and matrix-correlation helpers (ENG-01).
 
 Functions that read a *fitted* PCA / PLS model and summarize it: variable

@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""MaxDiff (best-worst scaling): the sets to show, and the item scores from the choices.
 
 A respondent sees several sets of a few items from a longer list, and in each set picks the best

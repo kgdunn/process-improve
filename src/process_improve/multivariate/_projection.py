@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Score estimation for observations with missing values, on a fitted model.
 
 The estimators here answer one question: given a fitted latent-variable model

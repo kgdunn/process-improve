@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 
 """Whole studies on known processes, to see whether following the next step reaches the optimum, and at what cost.
 

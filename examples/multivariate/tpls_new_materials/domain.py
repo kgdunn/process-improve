@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Applicability domain: tell in advance which new materials will be predicted badly.
 
 Each left-out material's Hotelling's T2 and SPE, in a PCA of the *other* materials' properties,

@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 
 """The sequential method of response surfaces: a path of steepest ascent, and the next design on it (#798).
 

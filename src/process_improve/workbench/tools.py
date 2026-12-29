@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """MCP tools for a multivariate analysis that proceeds step by step: fit, look, change, fit again.
 
 A multivariate analysis is rarely one fit. In the way Eriksson et al. (Multi- and Megavariate

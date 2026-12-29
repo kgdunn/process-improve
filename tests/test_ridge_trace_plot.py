@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """The ridge trace draws the maximum of the fitted model on each sphere, with the other factors where they are held."""
 
 from __future__ import annotations

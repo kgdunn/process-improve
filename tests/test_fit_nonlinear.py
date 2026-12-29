@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """The maximum likelihood fit of a nonlinear model, checked against scipy, statsmodels and a published fit."""
 
 from __future__ import annotations

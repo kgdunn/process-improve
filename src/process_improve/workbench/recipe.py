@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """A recipe: the steps that refine a source table, and the Python that repeats them.
 
 A :class:`Recipe` is a source (a file and how to read it) and a list of steps. It is

@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Tests for PLS model inversion and the null space (``PLS.invert``).
 
 The reference numbers come from García-Carrión et al., "On the equivalence

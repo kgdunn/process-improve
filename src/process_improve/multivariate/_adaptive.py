@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Adaptive (recursive) PCA and PLS for on-line process monitoring.
 
 This module revives the adaptive multivariate monitoring method the author

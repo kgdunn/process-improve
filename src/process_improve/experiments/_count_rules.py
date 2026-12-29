@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 
 """Limits on how many of a set of factors a run may use: ``count_nonzero(A, B, C) <= 2``.
 

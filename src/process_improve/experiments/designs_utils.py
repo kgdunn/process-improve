@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 
 """Shared utilities for design generation: randomization, center points, blocking, coded/actual mapping."""
 

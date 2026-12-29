@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Batchwise-unfolded (multiway) PCA for batch trajectory data.
 
 Implements the batch modeling approach of Nomikos and MacGregor: align the

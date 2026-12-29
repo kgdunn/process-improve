@@ -1,4 +1,4 @@
-"""(c) Kevin Dunn, 2010-2026. MIT License.
+"""(c) Kevin Dunn. MIT License.
 
 Designed-mode comparison of descriptive panel data: factorial ANOVA of the
 product (formulation) effect, with all-pairwise and against-a-control post-hoc

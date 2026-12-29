@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """MCP tool wrapper: ``multistratum_anova``, the analysis of variance of runs made in groups (#1267)."""
 
 from __future__ import annotations

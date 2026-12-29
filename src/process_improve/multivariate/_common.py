@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Shared primitives for the multivariate package (ENG-01).
 
 This leaf module holds the small, dependency-free building blocks used across

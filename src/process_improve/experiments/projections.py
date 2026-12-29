@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""What a design does once most of its factors turn out not to matter: its projections.
 
 A screening design is often judged on its projections. Once the analysis shows that only a few
