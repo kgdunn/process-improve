@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """The average and the largest prediction variance over a region, for the report of a design a search returned.
 
 The I- and G-optimal searches score a design over points drawn in the region. Such a score is close, and it

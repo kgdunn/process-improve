@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 
 """The setting of largest composite desirability, proven, when every model and every constraint is a straight line.
 

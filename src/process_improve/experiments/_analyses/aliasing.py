@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Fold exactly aliased model terms into one estimable effect per alias chain (#16).
 
 In a fractional factorial some model columns are identical, or identical up to sign:

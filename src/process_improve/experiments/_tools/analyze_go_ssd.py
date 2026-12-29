@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """MCP tool wrapper: ``analyze_go_ssd``, the two-stage analysis of a group-orthogonal supersaturated design."""
 
 from __future__ import annotations

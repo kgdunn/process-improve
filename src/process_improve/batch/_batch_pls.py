@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Batchwise-unfolded (multiway) PLS relating batch trajectories to final quality.
 
 Mirrors :class:`process_improve.batch.BatchPCA`, but regresses the unfolded

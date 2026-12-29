@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Run orders that are robust to a time trend: how far each effect is confounded with drift, and how to avoid it.
 
 When the runs of an experiment are made one after another, a slow drift in the process (a

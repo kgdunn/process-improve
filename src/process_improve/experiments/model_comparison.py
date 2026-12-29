@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """F tests between nested models: the extra sum of squares (#789 B2), and of stated coefficients (#789 B12).
 
 :func:`compare_models` tests a model against a fuller one fitted to the same runs, as R's

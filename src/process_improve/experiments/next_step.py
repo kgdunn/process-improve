@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 
 """Recommend the next round of a designed experiment from the results of the rounds so far.
 

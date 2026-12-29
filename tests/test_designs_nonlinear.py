@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Optimal designs for nonlinear models, checked against optima that follow from the model itself.
 
 One design is a published one, Box and Lucas's (1959). Each other expected design is either the

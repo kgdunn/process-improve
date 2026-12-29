@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Stepwise model selection with effect heredity, scored by AICc (ENG-02, #639).
 
 The search moves one term at a time, taking whichever single addition or removal

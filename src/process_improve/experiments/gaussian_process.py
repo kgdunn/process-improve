@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Gaussian process models for computer experiments, fitted by maximum likelihood.
 
 A computer model gives the same output every time it is run at the same inputs, so its

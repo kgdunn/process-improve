@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Response transforms for :func:`analyze_experiment`: validation, application, and re-use.
 
 The model is fitted on the transformed response, so everything computed from it

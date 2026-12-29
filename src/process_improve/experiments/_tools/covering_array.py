@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """MCP tool wrapper: ``covering_array``, runs that hold every combination of the levels of any few factors (#1553)."""
 
 from __future__ import annotations

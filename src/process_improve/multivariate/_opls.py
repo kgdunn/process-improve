@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Orthogonal Projections to Latent Structures (O-PLS) for a single response.
 
 O-PLS (Trygg and Wold, 2002) is a variant of PLS that splits the systematic

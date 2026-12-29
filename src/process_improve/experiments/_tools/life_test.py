@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """MCP tool wrappers: ``accelerated_life_test_plan`` and ``analyze_life_test``, a life test's plan and fit (#1554)."""
 
 from __future__ import annotations

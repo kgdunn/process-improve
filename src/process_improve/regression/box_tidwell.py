@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Box and Tidwell's estimate of the power of a regressor.
 
 A response that is curved in a regressor :math:`x` can be straight in a power of it, :math:`x^\alpha`,

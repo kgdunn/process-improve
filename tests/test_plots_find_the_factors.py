@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Without ``factors_to_plot`` a plot draws the design's factors, not the columns a design carries beside them."""
 
 from __future__ import annotations

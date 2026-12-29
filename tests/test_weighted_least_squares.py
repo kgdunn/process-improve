@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """analyze_experiment(weights=...): a fit by weighted least squares (#801 F3)."""
 
 from __future__ import annotations

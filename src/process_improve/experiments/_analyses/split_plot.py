@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Split-plot analysis: REML with a whole-plot random effect, and Satterthwaite tests (#630).
 
 A split-plot design changes its hard-to-change factors only between whole plots, so the

@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Mixture blends in other coordinates: ratio variables, and component amounts.
 
 **Ratio variables.** A recipe is often set by ratios of its components, such as

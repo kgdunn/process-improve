@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Low-level NIPALS and least-squares math for the multivariate package (ENG-01).
 
 These are the missing-data-aware numerical kernels shared by the PCA / PLS /

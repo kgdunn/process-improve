@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Records whose neighbors in time are correlated: a first-order moving average, and the variance of a difference.
 
 Successive batches of a process are often not independent: a high yield tends to follow a low one,

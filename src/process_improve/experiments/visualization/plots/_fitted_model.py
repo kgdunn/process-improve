@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """The fitted model behind the plots: its prediction at any setting, as the fit itself gives it.
 
 A plot has the result of an analysis, not the fit. The result holds the formula, the scale of the

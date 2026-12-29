@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Partial Robust M-regression: a PLS that a handful of bad rows cannot capture (#191).
 
 Ordinary PLS minimizes a sum of squares, so its breakdown point is zero: a single

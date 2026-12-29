@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """The expression language of a recipe's computed columns and row filters.
 
 An expression is parsed with :mod:`ast` and walked, never evaluated as Python, so an

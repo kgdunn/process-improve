@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """MCP tool wrappers: ``nonlinear_design`` and ``fit_nonlinear``, runs for a nonlinear model and its fit (#1555)."""
 
 from __future__ import annotations

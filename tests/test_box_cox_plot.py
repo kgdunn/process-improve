@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """The Box-Cox plot draws the profile likelihood of the fitted model (Box and Cox, 1964).
 
 ``L(lambda) = -n/2 log(RSS(lambda)/n) + (lambda - 1) sum(log y)``, with RSS the residual sum of squares

@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 
 """Teaching simulators used in the *Process Improvement using Data* course.
 
@@ -90,7 +90,7 @@ def popcorn(
 
     Source
     ------
-    Kevin Dunn, Process Improvement using Data, Chapter 5, 2010 to 2026,
+    Kevin Dunn, Process Improvement using Data, Chapter 5,
     https://learnche.org/pid
 
     Also see
@@ -163,7 +163,7 @@ def grocery(
 
     Source
     ------
-    Kevin Dunn, Process Improvement using Data, Chapter 5, 2010 to 2026,
+    Kevin Dunn, Process Improvement using Data, Chapter 5,
     https://learnche.org/pid
 
     Also see
@@ -249,7 +249,7 @@ def manufacture(
 
     Source
     ------
-    Kevin Dunn, Process Improvement using Data, Chapter 5, 2010 to 2026,
+    Kevin Dunn, Process Improvement using Data, Chapter 5,
     https://learnche.org/pid
 
     Also see

@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 
 """Uniform sampling of a region given by bounds and inequalities, however thin it is.
 

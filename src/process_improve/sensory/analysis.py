@@ -1,4 +1,4 @@
-"""(c) Kevin Dunn, 2010-2026. MIT License.
+"""(c) Kevin Dunn. MIT License.
 
 Relate descriptive panel attributes to the product.
 

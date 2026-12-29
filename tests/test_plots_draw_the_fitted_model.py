@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Each plot of a fitted model draws that model's own prediction.
 
 The oracle is statsmodels, called on the same formula and the same runs in their own units: its

@@ -1,4 +1,4 @@
-"""(c) Kevin Dunn, 2010-2026. MIT License.
+"""(c) Kevin Dunn. MIT License.
 
 Preconditions for panel analysis: can this attribute be modeled at all?
 

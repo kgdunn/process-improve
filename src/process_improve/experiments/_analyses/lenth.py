@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Lenth's method (PSE) for unreplicated factorials (ENG-02).
 
 Lenth (1989), "Quick and easy analysis of unreplicated factorials", Technometrics

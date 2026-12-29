@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """The book's graph of experimental-design terms, queried in Cypher.
 
 *Process Improvement using Data* names 237 terms of the design and analysis of experiments

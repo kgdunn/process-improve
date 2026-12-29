@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """MCP tool wrapper: ``open_in_factorial``, a link that opens a study's brief in the browser app."""
 
 from __future__ import annotations

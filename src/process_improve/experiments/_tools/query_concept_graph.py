@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """MCP tool wrapper: ``query_concept_graph``, the book's graph of design terms, queried in Cypher."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""The next runs of a study from a model of every run so far: expected improvement on a Gaussian process.
 
 After each round the question is which runs come next. Where the response is close to a quadratic

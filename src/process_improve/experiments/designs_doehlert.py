@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 
 """Doehlert (uniform shell) designs: a quadratic design that can be moved, or given another factor.
 

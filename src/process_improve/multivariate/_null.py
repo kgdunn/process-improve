@@ -1,4 +1,4 @@
-r"""(c) Kevin Dunn, 2010-2026. MIT License.
+r"""(c) Kevin Dunn. MIT License.
 
 Permutation nulls that respond to signal, and a hypergeometric enrichment test.
 

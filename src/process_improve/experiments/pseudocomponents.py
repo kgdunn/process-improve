@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Pseudocomponents: a mixture region with lower or upper bounds, put back on the whole simplex.
 
 When each component :math:`i` of a mixture must be at least :math:`L_i`, the blends that remain form

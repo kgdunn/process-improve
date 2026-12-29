@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """MCP tool wrapper: ``fit_gaussian_process``, a model of a computer experiment, or of runs no quadratic fits."""
 
 from __future__ import annotations

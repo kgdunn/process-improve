@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 
 """Exact geometry of the coded box ``[-1, 1]^k`` cut by linear inequalities.
 

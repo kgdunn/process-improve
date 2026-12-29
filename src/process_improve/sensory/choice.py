@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Discrete choice experiments: the design of the choice sets, and the conditional logit fit.
 
 A respondent sees a set of product profiles and picks one. Under the conditional (multinomial)

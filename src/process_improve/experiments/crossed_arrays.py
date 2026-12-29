@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Crossed arrays for robust design: an inner array of controllable factors run at every point of an outer array.
 
 In a robust-design study (Taguchi; Montgomery, *Design and Analysis of Experiments*, chapter 12) the

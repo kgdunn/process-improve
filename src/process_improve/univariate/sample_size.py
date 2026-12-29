@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Sample size and power: how many observations a test needs, worked before the data exist.
 
 A function here describes one family of tests: :func:`mean_test_power` the t-tests of means,

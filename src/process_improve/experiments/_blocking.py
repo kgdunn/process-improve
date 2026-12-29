@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 
 """Assign the runs of a design to blocks so that block differences disturb the factor effects least.
 

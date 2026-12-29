@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 
 """How the text of an expression is read, shared by the parsers of constraints, of formulas and of recipe filters.
 

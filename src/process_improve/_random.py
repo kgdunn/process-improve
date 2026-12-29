@@ -1,4 +1,4 @@
-"""(c) Kevin Dunn, 2010-2026. MIT License.
+"""(c) Kevin Dunn. MIT License.
 
 Shared ``random_state`` resolver used by every public function in the
 package that touches an RNG.

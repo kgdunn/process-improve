@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Model-level plots for batchwise-unfolded (multiway) PCA and PLS of batch data.
 
 These complement the batch score / SPE / T2 plots, which are inherited from the

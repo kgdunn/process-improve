@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""A design and its run order, chosen together within a budget for runs and for changes of costly factors.
 
 Each run costs ``run_cost``, and each change of a costly factor's level, from one run to the next, costs that

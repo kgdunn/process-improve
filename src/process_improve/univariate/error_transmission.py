@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Error transmission: how the errors of measured quantities pass into a quantity worked out from them.
 
 A quantity :math:`y = f(x_1, \dots, x_k)` worked out from measured quantities carries their

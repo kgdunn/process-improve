@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Split-plot optimal designs, found by coordinate exchange on the GLS information matrix.
 
 In a split-plot design the hard-to-change factors are set once for each *whole plot*, a group of

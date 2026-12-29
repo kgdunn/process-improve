@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Scaling and centering helpers for the multivariate package (ENG-01).
 
 Holds :class:`MCUVScaler` (mean-center, unit-variance; the preferred scaler for

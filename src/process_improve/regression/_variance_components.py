@@ -1,4 +1,4 @@
-r"""(c) Kevin Dunn, 2010-2026. MIT License.
+r"""(c) Kevin Dunn. MIT License.
 
 REML for a linear model with crossed random intercepts, and Satterthwaite F-tests.
 

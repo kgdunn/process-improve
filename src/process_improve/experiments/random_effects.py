@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Random effects: variance components by REML, expected mean squares, and intervals of a one-way random model.
 
 A factor is *random* when its levels are a sample of a larger population (the parts of a gauge

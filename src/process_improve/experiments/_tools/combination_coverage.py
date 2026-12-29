@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """MCP tool wrapper: ``combination_coverage``, the combinations a set of runs holds, and those only in failing runs."""
 
 from __future__ import annotations

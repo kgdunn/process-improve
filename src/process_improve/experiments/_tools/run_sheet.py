@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """MCP tool wrappers: ``write_run_sheet`` and ``read_run_sheet``, a design out to the lab and its results back."""
 
 from __future__ import annotations

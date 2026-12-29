@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 
 """The fraction of the coded box ``[-1, 1]^k`` that curved limits leave, by quadrature (#810 item 1).
 

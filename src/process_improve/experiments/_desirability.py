@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Desirability functions, shared by the optimizer and the plots.
 
 A goal has one of two shapes. ``"linear"``, the default, is the ramp of Derringer and

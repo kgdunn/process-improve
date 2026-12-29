@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """The project file: a source file, its recipe, its model variants and saved selections, in one zip.
 
 =========================  ====================================================================

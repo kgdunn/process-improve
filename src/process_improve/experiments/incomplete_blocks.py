@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Balanced incomplete block designs: construct them, and the intrablock, interblock and combined estimates.
 
 In a balanced incomplete block design (BIBD) each of :math:`b` blocks holds :math:`k` of the

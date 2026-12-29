@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Residual diagnostics: normality, independence, homoscedasticity (ENG-02)."""
 
 from __future__ import annotations

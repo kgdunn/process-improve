@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Curvature test: center-point mean against factorial-point mean (ENG-02).
 
 The single-degree-of-freedom test of Montgomery (*Design and Analysis of

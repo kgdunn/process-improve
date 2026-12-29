@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 
 """Designs of least integrated mean squared prediction error (IMSE) for a Gaussian-process model.
 

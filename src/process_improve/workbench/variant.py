@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """A model variant over a recipe's table: what is modeled, and which rows it leaves out.
 
 A :class:`Variant` names the model (PCA or PLS), its number of components, the X and

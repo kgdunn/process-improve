@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """Prediction intervals and confirmation-run testing (ENG-02).
 
 When the response was transformed, the model, and so every prediction and interval,

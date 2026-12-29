@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """Mid-course correction of a running batch with a latent-variable model.
 
 At a decision point during a batch, the initial conditions and the

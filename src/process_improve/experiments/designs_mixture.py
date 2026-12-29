@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 
 """Mixture designs: simplex-lattice and simplex-centroid points sized to the Scheffé model.
 

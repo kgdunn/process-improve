@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """MCP tool wrapper: ``yates_table``, Yates's algorithm on a full two- or three-level factorial, and its reverse."""
 
 from __future__ import annotations

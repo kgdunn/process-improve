@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Part-worths that differ from respondent to respondent: the mixed logit model.
 
 :func:`~process_improve.sensory.choice.choice_analysis` fits one set of part-worths to every

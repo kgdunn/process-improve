@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Yates's algorithm for a two-level factorial, the algorithm run in reverse, and its form for a three-level one.
 
 Yates's algorithm turns the responses of a full :math:`2^k` factorial, written in standard

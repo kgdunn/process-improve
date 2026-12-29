@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Segments of respondents, each with part-worths of its own: the latent class logit model.
 
 :func:`~process_improve.sensory.mixed_logit.choice_mixed_logit` spreads the respondents' part-worths

@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License. Based on own private work over the years.
+# (c) Kevin Dunn. MIT License. Based on own private work over the years.
 """T-PLS (PLS for T-shaped data structures) estimator and its data container (ENG-01).
 
 Holds :class:`DataFrameDict`, the container for the partitionable (Z, F) and

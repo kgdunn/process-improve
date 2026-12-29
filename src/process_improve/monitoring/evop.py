@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Evolutionary operation (EVOP): the calculation sheet of a :math:`2^2` design with a center point.
 
 In evolutionary operation a full-scale process runs, cycle after cycle, at five conditions close to

@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Least squares for a model that is nonlinear in its parameters, with the usual inference.
 
 The model :math:`y = f(x; \theta) + \varepsilon` is fitted by minimizing the residual sum of squares

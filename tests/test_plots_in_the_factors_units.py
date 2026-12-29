@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """A plot of a fitted model does not depend on the units its factors, its fit or its runs are in.
 
 The plots draw a model over the coded range of its factors. The coefficients of a fit in actual units

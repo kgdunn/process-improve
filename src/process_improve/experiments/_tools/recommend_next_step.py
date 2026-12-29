@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 """MCP tool wrapper: ``recommend_next_step``, the next round of a study from its results."""
 
 from __future__ import annotations

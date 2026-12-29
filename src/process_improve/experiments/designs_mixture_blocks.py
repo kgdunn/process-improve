@@ -1,4 +1,4 @@
-# (c) Kevin Dunn, 2010-2026. MIT License.
+# (c) Kevin Dunn. MIT License.
 r"""Mixture designs in orthogonal blocks, built from mated Latin squares.
 
 A block effect leaves the coefficients of a Scheffé model unchanged when every block holds the
