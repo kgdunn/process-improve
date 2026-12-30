@@ -29,6 +29,7 @@ only compute a number.
 from __future__ import annotations
 
 import ast
+import contextlib
 import functools
 import itertools
 import keyword
@@ -44,6 +45,7 @@ import pandas as pd
 from scipy.optimize import linprog
 from scipy.stats import qmc
 
+from process_improve._linalg import safe_inverse
 from process_improve._random import check_random_state
 from process_improve.experiments._count_rules import (
     CountRule,
@@ -2109,7 +2111,9 @@ def _trade_values(
     """
     leaving, coming = trades
     values = np.empty(len(leaving))
-    m_inv = np.linalg.inv(info) if np.linalg.cond(info) < _WELL_CONDITIONED else None
+    m_inv: np.ndarray | None = None
+    with contextlib.suppress(np.linalg.LinAlgError):  # singular, or close to it: m_inv stays None
+        m_inv = safe_inverse(info, cond_limit=_WELL_CONDITIONED)
     chunk = max(1, _TRADE_ENTRIES // info.shape[0] ** 2)
     for start in range(0, len(leaving), chunk):
         old, new = f_cand[leaving[start : start + chunk]], f_cand[coming[start : start + chunk]]
