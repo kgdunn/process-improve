@@ -434,6 +434,35 @@ class TestTradesOfBlocks:
         assert max(values) == pytest.approx(criterion.value(x.T @ x), abs=1e-12)
         assert _interchange_blocks(f_cand, f_fixed, rows, criterion) is None
 
+    @pytest.mark.parametrize("name", _CRITERIA)
+    def test_none_when_every_trade_confounds_a_factor(self, name: str) -> None:
+        """A 2^2 factorial in two blocks of two, the interaction confounded: any trade confounds a main effect."""
+        corners = np.array(list(itertools.product((-1.0, 1.0), repeat=2)))
+        f = np.column_stack([np.ones(4), corners])
+        f_cand, f_fixed, _, segment = _blocked_start(f, (2, 2), np.random.default_rng(0))
+        rows = np.array([0, 3, 4 + 1, 4 + 2])
+        assert _condition_number(f_cand, f_fixed, rows) == pytest.approx(1.0)
+        criterion = _blocked_criterion(name, f, f_cand, segment)
+        assert all(value == -np.inf for value, _ in _trade_values(f_cand, f_fixed, rows, criterion))
+        assert _interchange_blocks(f_cand, f_fixed, rows, criterion) is None
+
+    @pytest.mark.parametrize("name", _CRITERIA)
+    @pytest.mark.parametrize("seed", [1, 5, 8, 9, 12])
+    def test_trades_that_leave_a_singular_design(self, name: str, seed: int) -> None:
+        """Six runs at the corners of a square for four terms and a block: two of the nine trades cannot be fitted."""
+        f = _interaction_rows(np.array(list(itertools.product((-1.0, 1.0), repeat=2))))
+        f_cand, f_fixed, rows, segment = _blocked_start(f, (3, 3), np.random.default_rng(seed))
+        assert _condition_number(f_cand, f_fixed, rows) < 20
+        criterion = _blocked_criterion(name, f, f_cand, segment)
+        assert sum(value == -np.inf for value, _ in _trade_values(f_cand, f_fixed, rows, criterion)) == 2
+        expected = _one_by_one(f_cand, f_fixed, rows, criterion)
+        assert (expected is None) == (seed in (5, 8))
+        result = _interchange_blocks(f_cand, f_fixed, rows, criterion)
+        if expected is None:
+            assert result is None
+        else:
+            np.testing.assert_array_equal(result, expected)
+
     @pytest.mark.parametrize("name", ["A", "I"])
     def test_none_when_no_trade_repairs_the_start(self, name: str) -> None:
         """Runs at two points cannot estimate a model of seven terms, whichever blocks they are in."""
