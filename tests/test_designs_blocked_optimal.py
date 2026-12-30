@@ -374,11 +374,30 @@ class TestTradesOfBlocks:
             points, pools = _confounded_points(rng, off)
             f = _interaction_rows(points)
             f_cand, f_fixed, rows, segment = _blocked_start(f, sizes, rng, n_fixed=n_fixed, pools=pools[: len(sizes)])
-            assert _condition_number(f_cand, f_fixed, rows) > (1e12 if off == 0 else 0.01 / off**2)
+            assert _condition_number(f_cand, f_fixed, rows) > (1e12 if off == 0 else 0.1 / off**2)
             criterion = _blocked_criterion(name, f, f_cand, segment)
             expected = _one_by_one(f_cand, f_fixed, rows, criterion)
             assert expected is not None
             assert np.linalg.matrix_rank(np.vstack([f_fixed, f_cand[expected]])) == f_cand.shape[1]
+            np.testing.assert_array_equal(_interchange_blocks(f_cand, f_fixed, rows, criterion), expected)
+
+    @pytest.mark.parametrize("name", _CRITERIA)
+    @pytest.mark.parametrize("sizes", _BLOCK_SIZES)
+    @pytest.mark.parametrize("n_fixed", [0, 3])
+    @pytest.mark.parametrize("grid", [False, True])
+    def test_a_factor_partly_confounded_with_the_blocks(
+        self, name: str, sizes: tuple[int, ...], n_fixed: int, grid: bool
+    ) -> None:
+        """Off by 0.1: a condition number above 1e3, and still low enough to score the trades through the inverse."""
+        for seed in (2, 9, 36):
+            rng = np.random.default_rng(seed)
+            points, pools = _confounded_points(rng, 0.1, grid=grid)
+            f = _interaction_rows(points)
+            f_cand, f_fixed, rows, segment = _blocked_start(f, sizes, rng, n_fixed=n_fixed, pools=pools[: len(sizes)])
+            assert 1e3 < _condition_number(f_cand, f_fixed, rows) < search._WELL_CONDITIONED
+            criterion = _blocked_criterion(name, f, f_cand, segment)
+            expected = _one_by_one(f_cand, f_fixed, rows, criterion)
+            assert expected is not None
             np.testing.assert_array_equal(_interchange_blocks(f_cand, f_fixed, rows, criterion), expected)
 
     @pytest.mark.parametrize("name", _CRITERIA)

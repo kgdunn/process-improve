@@ -2012,10 +2012,11 @@ def _climb(f_cand: np.ndarray, f_fixed: np.ndarray, rows: np.ndarray, criterion:
 
 #: Largest condition number of ``X'X`` at which the trades of two runs' blocks are scored through its inverse
 #: (:func:`_trade_values`). Above it each traded ``X'X`` is scored whole. The values through the inverse are off
-#: by rounding that grows with the square of the condition number for A and I: under ``1e-12`` of the value
-#: here, ``1e-9`` (the size of a tie, ``_TIE``) at about ``3e4``, and ``1e-3`` at ``1e7``. Quadratic models in
-#: coded units stay under it up to eight factors (A and I near 100, D at 100 to 700).
-_WELL_CONDITIONED = 1e3
+#: by rounding that grows with the square of the condition number for A and I: at most ``4e-11`` of the value
+#: here (D: ``4e-12``), ``1e-9`` (the size of a tie, ``_TIE``) at about ``3e4``, and ``1e-3`` at ``1e7``.
+#: Quadratic models in coded units stay under it in the designs measured: A and I near 100, D from 100 at
+#: five factors to 1,700 at ten.
+_WELL_CONDITIONED = 1e4
 #: Entries of the traded ``X'X`` matrices held at a time when the trades are scored: about 16 MB.
 _TRADE_ENTRIES = 2_000_000
 #: A trade takes two rows out of ``X`` and puts two in: ``X'X`` changes by ``U' C U`` with this ``C``.
