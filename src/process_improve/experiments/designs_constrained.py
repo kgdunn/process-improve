@@ -2010,9 +2010,9 @@ def _climb(f_cand: np.ndarray, f_fixed: np.ndarray, rows: np.ndarray, criterion:
 
 #: Largest condition number of ``X'X`` at which the trades of two runs' blocks are scored through its inverse
 #: (:func:`_trade_values`). Above it each traded ``X'X`` is scored whole. The values through the inverse are off
-#: by rounding that grows with the square of the condition number for A and I: about ``1e-11`` of the value
-#: here, ``1e-9`` (the size of a tie, ``_TIE``) ten times higher, and ``1e-3`` at ``1e7``. A response surface
-#: design in coded units is at 40 to 200.
+#: by rounding that grows with the square of the condition number for A and I: under ``1e-12`` of the value
+#: here, ``1e-9`` (the size of a tie, ``_TIE``) at about ``3e4``, and ``1e-3`` at ``1e7``. Quadratic models in
+#: coded units stay under it up to eight factors (A and I near 100, D at 100 to 700).
 _WELL_CONDITIONED = 1e3
 #: Entries of the traded ``X'X`` matrices held at a time when the trades are scored: about 16 MB.
 _TRADE_ENTRIES = 2_000_000
@@ -2055,10 +2055,11 @@ def _interchange_blocks(
     copy, point = np.divmod(rows, n_points)
     x = np.vstack([f_fixed, f_cand[rows]])
     info = x.T @ x
+    current = criterion.value(info)
     pairs = np.argwhere(copy[:, None] < copy[None, :])  # every pair of runs in two blocks, one pair per row
     moved = point[pairs] + n_points * copy[pairs[:, ::-1]]  # each run of a pair at its point in the other's block
-    values = _trade_values(info, f_cand, (rows[pairs], moved), criterion)
-    best, best_value = None, criterion.value(info) + 1e-9
+    values = _trade_values(info, current, f_cand, (rows[pairs], moved), criterion)
+    best, best_value = None, current + 1e-9
     for trade in np.flatnonzero(values > best_value):
         if _improves(float(values[trade]), best_value, floor=_tie_floor(criterion)):  # of trades that tie, the first
             best, best_value = trade, float(values[trade])  # (#1169)
@@ -2070,7 +2071,7 @@ def _interchange_blocks(
 
 
 def _trade_values(
-    info: np.ndarray, f_cand: np.ndarray, trades: tuple[np.ndarray, np.ndarray], criterion: Criterion
+    info: np.ndarray, current: float, f_cand: np.ndarray, trades: tuple[np.ndarray, np.ndarray], criterion: Criterion
 ) -> np.ndarray:
     """Return the value of ``criterion`` after each trade of two runs' blocks (:func:`_interchange_blocks`).
 
@@ -2091,6 +2092,8 @@ def _trade_values(
     ----------
     info : np.ndarray
         ``M = X'X`` of the design before a trade.
+    current : float
+        The value of ``criterion`` for ``info``.
     f_cand : np.ndarray
         Model rows of the candidates.
     trades : tuple[np.ndarray, np.ndarray]
@@ -2106,7 +2109,6 @@ def _trade_values(
     """
     leaving, coming = trades
     values = np.empty(len(leaving))
-    current = criterion.value(info)
     m_inv = np.linalg.inv(info) if np.linalg.cond(info) < _WELL_CONDITIONED else None
     chunk = max(1, _TRADE_ENTRIES // info.shape[0] ** 2)
     for start in range(0, len(leaving), chunk):
