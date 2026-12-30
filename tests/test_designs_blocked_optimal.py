@@ -17,8 +17,14 @@ import pandas as pd
 import pytest
 
 from process_improve.experiments import Factor, analyze_experiment, generate_design
+from process_improve.experiments import designs_constrained as search
 from process_improve.experiments._blocking import exchange_blocks
-from process_improve.experiments.designs_constrained import _spread_over_blocks, block_columns
+from process_improve.experiments.designs_constrained import (
+    Criterion,
+    _interchange_blocks,
+    _spread_over_blocks,
+    block_columns,
+)
 
 
 def _factors(k: int) -> list[Factor]:
@@ -249,3 +255,184 @@ def test_starts_are_dealt_out_to_the_blocks() -> None:
     rows = _spread_over_blocks(np.array([13, 24, 5, 27]), segment)
     np.testing.assert_array_equal(rows, [3, 14, 25, 7])
     np.testing.assert_array_equal(segment[rows], [1, 2, 3, 1])
+
+
+def _interaction_rows(x: np.ndarray) -> np.ndarray:
+    """Return the model rows with two-factor interactions: intercept, main effects, interactions."""
+    return _quadratic_rows(x)[:, : -x.shape[1]]
+
+
+def _blocked_start(
+    f: np.ndarray, sizes: tuple[int, ...], rng: np.random.Generator, *, n_fixed: int = 0, pools: list | None = None
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return the candidates, the fixed rows, a start and the candidates' blocks, laid out as the search lays them.
+
+    Each block the free runs fill has a copy of the model rows ``f`` with that block's columns; the fixed runs are
+    a first block of their own. Block ``b`` of the start holds ``sizes[b]`` runs drawn from the points ``pools[b]``
+    (any point without ``pools``), and the runs are dealt to the blocks in turn, as the search deals a start.
+    """
+    n_points, n_free = len(f), len(sizes)
+    n_blocks = n_free + bool(n_fixed)
+    segment = np.repeat(np.arange(n_blocks - n_free, n_blocks), n_points)
+    f_cand = np.hstack([np.tile(f, (n_free, 1)), block_columns(segment, n_blocks)])
+    pools = pools or [np.arange(n_points)] * n_free
+    rows = np.concatenate([b * n_points + rng.choice(pools[b], size) for b, size in enumerate(sizes)])
+    dealt = np.argsort(np.concatenate([np.arange(size) for size in sizes]), kind="stable")
+    f_fixed = np.hstack([f[rng.choice(pools[0], n_fixed)], block_columns(np.zeros(n_fixed, dtype=int), n_blocks)])
+    return f_cand, f_fixed, rows[dealt], segment
+
+
+def _blocked_criterion(name: str, f: np.ndarray, f_cand: np.ndarray, segment: np.ndarray) -> Criterion:
+    """Return the D, A or I criterion for model rows ``f`` run in the blocks of ``f_cand``."""
+    criterion = {"D": Criterion.d(), "A": Criterion.a(f.shape[1]), "I": Criterion.i(f)}[name]
+    return criterion.blocked(f_cand.shape[1] - f.shape[1], segment)
+
+
+def _trade_values(f_cand: np.ndarray, f_fixed: np.ndarray, rows: np.ndarray, criterion: Criterion) -> list:
+    """Return ``(value, rows)`` for every trade of two runs' blocks, in the order of the pairs, each scored whole."""
+    n_points = len(criterion.segment) // len(np.unique(criterion.segment))
+    block, point = np.divmod(rows, n_points)
+    trades = []
+    for i, k in itertools.product(range(len(rows)), repeat=2):
+        if block[i] < block[k]:
+            traded = rows.copy()
+            traded[[i, k]] = point[[i, k]] + n_points * block[[k, i]]
+            x = np.vstack([f_fixed, f_cand[traded]])
+            trades.append((criterion.value(x.T @ x), traded))
+    return trades
+
+
+def _one_by_one(f_cand: np.ndarray, f_fixed: np.ndarray, rows: np.ndarray, criterion: Criterion) -> np.ndarray | None:
+    """Return ``rows`` after the best trade of two runs' blocks, found one trade at a time; None if none gains.
+
+    The plain search ``_interchange_blocks`` must agree with. A trade is taken when it beats the best so far by
+    more than rounding (``1e-9``, relative above 1), so of trades that tie the first is made, and the first one
+    taken must gain more than ``1e-9``.
+    """
+    x = np.vstack([f_fixed, f_cand[rows]])
+    best, best_value = None, criterion.value(x.T @ x) + 1e-9
+    for value, traded in _trade_values(f_cand, f_fixed, rows, criterion):
+        beats = value > best_value + 1e-9 * max(1.0, abs(best_value)) if np.isfinite(best_value) else value > best_value
+        if beats:
+            best, best_value = traded, value
+    return best
+
+
+def _confounded_points(rng: np.random.Generator, off: float) -> tuple[np.ndarray, list]:
+    """Return 30 points in 3 factors, none at whole numbers, and each block's points: the first factor low or high.
+
+    A start that takes block 1 and 3 from the low points and block 2 from the high ones has the first factor
+    confounded with its blocks, exactly when ``off`` is 0 and nearly so when it scatters the two levels a little.
+    """
+    points = rng.uniform(-1, 1, (30, 3))
+    level = rng.uniform(0.2, 0.9)
+    points[:, 0] = np.where(np.arange(30) % 2, level, -level) * (1 + off * rng.uniform(-1, 1, 30))
+    low, high = np.flatnonzero(points[:, 0] < 0), np.flatnonzero(points[:, 0] > 0)
+    return points, [low, high, low]
+
+
+_CRITERIA = ("D", "A", "I")
+_BLOCK_SIZES = ((8, 8), (10, 6), (6, 5, 5))
+
+
+class TestTradesOfBlocks:
+    """The trade of two runs' blocks the search makes is the one a search of the trades one by one makes."""
+
+    @pytest.mark.parametrize("name", _CRITERIA)
+    @pytest.mark.parametrize("sizes", _BLOCK_SIZES)
+    @pytest.mark.parametrize("n_fixed", [0, 3])
+    def test_a_sound_start(self, name: str, sizes: tuple[int, ...], n_fixed: int) -> None:
+        """Runs anywhere in any block, in blocks of equal and unequal size, with and without fixed runs."""
+        for seed in range(3):
+            rng = np.random.default_rng(seed)
+            f = _interaction_rows(rng.uniform(-1, 1, (30, 3)))
+            f_cand, f_fixed, rows, segment = _blocked_start(f, sizes, rng, n_fixed=n_fixed)
+            criterion = _blocked_criterion(name, f, f_cand, segment)
+            expected = _one_by_one(f_cand, f_fixed, rows, criterion)
+            assert expected is not None
+            np.testing.assert_array_equal(_interchange_blocks(f_cand, f_fixed, rows, criterion), expected)
+
+    @pytest.mark.parametrize("name", _CRITERIA)
+    @pytest.mark.parametrize("sizes", _BLOCK_SIZES)
+    @pytest.mark.parametrize("n_fixed", [0, 3])
+    @pytest.mark.parametrize("off", [0.0, 1e-5, 1e-3])
+    def test_a_factor_confounded_with_the_blocks(
+        self, name: str, sizes: tuple[int, ...], n_fixed: int, off: float
+    ) -> None:
+        """A start whose ``X'X`` is singular, or nearly so (off by 1e-5 and 1e-3): the trade made repairs it."""
+        for seed in range(3):
+            rng = np.random.default_rng(seed)
+            points, pools = _confounded_points(rng, off)
+            f = _interaction_rows(points)
+            f_cand, f_fixed, rows, segment = _blocked_start(f, sizes, rng, n_fixed=n_fixed, pools=pools[: len(sizes)])
+            start = np.vstack([f_fixed, f_cand[rows]])
+            assert np.linalg.cond(start.T @ start) > (1e12 if off == 0 else 0.01 / off**2)
+            criterion = _blocked_criterion(name, f, f_cand, segment)
+            expected = _one_by_one(f_cand, f_fixed, rows, criterion)
+            assert expected is not None
+            assert np.linalg.matrix_rank(np.vstack([f_fixed, f_cand[expected]])) == f_cand.shape[1]
+            np.testing.assert_array_equal(_interchange_blocks(f_cand, f_fixed, rows, criterion), expected)
+
+    @pytest.mark.parametrize("name", _CRITERIA)
+    @pytest.mark.parametrize("confounded", [False, True])
+    def test_of_trades_that_tie_the_first_is_made(self, name: str, confounded: bool) -> None:
+        """On a grid many trades are equally good: the first of them, in the order of the pairs, is the one made."""
+        grid = np.array(list(itertools.product((-1.0, 0.0, 1.0), repeat=2)))
+        f = _interaction_rows(grid)
+        low, high = np.flatnonzero(grid[:, 0] < 0), np.flatnonzero(grid[:, 0] > 0)
+        for seed in (0, 1, 2, 5, 7, 9):  # starts that a trade improves, with two or more trades the best
+            rng = np.random.default_rng(seed)
+            pools = [low, high] if confounded else None
+            f_cand, f_fixed, rows, segment = _blocked_start(f, (6, 6), rng, pools=pools)
+            criterion = _blocked_criterion(name, f, f_cand, segment)
+            trades = _trade_values(f_cand, f_fixed, rows, criterion)
+            values = np.array([value for value, _ in trades])
+            tied = np.flatnonzero(values >= values.max() - 1e-9)
+            assert len(tied) > 1
+            np.testing.assert_array_equal(_one_by_one(f_cand, f_fixed, rows, criterion), trades[tied[0]][1])
+            np.testing.assert_array_equal(_interchange_blocks(f_cand, f_fixed, rows, criterion), trades[tied[0]][1])
+
+    @pytest.mark.parametrize("name", _CRITERIA)
+    def test_none_when_no_trade_gains(self, name: str) -> None:
+        """Each block holds the four corners: a trade of the same corner changes nothing, and any other loses."""
+        corners = np.array(list(itertools.product((-1.0, 1.0), repeat=2)))
+        f = np.column_stack([np.ones(4), corners])
+        f_cand, f_fixed, _, segment = _blocked_start(f, (4, 4), np.random.default_rng(0))
+        rows = np.arange(8)
+        criterion = _blocked_criterion(name, f, f_cand, segment)
+        values = [value for value, _ in _trade_values(f_cand, f_fixed, rows, criterion)]
+        x = f_cand[rows]
+        assert max(values) == pytest.approx(criterion.value(x.T @ x), abs=1e-12)
+        assert _interchange_blocks(f_cand, f_fixed, rows, criterion) is None
+
+    @pytest.mark.parametrize("name", ["A", "I"])
+    def test_none_when_no_trade_repairs_the_start(self, name: str) -> None:
+        """Runs at two points cannot estimate a model of seven terms, whichever blocks they are in."""
+        rng = np.random.default_rng(0)
+        f = _interaction_rows(rng.uniform(-1, 1, (30, 3)))
+        f_cand, f_fixed, rows, segment = _blocked_start(f, (8, 8), rng, pools=[np.array([0, 1])] * 2)
+        criterion = _blocked_criterion(name, f, f_cand, segment)
+        assert _interchange_blocks(f_cand, f_fixed, rows, criterion) is None
+
+    @pytest.mark.parametrize("name", _CRITERIA)
+    def test_none_when_the_new_runs_fill_one_block(self, name: str) -> None:
+        """Runs added to fixed runs in one new block have no other block to trade with."""
+        rng = np.random.default_rng(0)
+        f = _interaction_rows(rng.uniform(-1, 1, (30, 3)))
+        f_cand, f_fixed, rows, segment = _blocked_start(f, (8,), rng, n_fixed=6)
+        criterion = _blocked_criterion(name, f, f_cand, segment)
+        assert _interchange_blocks(f_cand, f_fixed, rows, criterion) is None
+
+    @pytest.mark.parametrize("name", _CRITERIA)
+    @pytest.mark.parametrize("off", [0.0, 1e-3])
+    def test_trades_scored_a_few_at_a_time(self, name: str, off: float, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The trades are scored in chunks to bound the memory: chunks of 7 trades give the trade one chunk gives."""
+        rng = np.random.default_rng(1)
+        points, pools = _confounded_points(rng, off)
+        f = _interaction_rows(points)
+        f_cand, f_fixed, rows, segment = _blocked_start(f, (6, 5, 5), rng, n_fixed=3, pools=pools)
+        criterion = _blocked_criterion(name, f, f_cand, segment)
+        expected = _interchange_blocks(f_cand, f_fixed, rows, criterion)
+        np.testing.assert_array_equal(expected, _one_by_one(f_cand, f_fixed, rows, criterion))
+        monkeypatch.setattr(search, "_TRADE_ENTRIES", 7 * f_cand.shape[1] ** 2)
+        np.testing.assert_array_equal(_interchange_blocks(f_cand, f_fixed, rows, criterion), expected)
