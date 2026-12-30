@@ -2009,8 +2009,11 @@ def _climb(f_cand: np.ndarray, f_fixed: np.ndarray, rows: np.ndarray, criterion:
 
 
 #: Largest condition number of ``X'X`` at which the trades of two runs' blocks are scored through its inverse
-#: (:func:`_trade_values`). Above it each traded ``X'X`` is scored whole.
-_WELL_CONDITIONED = 1e8
+#: (:func:`_trade_values`). Above it each traded ``X'X`` is scored whole. The values through the inverse are off
+#: by rounding that grows with the square of the condition number for A and I: about ``1e-11`` of the value
+#: here, ``1e-9`` (the size of a tie, ``_TIE``) ten times higher, and ``1e-3`` at ``1e7``. A response surface
+#: design in coded units is at 40 to 200.
+_WELL_CONDITIONED = 1e3
 #: Entries of the traded ``X'X`` matrices held at a time when the trades are scored: about 16 MB.
 _TRADE_ENTRIES = 2_000_000
 #: A trade takes two rows out of ``X`` and puts two in: ``X'X`` changes by ``U' C U`` with this ``C``.
@@ -2076,9 +2079,10 @@ def _trade_values(
     through ``M^-1`` with a 4 x 4 determinant or solve in place of a full one (:func:`_trade_gains`).
 
     When a factor is confounded with the blocks ``M`` is singular, and a trade is what repairs it: ``M^-1``
-    is then of no use. So above a condition number of ``_WELL_CONDITIONED`` each traded matrix is scored
-    whole (:func:`_traded_values`). The test is the condition number and not a finite value of the
-    criterion: D has no rank check, and rounding can give a singular matrix a finite ``log det``.
+    is then of no use, and close to singular it scores the trades to too few digits to rank them. So above
+    a condition number of ``_WELL_CONDITIONED`` each traded matrix is scored whole
+    (:func:`_traded_values`). The test is the condition number and not a finite value of the criterion: D
+    has no rank check, and rounding can give a singular matrix a finite ``log det``.
 
     The trades are scored in chunks, which bounds the memory: one ``p x p`` matrix per trade is held when
     they are scored whole.

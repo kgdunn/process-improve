@@ -288,6 +288,12 @@ def _blocked_criterion(name: str, f: np.ndarray, f_cand: np.ndarray, segment: np
     return criterion.blocked(f_cand.shape[1] - f.shape[1], segment)
 
 
+def _condition_number(f_cand: np.ndarray, f_fixed: np.ndarray, rows: np.ndarray) -> float:
+    """Return the condition number of ``X'X`` for the fixed rows and the ``rows`` of the candidates."""
+    x = np.vstack([f_fixed, f_cand[rows]])
+    return float(np.linalg.cond(x.T @ x))
+
+
 def _trade_values(f_cand: np.ndarray, f_fixed: np.ndarray, rows: np.ndarray, criterion: Criterion) -> list:
     """Return ``(value, rows)`` for every trade of two runs' blocks, in the order of the pairs, each scored whole."""
     n_points = len(criterion.segment) // len(np.unique(criterion.segment))
@@ -318,14 +324,16 @@ def _one_by_one(f_cand: np.ndarray, f_fixed: np.ndarray, rows: np.ndarray, crite
     return best
 
 
-def _confounded_points(rng: np.random.Generator, off: float) -> tuple[np.ndarray, list]:
-    """Return 30 points in 3 factors, none at whole numbers, and each block's points: the first factor low or high.
+def _confounded_points(rng: np.random.Generator, off: float, *, grid: bool = False) -> tuple[np.ndarray, list]:
+    """Return 30 points in 3 factors and each block's points: those with the first factor low, or high.
 
     A start that takes block 1 and 3 from the low points and block 2 from the high ones has the first factor
     confounded with its blocks, exactly when ``off`` is 0 and nearly so when it scatters the two levels a little.
+    No setting is a whole number, unless the other two factors are on a ``grid`` of three levels: many trades
+    are then equally good, or nearly so.
     """
-    points = rng.uniform(-1, 1, (30, 3))
-    level = rng.uniform(0.2, 0.9)
+    points = rng.choice([-1.0, 0.0, 1.0], (30, 3)) if grid else rng.uniform(-1, 1, (30, 3))
+    level = 1.0 if grid else rng.uniform(0.2, 0.9)
     points[:, 0] = np.where(np.arange(30) % 2, level, -level) * (1 + off * rng.uniform(-1, 1, 30))
     low, high = np.flatnonzero(points[:, 0] < 0), np.flatnonzero(points[:, 0] > 0)
     return points, [low, high, low]
@@ -347,6 +355,7 @@ class TestTradesOfBlocks:
             rng = np.random.default_rng(seed)
             f = _interaction_rows(rng.uniform(-1, 1, (30, 3)))
             f_cand, f_fixed, rows, segment = _blocked_start(f, sizes, rng, n_fixed=n_fixed)
+            assert _condition_number(f_cand, f_fixed, rows) < search._WELL_CONDITIONED
             criterion = _blocked_criterion(name, f, f_cand, segment)
             expected = _one_by_one(f_cand, f_fixed, rows, criterion)
             assert expected is not None
@@ -365,12 +374,31 @@ class TestTradesOfBlocks:
             points, pools = _confounded_points(rng, off)
             f = _interaction_rows(points)
             f_cand, f_fixed, rows, segment = _blocked_start(f, sizes, rng, n_fixed=n_fixed, pools=pools[: len(sizes)])
-            start = np.vstack([f_fixed, f_cand[rows]])
-            assert np.linalg.cond(start.T @ start) > (1e12 if off == 0 else 0.01 / off**2)
+            assert _condition_number(f_cand, f_fixed, rows) > (1e12 if off == 0 else 0.01 / off**2)
             criterion = _blocked_criterion(name, f, f_cand, segment)
             expected = _one_by_one(f_cand, f_fixed, rows, criterion)
             assert expected is not None
             assert np.linalg.matrix_rank(np.vstack([f_fixed, f_cand[expected]])) == f_cand.shape[1]
+            np.testing.assert_array_equal(_interchange_blocks(f_cand, f_fixed, rows, criterion), expected)
+
+    @pytest.mark.parametrize("name", _CRITERIA)
+    @pytest.mark.parametrize("sizes", _BLOCK_SIZES)
+    @pytest.mark.parametrize("n_fixed", [0, 3])
+    def test_a_grid_nearly_confounded_with_the_blocks(self, name: str, sizes: tuple[int, ...], n_fixed: int) -> None:
+        """Off by 1e-3 on a grid, where the best trades differ by 1e-5 or less: ``X'X`` has a condition number of 1e7.
+
+        The inverse of such an ``X'X`` scores the trades of A and I to 3 digits: enough to tell trades of points
+        drawn at random apart, and too few here.
+        """
+        for seed in (0, 2, 6, 8, 9, 11):
+            rng = np.random.default_rng(seed)
+            points, pools = _confounded_points(rng, 1e-3, grid=True)
+            f = _interaction_rows(points)
+            f_cand, f_fixed, rows, segment = _blocked_start(f, sizes, rng, n_fixed=n_fixed, pools=pools[: len(sizes)])
+            assert 1e7 < _condition_number(f_cand, f_fixed, rows) < 1e10
+            criterion = _blocked_criterion(name, f, f_cand, segment)
+            expected = _one_by_one(f_cand, f_fixed, rows, criterion)
+            assert expected is not None
             np.testing.assert_array_equal(_interchange_blocks(f_cand, f_fixed, rows, criterion), expected)
 
     @pytest.mark.parametrize("name", _CRITERIA)
@@ -384,6 +412,7 @@ class TestTradesOfBlocks:
             rng = np.random.default_rng(seed)
             pools = [low, high] if confounded else None
             f_cand, f_fixed, rows, segment = _blocked_start(f, (6, 6), rng, pools=pools)
+            assert (_condition_number(f_cand, f_fixed, rows) > search._WELL_CONDITIONED) == confounded
             criterion = _blocked_criterion(name, f, f_cand, segment)
             trades = _trade_values(f_cand, f_fixed, rows, criterion)
             values = np.array([value for value, _ in trades])
@@ -424,13 +453,16 @@ class TestTradesOfBlocks:
         assert _interchange_blocks(f_cand, f_fixed, rows, criterion) is None
 
     @pytest.mark.parametrize("name", _CRITERIA)
-    @pytest.mark.parametrize("off", [0.0, 1e-3])
-    def test_trades_scored_a_few_at_a_time(self, name: str, off: float, monkeypatch: pytest.MonkeyPatch) -> None:
+    @pytest.mark.parametrize("confounded", [False, True])
+    def test_trades_scored_a_few_at_a_time(self, name: str, confounded: bool, monkeypatch: pytest.MonkeyPatch) -> None:
         """The trades are scored in chunks to bound the memory: chunks of 7 trades give the trade one chunk gives."""
         rng = np.random.default_rng(1)
-        points, pools = _confounded_points(rng, off)
+        points, pools = _confounded_points(rng, 0.0)
         f = _interaction_rows(points)
-        f_cand, f_fixed, rows, segment = _blocked_start(f, (6, 5, 5), rng, n_fixed=3, pools=pools)
+        f_cand, f_fixed, rows, segment = _blocked_start(
+            f, (6, 5, 5), rng, n_fixed=3, pools=pools if confounded else None
+        )
+        assert (_condition_number(f_cand, f_fixed, rows) > search._WELL_CONDITIONED) == confounded
         criterion = _blocked_criterion(name, f, f_cand, segment)
         expected = _interchange_blocks(f_cand, f_fixed, rows, criterion)
         np.testing.assert_array_equal(expected, _one_by_one(f_cand, f_fixed, rows, criterion))
