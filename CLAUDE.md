@@ -276,11 +276,14 @@ because the heading it sits under is what picks the level.
 
 **When the maintainer asks to cut a release**, give this one block to paste, once the release commit is on
 main. Each line runs only if the line before it succeeded, so a failed check stops the rest; nothing in it
-closes the shell. The script is in [`CONTRIBUTING.md`](CONTRIBUTING.md#cutting-a-release).
+closes the shell. The block does not pull: the script reads `origin/main` only, so the clone may be on any
+branch. Its third line stops the block, and shows the difference, when the clone's copy of the script is not
+main's. The script is in [`CONTRIBUTING.md`](CONTRIBUTING.md#cutting-a-release).
 
 ```bash
 cd ~/process-improve &&
-  git pull &&
+  git fetch origin main &&
+  git diff --exit-code --stat origin/main -- tools/tag_release.sh &&
   DRY_RUN=1 tools/tag_release.sh X.Y.Z &&
   tools/tag_release.sh X.Y.Z
 ```
