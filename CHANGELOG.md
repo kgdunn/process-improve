@@ -11,6 +11,2238 @@ those changes.
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-31
+
+### Added
+
+- **`analyze_experiment` names the levels of the model's categories.** Beside `coefficients` and
+  `confidence_intervals` the result has `factor_levels`, each factor of labels (and `Block`) with its levels in the
+  order the contrasts code them, and `numeric_levels`, the same for a numeric factor the formula takes as a category,
+  `C(x)`. With them the model can be evaluated from its result alone, also at the level that no contrast names;
+  the plots of the fitted model, the profiler among them, no longer need `design_data` for that. A result
+  saved without these keys is drawn from the runs in `design_data`, and refused without them.
+- **`read_run_sheet` says when the units it read are a guess.** A sheet does not hold its units, so `units="auto"`
+  works them out from the settings. A coded sheet of a central composite design with axial runs beyond -1 and +1 was
+  read as actual, with a warning that blamed the runs, and one whose ranges all include -1 to +1 was read as actual
+  with none. The rule is unchanged. The result now carries `attrs["units_guessed"]`, the tool's reply
+  `units_guessed`, and the warning names `units="coded"`, which reads both sheets as the design they came from (#1970).
+- **`safe_inverse` can warn before it refuses.** `process_improve._linalg.safe_inverse(matrix, warn_above=1e10)`
+  returns the inverse of an ill-conditioned matrix with an `IllConditionedWarning` that says how many digits are
+  left; without `warn_above` it behaves as before, and refuses only a matrix with no correct digit.
+- **`score_limit(judged_rows="fitted")` and `score_limit(judged_rows="new")`.** The default limit, a
+  Student-t quantile times the standard deviation of the score, is close to right for new rows and
+  too wide for the rows the model was fitted to: with 10 rows it is 2.26 standard deviations, where
+  the 95% limit of a fitted row is 1.80, so 0.5% of the fitted rows lay beyond it and not 5%. The two new
+  limits are the Hotelling's T² limits of one component. The default gives the same limit as before, and
+  its docstring no longer says that it follows from an `F(1, N - 1)` law of the scores (#1971).
+- **An SPE limit for new rows: `spe_limit(judged_rows="new")`.** The limit is fitted to the SPE of
+  the rows the model was fitted to, which are smaller than those of new rows, and it was the only
+  one there was: with 30 rows of 20 variables and 3 components, about 20% of new rows in control lay
+  beyond the 95% limit. The limit for new rows is fitted to `SPE / (1 - leverage)`, close to the SPE
+  of each row left out of the fit, and about 7% lie beyond it (5% with 60 rows). `PCA`, `PLS`, `PLSDA`,
+  `PRM`, `OPLS`, `BatchPCA` and `BatchPLS` take it, and so do `block_spe_limit` and `super_spe_limit` of
+  `MBPCA` and `MBPLS`. The default, `judged_rows="fitted"`, gives the same limit as before (#1971).
+- **`age_col` in `f_agemin`, `f_agemax` and `BatchFeatureExtractor`** names the column that holds the time or the
+  sample number within the batch, and the feature is then that column's value where the tag is lowest or highest. In
+  the two functions it can name a level of the index too. Without it the feature is the index label, as before: for
+  three equal batches of 6 samples that peak at sample 2, stacked under one running index, 2, 8 and 14. When the
+  integer labels never repeat from one batch to the next, a `UserWarning` now says that they are the rows' labels in
+  the whole frame, not ages within the batch (#1984).
+- **`choice_mixed_logit` says how well it knows its log-likelihood.** The likelihood is simulated, so another
+  `random_state` gives another value: ten seeds spread over 1.6 units on one study at the default 500 draws, and
+  nothing said so. The result has a new key, `log_likelihood_std_error`, from ten fresh sets of draws at the fitted
+  estimates. Two fits that differ by less than a few of these are not told apart by their log-likelihoods, nor by an
+  information criterion made from them. No other number changes; a fit takes about a third longer (#1991).
+- **A mixture design says what its runs leave to test the model with.** The metadata of `generate_design` for a design
+  of mixture components alone has `pi_n_terms`, the terms of its Scheffé model that the region can estimate, and
+  `pi_df_residual`, the runs less those terms. The default designs of the simplex leave 1, or 0 for the special and
+  the full cubic models of three components; the docstring says how to add check blends.
+- **`BatchMonitor(spe_judged_rows="new")`: SPE limits for new batches.** The SPE limits are fitted to the residuals of
+  the batches that the model was fitted to, which are smaller than those of a new batch. With 30 simulated batches of 60
+  cells and two components, new batches in control lie beyond the 95% limits at 23% of their samples, and at 8% beside
+  the new limits, which are built as `spe_limit(judged_rows="new")` is. The default stays the limits of the reference
+  batches.
+- **`block_joint_t2(name)` on `MBPCA` and `MBPLS`: Hotelling's T² of one block's scores.** `block_hotellings_t2_` adds
+  up the squared block scores, each divided by its own variance. The scores of one block are correlated from component
+  to component, so that sum is not Hotelling's T²: in simulations with 3 components, 1.1% to 1.7% of the rows in
+  control lie beyond the 99% limit, against 1% for the new method, which counts the correlations. The numbers of
+  `block_hotellings_t2_` do not change, and its docstring now says what it is.
+- **`Resampler.summary()` gives the estimate and the standard error of each parameter**, by the formula of the
+  resampling that was run: jackknife, bootstrap or fractional. The x-axis of `plot_results` now says which values its
+  densities are of, and that the spread of leave-one-out estimates is not the standard error: for a mean of 100
+  values it is a tenth of it (#1978).
+- **`process_improve.__version__`.** It gives the installed release, so that a report or a notebook can say which one
+  computed its numbers. It is read when it is first asked for, so `import process_improve` takes no longer. The MCP
+  server names the same version in its answer to `initialize`, where the field was empty (#1977).
+
+### Changed
+
+- **`AdaptivePCA` and `AdaptivePLS` of the default settings adapt within about 50 rows.** `forgetting_factor` now sets
+  their memory whatever the number of training rows, so the loadings, the predictions and `distance_` of a
+  model that was fitted to many rows move sooner than before; `forgetting_factor=0` still freezes them. A short
+  memory costs a little on a process that does not change: with 500 training rows, the prediction error of
+  `AdaptivePLS` is about 1% larger than before. Divide `forgetting_factor` by `N - 1` for the speed it had (#1971).
+- **The adaptive models now absorb a sustained fault that they kept flagging before.** This is the
+  price of limits that keep their level on a process that does not change: fewer false alarms on an unchanged process, and less detection of a
+  sustained fault. A sustained fault within the wider limits is learned as the new normal, and so is a
+  slow drift. In a simulated process of 8
+  columns, a step of 6 noise standard deviations in one column is flagged in 92% of its first 20
+  observations and then in 27% of the next 80, where it was 100% before (with 35% of an unchanged
+  process flagged too, against 10% now). A step of 8 is flagged in 95% of observations 21 to 100, and
+  none of the first 300 of a step of 20 is learned from. To keep a sustained fault flagged, act on the first alarms, or run a model that
+  does not adapt beside it; `updated`, `center_shift_` and `distance_` show what was learned (#1971).
+- **The ASCA test of each term, and VASCA, reject at the rate they state.** On a table of noise from a 2 x 3
+  design with two runs per combination, `ASCA.permutation_test` called each term real 17% to 20% of the time at a
+  stated 5%, and `ASCA.vasca` 13%. The rows it permuted were the term's effect plus the residuals of the fit, which
+  have fewer degrees of freedom than there are rows, so the permuted sums of squares were too small. Both now
+  compare the term with random rotations of what the other terms leave of the response (Langsrud, 2005):
+  exact for normal errors, and the F test when there is one response. P-values rise, most on small designs; the
+  same table and seed give the same ones in any order of the rows. `n_permutations` is now the number of
+  rotations. VASCA ranks and tests the variables by what the term adds to the other terms, which on an
+  unbalanced design is not the sum of squares of its effect matrix. A design with no degrees of freedom left
+  for the residual gives a p-value of 1 (#1978).
+- **ASCA says which terms a design cannot tell apart.** Where a combination of levels was never run, one term can
+  lie wholly in the span of the others: `ASCA.fit` now warns, naming the degrees of freedom each term has to
+  itself, that what the terms share is split between their effect matrices in one of many ways. Such a term's
+  p-value is NaN, with a warning, in `permutation_test` and `vasca`; `model="main_effects"` tests it (#1978).
+- **Box-Cox no longer recommends a power from a model with too few residual degrees of freedom.** With one, which is
+  what the default model leaves in an unreplicated 2^3, some power takes the single residual to zero whatever the
+  responses are. `analyze_experiment(analysis_type="box_cox")` returned that power: for a response whose true power is
+  0, half of the 95% intervals had no width. With none, the power came from rounding error. The model must now leave
+  two residual degrees of freedom or more, and not fit every run exactly. Otherwise `lambda`, `lambda_ci` and the
+  `recommendation` are `None` and a `note` says why, and `transform="box_cox"` raises `ValueError`: fit a smaller
+  model, or name the transform. A power and a shift chosen together, with `box_cox_shifts`, need three.
+- **With a known `sigma`, a confirmation run's verdict is read from the normal distribution, as its interval is.**
+  `analyze_experiment(analysis_type="confirmation_test", sigma=...)` compared the mean of the runs with an interval
+  from the t distribution on the residual degrees of freedom. For three runs of a 2^3 fitted with main effects that
+  interval was wider than the one for a single run, 2.53 against 2.40, where it is 1.79: a true model failed to
+  confirm in 0.6% of cases and not the stated 5%, and a wrong one passed too often. `confirmed` can therefore now be
+  `False` where it was `True`. A saturated model with a `sigma` now has a verdict. Without a `sigma` or an `error` it
+  has no interval, and `within_PI` and `all_within_PI` are now `None` there, as `confirmed` is, where they were `False`.
+- **The curvature test no longer reads a shift between blocks as curvature.**
+  `analyze_experiment(analysis_type="curvature_test")` took the mean of all the corner runs less that of all the
+  center runs. In a composite design run in two blocks, half of the center runs are in the axial block, so half of
+  the shift between the blocks was in that difference: with no curvature and a shift of 5 standard deviations, 82% of
+  the tests at the 5% level were significant. The two kinds of run are now compared within the blocks, and after the
+  factors' own effects, so a lost corner run does not count as curvature either. A `note` says when this makes
+  `difference` another number than that of the two means. Nothing changes without blocks in a balanced design, or
+  where every block holds the two kinds in the same proportion. When no block holds both, there is an `error` in
+  place of a verdict. `recommend_next_step` uses the same test.
+- **`compare_cv_criteria` recommends the same number of components in any units of Y.** With two or more
+  responses, the `q2_1se` and `van_der_voet` recommendations pooled the prediction errors in the units each
+  response was recorded in, so the response with the largest numbers decided: multiplying one of two responses
+  by 1000 changed a recommendation on all 24 simulated data sets tried. The errors are now pooled after dividing
+  each response's by its standard deviation, the scale the model is fitted on, and none changes. `q2y_se` was the
+  standard error of another Q², pooled in those units; it is now that of the `q2y` beside it, and so is the band
+  `cv_criteria_plot` draws. With one response nothing changes (#1978).
+- **A square written `A**2` in a model formula is refused, where it was dropped without notice.** In the formula
+  language a term crossed with itself is the term, so `y ~ A + B + A**2` fitted `y ~ A + B`, and `A:A` and `A*A` did
+  the same. Every function and tool that takes a formula (`lm`, `analyze_experiment`, `fit_linear_model`,
+  `evaluate_design`, `augment_design`, `group_test`, `tukey_nonadditivity`, `fit_across_blocks`, `ASCA` and others)
+  now says to write `I(A ** 2)`; `fit_linear_model`, which takes no `I(...)`, says to put the square in a column.
+  These formulas were accepted before and are now refused:
+  - a power of one term (`A**2`, `(A:B)**2`, `C(d)**2`), and a term crossed with itself (`A:A`, `A*A`, `A/A`);
+  - a term crossed with a group that holds it: `(A + B)*A`, `A*B*A` and `A*(B + A:C)`. The formula language allows
+    these and drops the repeat. Write each term once: `A*B` for the first two;
+  - `^`: `A^2` fitted Python's bitwise exclusive or of the integers, not a square.
+
+  `(A + B)**2` keeps its meaning, the factors and their interaction, and so does `(A + B)*(A + C)`. A named model of
+  one factor reports its formula as `y ~ A + I(A ** 2)`, not `y ~ (A) ** 2 + I(A ** 2)`; the fit is the same.
+- **A factor that decides a pass or fail outcome is no longer reported at p = 0.999.** When every unit passes at one
+  setting and fails at the other, or one label of a factor has only failures, or counts of 0, the coefficient has no
+  finite estimate, and `analyze_experiment(analysis_type="glm")` gave a Wald test of the value at which its search
+  stopped. In 12 runs that factor A decides, A had a coefficient of 22.6, a standard error of 22,939 and a p-value of
+  0.9992. Such a term now has `None` for its `coefficient`, `std_error`, `z_value`, `p_value` and interval, and the call
+  warns.
+  The new `separation` has two lists, `terms_without_finite_estimate` and `terms_whose_removal_ends_it`, which may be
+  empty, and a `note`. The note says that these runs give neither the size of the effects nor a p-value, that the
+  separation is not evidence of an effect, since a small design often separates by chance, and what would give an
+  answer. A plot that draws the model from its coefficients, such as a contour, refuses such a model and names the
+  terms.
+- **factori.al: an imported table reads numbers with their thousands apart.** In a table split by tabs, semicolons or
+  bars, "1,234,567", "1.234.567", "1,050.5" and "1.050,5" were text; they are now the numbers 1234567, 1234567, 1050.5
+  and 1050.5, unless the column's other numbers show the other decimal mark. The import and the study's notes name the
+  cells read so (#1970).
+- **`interaction_components` refuses runs that are not balanced.** Its sums of squares are those of three group
+  totals, which are a component's own only in a full factorial, each run made equally often, or in a regular fraction of
+  one. In a 3^2 with one run lost, a response that `A` alone sets gave `B` and both components of the interaction 37.5
+  each, where they are 0, with no warning. It now raises `ValueError`: with a run lost, use the ANOVA of
+  `analyze_experiment`. In a fraction, the defining component, which is the same in every run, has `df` 0 and no sum of
+  squares, where it had 2 and 0.
+- **`randomization_test_mbpls` tests the components in sequence.** The second component was compared with the
+  second component of a permuted Y, which is weaker than the best that chance finds in what the first leaves, so
+  a component of noise was called significant too often: 7% to 39% of the time at a stated 5%, the most
+  where the first component is weak in X. Each component is now compared with permuted rows of the Y that the ones
+  before it leave, and its risk is the largest of its own and theirs: a component after one that is not
+  significant is never significant. The first component's risk is as it was, and where Y has nothing to do with X
+  the rate of calling any component real is that of the first. After a real component, the first component of
+  noise is called significant a little more often than stated: 6% to 8% of the time at 5% in simulated tables of 12
+  to 40 rows, here and for `cov_perm_p` below. The test is cautious after a first component that
+  is weak in X, and can miss a real one there. It also no longer refits the whole model for each permutation
+  (#1978).
+- **`cov_perm_p` of `PLS.compare_cv_criteria` never falls from one component to the next.** It was reported for
+  each component on its own, and on 20 rows of 60 columns a third component of noise had a p-value of 0.05 or
+  less in 42% of the tables. It is now the largest of the p-values up to that component. The recommendation, which
+  already stopped at the first component that failed, is as it was (#1978).
+- **Cross-validation says when it supports no component.** `PCA.select_n_components` recommended every
+  component on a table of noise: as many components as the data have give a Q² of exactly 0 whatever the data
+  are, and every smaller number was below 0. `PLS.select_n_components` and `MBPLS.select_n_components`
+  returned 1 or more on noise without a word. All three now recommend 1, with a `SpecificationWarning`,
+  when no number of components has a Q² above 0; for PLS and MBPLS, when none has for any response. The warning
+  adds that on a small table a component that is real but weak can fail this too. `mva_fit` carries the same
+  words in a note, and the multivariate page gives them in place of a recommendation. The choice does not change
+  where some Q² is above 0 (#1978).
+- **A PCA or PLS model with nothing left over has no SPE limit in the workbench.** Such a model reproduces every
+  row, so its SPE is rounding error; `mva_fit` gave a limit of 2e-15 and listed rows beyond it. `Fit.limits()`,
+  `mva_fit` and `mva_predict` now give no SPE limit (NaN, null in a tool's result), `mva_fit` says why, and the
+  multivariate page draws no limit line (#1978).
+- **`ttest_paired_from_df` raises a `ValueError` where it returned a number for rows that it cannot pair.** The rows of
+  two groups are matched by their order, so these are now refused (#1972):
+  - Two groups with different numbers of rows, those with a missing value included. Before, only the values present
+    were counted, so a row left out of one group and a missing value in the other passed.
+  - A row with a value and no group label. Before, it was left out.
+  - Rows with neither a label nor a value among the rows of two groups or more. Such rows after the data, between the
+    groups or among the rows of one group only are passed over, as before.
+
+  To keep such data, give each row its group label and leave a missing value in its row, or remove both rows of the pair.
+- **Parallel analysis keeps more components on small tables.** `PCA.parallel_analysis` scales `X` to unit
+  variances by default, but compared its eigenvalues with those of random tables that were not scaled, which
+  spread wider. The threshold was too high: 2.24 where it is 1.94 for the first component of 30 rows by 6
+  columns. The random tables are now scaled as `X` is, so a table of noise keeps a component one time in twenty,
+  as the 95% quantile says (it was one in a thousand), and a real component is found more often: two components
+  in 20 rows by 8 columns were counted right in 79% of the tables, up from 52%. The difference fades with more
+  rows. `PCA.select_n_components(return_consensus=True)` reports the new count. The `"permutation"` surrogate
+  and `scale=False` are as they were (#1978).
+- **A recipe's `and`, `or` and `not` take conditions only.** Pandas combines integers bit by bit, so the filter
+  `t > 1 and status` kept the rows with status 1 and 3 and dropped 2, kept all three when the column was stored as
+  floats, and `not status` gave `-status - 1`. A side that is not true or false on each row is now refused, in the
+  steps `FilterRows` and `AddColumn`, with what to write: `(status > 0)`. This holds for `&`, `|` and `~` too.
+  Where `&`, `|` or `~` binds before a comparison, the message writes out what was most likely meant:
+  `status & t > 1` is told `(status > 0) & (t > 1)`, and `t == 1 | 2` is told `(t == 1) | (t == 2)`.
+- **A recipe's expression may be typed over several lines**, with tabs or no-break spaces in it, as a formula may.
+- **A run sheet has more columns, and its run number comes back as `RunOrder`.** `run_sheet` and the
+  `write_run_sheet` tool write `WholePlot`, `SubPlot`, `Row` and `Column` between `Run` and the factors for a design
+  with hard-to-change factors, so code that reads such a sheet by the position of its columns has to move with them.
+  `read_run_sheet` and its tool return the `Run` column, in any case, under the name it has in a design, `RunOrder`, and
+  refuse a sheet that has both.
+  `analyze_experiment` took `Run` for a factor, with its interactions: in one split-plot experiment of 24 runs the
+  p-value of the hard-to-change factor went from below 0.0001 to 0.054. The runs read back now give the fit of the
+  design itself. A second response, or a column such as the operator, is still a factor to `analyze_experiment`; the
+  guide and the tools' descriptions now say which columns to pass on (#1970).
+- **With a factor of labels, the lists of `analyze_experiment(analysis_type="significance")` hold terms, not
+  contrasts.** `S` stands where `S[T.Wet]` stood, and a factor of three labels is one entry on two degrees of freedom.
+  Terms that the runs cannot tell apart are one entry, their alias chain, as with numeric factors: `A:B + C:D`. A term
+  that the others reproduce, by no single chain, moves to `not_estimable_terms`; each had a verdict before, on an
+  arbitrary split of the joint effect. In nine runs of three factors at three labels fitted with interactions that is
+  every term, and `significance_note` says to fit a smaller model. A term reproduced in part, such as a factor of four
+  labels made in two blocks, is tested on the rest, and the new `partially_tested_terms` gives its `df_tested` and
+  its `df_term`, here 2 and 3. In a `scheffe_quadratic` model the process factor and its interactions with the
+  components reproduce one another, so they are not estimable there; `scheffe_linear` tests the factor.
+- **`optimize_responses` finds a blend for a Scheffé model given without a region.** `"desirability"` and
+  `"pareto_front"` searched each component from -1 to +1: for a quadratic model of three components the best recipe
+  was 1.0 of each, at a response of 58.3, where the best blend has 17.38. They now search the blends, each proportion
+  0 or more and the sum 1, as `"stationary_point"` does, and say so under `constraint`. A mixture model with a process
+  factor is refused without its region, and so is a Scheffé model beside a model with an intercept (#1980).
+- **A mixture fitted in coded units is optimized in proportions.** The settings of a `main_effects`, `interactions` or
+  `quadratic` fit to blends run from -1 to +1, and `optimize_responses` read them as proportions, with a mixture
+  `region` too: for a response of 10 at the first component alone it said 5. The model is now put back in proportions,
+  and `optimal_coded` and `optimal_actual` both hold the blend (#1980).
+- **`"stationary_point"` no longer reads a process model without an intercept as a blend.** A fit of `y ~ A * B - 1`
+  has the form of a Scheffé model. The coefficients of `analyze_experiment` now have an empty list under
+  `mixture_components` when the runs show that the factors move freely, and the model is then of process factors to
+  every method. The contour, perturbation, profiler and other plots that refused such a model draw it, and refuse a
+  mixture fitted in coded units, which they drew over the cube (#1980).
+- **A fit to runs that keep another total of the factors is refused by the optimizer and the plots of a model.**
+  Components in percent sum to 100 in every run, and `"desirability"` gave 0% of each as the best, at a response of
+  29.1 where no run passes 12.0. The coefficients of `analyze_experiment` hold such a total under `constant_total`,
+  also of proportions rounded so far that their sums miss 1, and `optimize_responses`, `steepest_path` and the plots
+  over the coded box name it and say to give fractions that sum to 1. Runs that show neither a held total nor free
+  factors, as proportions rounded to one decimal whose sums run from 0.9 to 1.1, have neither key, and the fit is
+  read as it was (#1980).
+- **A stored result without `mixture_components` is read as it was, but for a named Scheffé model.** One of
+  `scheffe_linear` or `scheffe_quadratic` is of a blend, by the name in its `model_summary`: the linear one was
+  searched over the cube, to 25.0 at 1.0 of each component where the best blend has 11.2. Fit again a mixture stored
+  in coded units (`main_effects`, `interactions`, `quadratic`) or by a formula: nothing in the result says that it is
+  one (#1980).
+- **The coefficients of `analyze_experiment` name the components of a mixture**, under `mixture_components`. A linear
+  Scheffé model has the form of any first-order model without an intercept, and is now known for a blend by them:
+  `"steepest_ascent"`, `"steepest_descent"` and `"ridge_analysis"` refuse it, as they refuse a quadratic one, where
+  they stepped off the simplex. `steepest_path` refuses a fit to blends unless an equality among its `constraints`
+  holds the components' total at 1, and then keeps each component at 0 or more (#1980).
+- **`optimize_responses` puts a two-level categorical factor at one of its two levels.** It searched such a factor as
+  a number from -1 to +1. For a response of about `50 + T + 8 S` with a target of 50 it reported a catalyst `S` of
+  0.115, a composite desirability of 1.0 and a proven optimum; no run has that catalyst, and at its two levels the
+  best is 0.30. `"desirability"` and `"pareto_front"` now search each combination of levels, up to 64, and name the
+  labels under the new key `levels`; more are searched only by `"desirability"`, where every model is first-order.
+  `"stationary_point"`, `"canonical_analysis"`, `"ridge_analysis"` and the steepest paths, `steepest_path` among them,
+  refuse such a factor, as each moves it through settings that do not exist. A ridge and a canonical analysis take one
+  held at a level with `restrictions=["S == 1"]`. The `ridge_trace` plot, which drew a catalyst at 0.47, refuses one
+  among the factors it plots (#1980).
+- **`evaluate_design`'s `clear_effects` is right for a design that is not a regular fraction.** It called every main
+  effect and all 55 two-factor interactions of a 12-run Plackett-Burman design clear, and `confounding` said "No
+  confounding detected.", because only columns correlated above 0.995 counted as aliased. An effect is now clear when
+  its column is not a linear combination of the other main effects' and two-factor interactions' (a multiple correlation
+  with them above 0.995, a variance inflation above 100, counts as one): none in that Plackett-Burman design, the main
+  effects alone in a definitive screening design of four factors or more, every effect in a full factorial with one run
+  lost, and never more effects than runs less one. The components of a mixture, which add up to 1, are not clear either.
+  Regular fractions in coded units answer as before.
+- **`alias_structure`, `confounding` and `clear_effects` do not depend on the units of the settings.** Each numeric
+  factor is first coded about its center, the setting about which the most runs have a mirrored setting. A half fraction
+  of resolution IV given with settings of 0 and 1, or 150 and 170, now has the aliases it has with -1 and +1; those
+  between interactions were missed. They still list full aliases only; where effects are partly aliased,
+  `result["notes"]` now counts the pairs, gives the largest correlation and names the metrics to read them in.
+- **`evaluate_design` gives no condition number for a model the design cannot fit.** A 2^2 factorial has 4 runs for the
+  6 terms of the quadratic model, and `condition_number` and `scaled_condition_number` were 1.73, which reads as well
+  conditioned; `e_optimality` and `e_efficiency` were rounding error, and could be below zero. All four are now `None`
+  with the note that the design is rank-deficient, as `d_efficiency` is, and the `e_criterion` of `information_matrix`
+  is 0, as its `d_criterion` is.
+- **A term that cannot vary has no correlation in `evaluate_design`.** The squares of a two-level factorial are 1 in
+  every run. Under the quadratic model of a 2^2 the `max_abs_r` of `correlation` was 0.0, which reads as uncorrelated,
+  and 1.0 for three copies of the same design. It is now `None`, as are the terms' entries in the `matrix`, and
+  `result["notes"]` names the terms; pairs that have a correlation keep it. `column_correlation` has the same note. An
+  interaction that the main effects reproduce, as in a 2^(3-1), has none in `correlation` either: 0.87 there was
+  rounding, as was 0.90 for a 12-run Plackett-Burman design in 11 factors.
+- **`evaluate_design` raises no `LinAlgError` for nearly collinear columns.** With a condition number of about 1e8 or
+  more every metric could stop with "Singular matrix". The two condition numbers are now given, and what is read from
+  the coefficients' variances, of which no digit is left, is `None` with a note that says so.
+- **Results the model fits exactly are given no standard error, interval or test made of rounding, in the browser
+  app.** For results worked out from a formula, or all the same, Learn made them from rounding: y = 60 + 4 T - 3 P on a
+  2^3 gave a standard error of 9e-15 and p-values from 0.72 to 1 for terms that are zero, and Next quoted a noise of
+  1.023e-13. Both now leave them out, and say that these runs leave no noise to judge by; Next names the terms of the
+  model that fits them. Where the runs at each level of one factor agree exactly, the tests that count orders and ranks
+  stay, and the t-tests go. Results all alike no longer read "The model explains 0% of the variation", and no longer
+  stop the comparison of two levels with "float division by zero". The Python code shown for such a study says that
+  what it prints of the noise is rounding. A real error is judged as before, in any units.
+- **`g_efficiency` over `region="spherical"` finds the largest prediction variance.** The largest variance over the ball
+  is on its surface, and of the surface only the cube's corners were looked at, so the maximum came out up to 16% too
+  small (eight factors) and the G-efficiency too large: 16.51 for a six-factor Box-Behnken design of 51 runs, which is
+  16.07. `max_search="optimize"`, which had no effect there, now climbs inside the ball and finds that value. The
+  default also looks at `n_samples` points of the surface and comes within about 1% up to seven factors and 4% at
+  eight; use `max_search="optimize"` for the maximum. The maximum of the `fds` metric is the default's. With a
+  `DesignRegion`, where the search does not climb, a note now says so. The average over the region and every number
+  over the cube are as they were.
+- **The variable said to contribute most is the one with the longest bar.** The multivariate page ranked the
+  variables over both components of the score plot and drew the bars of one, so for about one group in four on the
+  LDPE example the sentence named a variable that was not the longest bar. The sentence, the bars, the table and
+  the raw data are now all about the component on which the group is furthest from the rest, and the page names it
+  (#1976).
+- **Excluded rows have T² limits of their own on the multivariate page.** The T² chart and the score plot's ellipse
+  judged the rows left out of the model by the limit of the rows it was fitted to: with 20 fitted rows and three
+  components, about 16% of good excluded rows lay above the line labelled 95%. With rows excluded, the chart now
+  draws both pairs of limits and the score plot both ellipses, and a sentence under each says which points go with
+  which line. A selected row that is excluded now stays hollow on the T², SPE and evidence charts. With every row
+  fitted, the charts are as they were (#1976).
+- **The `correlation` and `estimate_correlation` of `evaluate_design` hold second-order terms only.** In a model with
+  terms beyond second order, `I(A ** 3)` and `I(A ** 2):B` counted as second order, as did the cubic blending terms of
+  a `scheffe_cubic` model, so `max_abs_r` could be the correlation of a square with a cubic. A term's order is now the
+  sum of its factors' exponents, and `result["notes"]` names the terms left out. A term that is no polynomial, such as
+  `I(1 / (A + 3))`, counts the factors it holds, so it has order 1 and is a main effect in the
+  `max_abs_main_effect_rows` of `alias_matrix` and the `max_abs_r_main_effects` of `column_correlation`. An `I(...)` of
+  more than about 450 terms in a row is refused in words by these metrics. This changes no number of the
+  `main_effects`, `interactions` and `quadratic` models.
+- **The pure error of replicated runs does not depend on the index of the design.** A design joined from its parts
+  with `pd.concat` holds each row label more than once, and the runs were fetched by label, so runs at other settings
+  entered the sum of squares of a set of replicates. For four pairs of runs and three center runs it was 442.5, and is
+  9.5 on 6 degrees of freedom. This reached, with no warning, `pooled_pure_error`, the standard errors of
+  `third_order_contrasts` and `curvature_contrast` when no `sigma` is given, and the curvature test and
+  `error="pure_error"` of `analyze_experiment`. Its lack-of-fit test gave an error with a wrong reason (#1980).
+- **A review by rule compares a report of a reduced model with that model.** The rules held every standard error, t
+  ratio and p-value a report printed against their own fit of all the two-factor interactions, so a correct report of
+  the two terms it kept had 5 of its 8 numbers called wrong, and the headline "The conclusions hold; the document has
+  errors to fix". A table that lists some of the terms, a square written A² among them, now gets a fit of those terms,
+  and a printed number is called wrong only when the other numbers of the table are those of the same fit. One that no
+  fit gives, with nothing to show which model it is of, is left to the reader without a finding. A cell is compared to
+  the decimals it shows, so a p-value of 0.0003 printed as 0.000, or 0.047 printed as 0.05, is no longer called wrong.
+  A number is also called wrong where its row does not agree with itself, whatever the model: a coefficient over its
+  standard error is its t ratio, and the p-value follows from that.
+  The effect of a square is right as its coefficient or as twice that, since no source settles which is meant.
+  The numbers alone decide, and they are counted in three kinds. Those that are the fit's agree. A column is judged by
+  the reading that its own heading states: effects, one side, an adjustment for several tests, the units of the table.
+  Another reading counts only when it gives every number of the column: twice or half the fit's, every sign reversed,
+  those of one factor, sizes with no sign, 0 to 1, the normal distribution. The check then says how the numbers stand to
+  the fit's, and that it cannot tell. A number out of line with its column or its row is wrong, and in a column that
+  mixes effects with coefficients only the rows that are not the fit's are. A caption or footnote that ties a statistic
+  to a method ("p-values adjusted by ...") only keeps that column from being judged, and is quoted. No words of the
+  report confirm a number, and a column or a table that was not read is said to be not read.
+- **A review by rule fits the richest model whose terms the runs can estimate.** The rules counted the distinct
+  settings, so the centre runs of a 2^4, 2^5 or 2^6 factorial, which give each factor a third setting, chose a full
+  quadratic model of which only one square can be estimated; and a 2^(7-2) fraction of resolution IV got every
+  two-factor interaction, though they are aliased. Every review of such a table said "The model does not fit", and gave
+  no answer on balance and power. The rules now test the rank of the model: a factorial with centre runs gets main
+  effects and two-factor interactions, with the centre runs as its check for curvature, and that fraction gets main
+  effects.
+  The test is of the runs that have a result, with their blocks: a term confounded with the blocks is named and left
+  out of the fit, and a blank result is reviewed as if its run were not in the table. The scatter of settings typed as
+  measured is not taken for a square of each factor. Two settings that move together in every run are named, where the
+  review said that the model does not fit, and one factor at three levels is no longer told to add axial runs.
+  Where settings move together only because results are blank, the review says that the blanks are the cause; and where
+  the blocks hide one of several blending terms that would do as well, it says that the one left out is a choice.
+  A product that a fraction aliases is no term either where only the scatter of measured settings tells it apart: a
+  2^(4-1) got effects in the thousands so, and a 2^4 in blocks one of -70. And a run that the fit goes through whatever
+  its result has no residual to be judged by: it is not called out of line, and the check says how many such runs
+  there are.
+- **A review's headline says no more than the marks under it.** The headline came from the findings alone, so a review
+  by fixed rules, which reads no conclusion, was headed "The conclusions hold", and one with checks left unanswered
+  "the design is sound". A review of a finished analysis that judged no conclusion is now headed "No check found a
+  problem; no conclusion was judged" (or "The analysis has limits; ...", "The document has errors to fix; ..."), and a
+  plan with a check left at "cannot tell" is headed "No check found a problem; some could not be answered". A
+  conclusion marked not supported, or a check marked a problem, now sets the headline also when the reviewer wrote no
+  finding for it. No part of a stored review changes, and the new headlines are in plain ink, not in green.
+  A finished analysis with nothing else against it, whose numbers were not reproduced, is headed "The document's numbers
+  were not reproduced", or "Not all of the document's numbers were reproduced".
+- **A review by rule knows the parts of a mixture.** Factors that add up to one total in every run were reviewed as
+  independent ones: a simplex design was told that its factors are correlated (a variance inflation of 37187 with thirds
+  typed as 33), that its power is 0.05, and to add runs that break the correlation, which no run of a mixture can. The
+  rules now find the parts, given as fractions, percentages or amounts and with process factors beside them, and fit a
+  quadratic blending model, or a linear one with too few blends. The check on balance does not apply, the one on power
+  is left to a reader, and blends that were run again are named without a concern. Two factors that add up to a total
+  other than 1 stay factors, since nothing tells them from two settings that were changed together.
+- **A review by rule sees the curvature that centre runs show, and does not take it for a faulty run.** With one centre
+  run in a two-level design the rules had no test for curvature, and called that run out of line with the others, with
+  the advice to report the analysis with it and without: in a 2^3 with a square term of 3 standard deviations, 56% of
+  the reviews did so. The rules now make one more fit, with a term for the curvature, which judges it against the noise
+  the model leaves; the check says so, and that one centre run cannot tell a curve from a fault of the run. A run is
+  called out of line only when it is with that term and without, and a centre run only when a t test over all the runs
+  says so: in a 2^(5-1) with 3 centre runs and no curvature, 57% of the reviews had named a centre run. A review that
+  finds the response curved now also says that the model has no term for it.
+  Settings typed as they were measured (160 give or take 0.2) have no exact centre run: the review counted them as
+  three settings or more and said that nothing was wrong with a curve of 8 standard deviations. One term, the sum of the
+  squared settings, now tests the curve; at the nominal settings it is the centre runs' own t test. Where the runs
+  cannot tell the curve from other effects, the check says that no test was made.
+- **Runs added for main effects and squares are analyzed with main effects and squares, in the browser app.** From
+  a two-level fraction or a Plackett-Burman design, the study took another model once the runs were added:
+  17 runs in 5 factors were fitted with every interaction and no run to spare, which gave A as -5.0 where the
+  true effect was 3. The analysis now uses the model the runs were chosen for, with the runs to spare the offer
+  promises; a later round keeps it. A study saved before keeps the model it was saved with.
+- **`select_n_components` recommends the same number of components in any units of Y.** With two or more
+  responses, `PLS.select_n_components` and `MBPLS.select_n_components` chose on errors pooled in the units each
+  response was recorded in, so the response with the largest numbers decided: multiplying one of two responses by
+  1000 changed the number on 17 of 24 simulated data sets for PLS and 21 of 24 for MBPLS. The example of five
+  quality measurements in the README now gets 6 components, the most allowed there, and got 3, which suited the
+  two in the tens of thousands. The choice is now read
+  from `rmsecv_scaled` and `se_rmsecv_scaled`, new in the result: the error of each response in its own
+  standard deviation over all rows (`"q2_increment"` reads `scaled_total`). It agrees with
+  `compare_cv_criteria` for the same rule and folds. `rmsecv`, `se_rmsecv` and `per_fold_rmsecv` stay in the units
+  of Y, with the numbers they had. `PLS.nested_cv` and `PLSDA` choose through the same method. With one
+  response, or responses of equal spread, every number is as it was (#1978).
+- **`tukey_hsd` and `compare_products` compare products on means adjusted for the panelists.** The error had the
+  panelists' levels removed and the means had not, so a product that high scorers missed was called different from
+  products identical to it: with three identical products and the four highest of 12 panelists missing one, some pair was
+  rejected in 98% of 1,500 simulated panels, and now in 5%. Differences, standard errors, intervals and letters now come
+  from the one fitted model. A complete panel gives the numbers it gave before. The `means` table keeps `mean` and has a
+  new column, `adjusted_mean`, by which the letters are ordered. Two products scored by separate groups of panelists
+  cannot be compared: their row is NaN, and `reject` is False. `dunnett_vs_control` is as it was: its `meandiff` is the
+  difference of the plain means, not of the adjusted means that `tukey_hsd` compares.
+- **A panelist's `agreement` measures the products, not the levels of the attributes.** `panel_scorecard` correlated the
+  raw means over every product and attribute, and attributes that sit at different levels correlate whatever the
+  panelist does with the products: with attributes at 7, 2, 4.5 and 1, a panelist who scored every difference in
+  reverse got 0.61 and one who guessed 0.93. Each attribute is now centred first (they get -0.95 and -0.01), so both are
+  flagged, and `drop_panelists="auto"` drops them. A panelist who missed a product no longer moves the consensus on it.
+  An agreement below 0 flags a panelist only when the panel has a consensus, a median agreement of 0.5 or more. Two
+  products in one attribute give NaN, where they gave +1 or -1.
+- **`assessor_variance_equality` no longer takes scale use for noise.** It compared the scores' spread about the panel's
+  product means, which is wider for an assessor who stretches the scale: with equal noise and slopes from 0.5 to 1.5 it
+  rejected equal variances in 81% of 2,000 simulated panels, at a stated 5%, and is meant to tell the two apart. It now
+  compares the spreads of the replicates that each assessor gave each product, and rejects 5%. It has fewer scores to
+  go by: with noise from 0.25 to 1.0 and no scaling it finds the difference in 83% of the panels, where the confounded
+  test found 98%. `levene_stat`, `p_equal_variance` and `spread_ratio_max_min` all change. A panel
+  without replicates gets NaN, and the new column `note` says why.
+- **A panelist's `discrimination` averages 0 without product information, in every layout.** `panel_scorecard` gave
+  eta-squared, which is exactly 1.0 for everybody on a panel without replicates, and averages 0.45 for pure noise on
+  6 products with 2 replicates. The column now holds the adjusted figure: the same fraction, of the variance between
+  products, corrected for the degrees of freedom, so every value is lower and noise averages 0. Without replicates it is
+  NaN, with the reason in `notes`. The level below which a low outlier is flagged goes from 0.5 to 0.25 to suit it.
+- **A panelist's `drift` follows the sessions in time.** `panel_scorecard` sorted text labels as text, so that "S10" to
+  "S12" came before "S2": a panelist who rose 0.3 points in each of 12 sessions got a drift near 0, and 1.0 with the
+  sessions numbered. The number in the label is now read as one. With two sessions every panelist got +1 or -1; drift is
+  now NaN below three, and for labels that give no order ("morning", or a date with the day first). The new
+  `PanelScorecard.notes`, `scorecard_notes` in the tools, says why a column is missing.
+- **`factorial_anova` and `compare_products` report main effects when an interaction is in the model.** The row of a
+  factor tested that factor at the first level, in sorted order, of the other one, so the answer changed when a level
+  was renamed. A balanced panel whose condition effect only changes sign between the formulations gave the condition a
+  sum of squares of 18.06 (p = 2e-8); its level means give 0.25 (p = 0.38), as the table now does. The rows of the
+  interaction, the block and the residual were right, and so was every call with one factor or `interactions=False`.
+  Where a combination of the levels has no score at all, the terms it touches are NaN with the reason in `note`, where a
+  number that depended on the solver stood before.
+- **The product map of `analyze_descriptive` shows how the products differ.** The PCA behind `result.pca` (and `pca` in
+  the tool `sensory_analyze_descriptive`) was fitted to the product means as they stood, so component 1 was the average
+  level of each attribute: with products that differ in one attribute alone, it "explained" 99% and pointed at the
+  attribute with the highest scores. Each attribute is now centred over the products first. Every
+  score, loading and explained variance of the map changes.
+- **Runs from a model of every run leave out the shifts between blocks, in the browser app.** In a study run in blocks,
+  or one with a round added later, Next took a block that read high for a better region: with a block 30 higher near
+  one corner, it never suggested the true best corner. The shifts are now fitted together with the largest model that
+  the runs tell apart from them, the best so far and the predictions are those of the average block, and the page says
+  so. An interaction that is one with a shift, as in a 2^3 in 4 blocks, is named, with what settles it. A curve that is
+  one with a shift, as in a central composite design in blocks with no center runs, is refused. So is one that only
+  settings typed off their levels tell from it, and an interaction like that is left out: how well the runs tell a term
+  decides, on the settings planned and on those typed. A shift known only roughly is said to be, with its interval, on
+  a plan as on settings typed off it: a central composite design of 3 or 4 factors in 2 blocks with 1 center run says
+  so.
+- **`third_order_contrasts` refuses a design whose slopes hold another term.** The contrast is 0 on a surface that is
+  exactly second order, and it was not for a cube with a run lost or run twice: with one run lost it was -26.3, with a
+  standard error of 0.76, which reads as a failure of the quadratic. Such a cube is now refused, as
+  `curvature_contrast` refuses it, and so are a cube of resolution III (a small composite design), where a slope is
+  aliased with the interaction of two other factors, and axial runs farther out on one side than on the other. A run
+  with no response counts as lost (#1980).
+- **With `random_effects`, the `vif` of `evaluate_design` measures collinearity again.** It divided a generalized least
+  squares variance by an ordinary one, so the whole-plot factor of an orthogonal split-plot design had a VIF of 5 with
+  four runs in a whole plot and equal variances, which reads as collinear. The VIF is now taken in one metric: 1 for
+  every term of an orthogonal split-plot design. What setting a factor once for each whole plot costs is in
+  `estimation_efficiency`, as before. Without `random_effects` no VIF changes.
+- **A central composite design in blocks is blocked orthogonally, as its `alpha_rule` says.** The default three center
+  runs put one with the cube, which two cube blocks cannot share, so `generate_design(..., "ccd", n_blocks=3)` had
+  squares correlated with its blocks under `alpha_rule: "orthogonal_blocks"`. Without `alpha`, the cube now takes the
+  number of center runs nearest to half that its blocks can share: one in each of the three blocks, for the same number
+  of runs and another axial distance (1.67 in place of 1.89 for three factors). Six center runs are two in each block.
+  `metadata["blocking"]["orthogonal"]` is also False now when the blocks confound a two-factor interaction.
+- **`midcourse_correction` keeps `bounds`, `rate_limits` and `seam` for a model fitted with `group_by_batch=True`.** It
+  read the tag from the wrong part of each column label of such a model, so the three options, and the grouping of
+  `n_knots`, were dropped without a message. With `bounds={"u": (0.8, 1.2)}` one schedule came back between 3.77 and
+  4.18; it now lies between 1.12 and 1.20, as for `group_by_batch=False` (#1984).
+- **A mistyped limit is refused.** A key of `bounds`, `rate_limits` or `seam` that names no tag of the model, and an
+  unknown key of `weights`, were ignored; each now raises a `ValueError` that names the key and the ones it can be, in
+  `midcourse_correction` and in `MidCourseCorrector`. A limit for a tag of the model that has no free column at a
+  decision point is accepted and limits nothing, as before, so one dict serves every decision point (#1984).
+- **`mva_fit` reports the number of components fitted.** `n_components` in its report was the number asked for: with
+  3 asked on 2 X columns it said 3 for a model of 2, and the call failed when a row lay beyond a limit. It is now
+  2; the number asked for stays in the session, in the model's `variant` (#1976).
+- **The `"bayes"` rule and `predict_proba` of a two-class `PLSDA` count the evidence once.** The indicators of two
+  classes mirror each other, and the rule multiplied the likelihood ratio by itself: it applied the square root of the
+  prior odds, and every probability was too near 0 or 1, whatever the priors. On 150 rows of one class and 50 of the
+  other, 18 rows were assigned against the reported `thresholds_`, and a row given a probability of 0.63 has 0.43. Both
+  now follow Bayes' rule for the fitted normal densities. With the training frequencies as priors, a rare class is
+  therefore predicted less often than before; `priors="uniform"` counts a missed rare sample as much as a missed common
+  one. The classes and probabilities of three or more classes, and the classes of the default rule `"max"`, are as
+  before (#1986).
+- **`PLSDA.thresholds_` is right when it lies past the mean of a class.** The value at which a class and the rest are
+  equally probable can lie outside their two means: when the means are close for their spreads, or the priors far from
+  even. The midpoint of the means was reported there, for any number of classes, priors and decision rule; it is now
+  that value. Of three classes of the LDPE conversion, with equal priors, the middle one moves from 0.353 to 0.490. When
+  no value is equally probable the midpoint is still reported, and the `"bayes"` rule predicts one class on both sides
+  of it; the documentation now says so (#1986).
+- **`project_variables` correlates a variable over the observations that have its value.** One missing cell in a
+  supplementary variable gave it a correlation of exactly 0 with every component, without a word: it stood at the
+  origin, as a variable unrelated to the model does. Each variable is now correlated over its observed rows, one with
+  fewer than two values has NaN, and after a fit with `sample_weight` the rows count by their weights. Complete
+  variables on an unweighted model have the correlations they had (#1986).
+- **The blocks of a replicated two-level factorial are whole replicates where they can be.**
+  `generate_design(..., n_replicates=4, n_blocks=4)` for a 2^3 split every replicate by the same words, so AB, AC
+  and BC were all lost to the blocks; each replicate is now a block and nothing is confounded. As many blocks as
+  replicates works for any number of them (three were refused), and two replicates in four blocks lose ABC alone.
+  The same holds for a fraction, the cube of a central composite design (`n_replicates=3` allows `n_blocks=4`) and
+  `augment_design(..., "add_blocks")`. A replicated design in blocks therefore has another run sheet than before;
+  `block_generators` still gives the words of your choice.
+- **A two-level factorial with a categorical factor is blocked by confounding with its center runs too.** Three
+  numeric factors and one categorical one in two blocks, with the default three center runs, lost 84% of a
+  three-factor interaction that depended on the seed, and `confounded_with` was empty; the four-factor interaction
+  now goes to the blocks and is named. So does a regular fraction of 16 factors or more, whose blocks were
+  correlated with 80 of its 120 two-factor interactions. The blocks of an exchange are kept, as before, where they
+  lose no more of the main effects and less of the two-factor interactions than the interactions' blocks do: two
+  factors, one categorical, with four center runs in two blocks lose nothing. Where the two differ the other way,
+  the main effects decide: four such factors in eight blocks now keep every main effect clear and lose the six
+  two-factor interactions, where an exchange lost up to 45% of a main effect and less of each interaction.
+- **The blocks of a fraction confound the fewest two-factor interactions.** The choice counted alias classes, so
+  one that holds five interactions weighed as much as one that holds two: ten factors in 32 runs and two blocks lost
+  five interactions and now lose two. Eleven other fractions change, of 8 to 14 factors: 10 factors in 16 runs and 2
+  blocks (five to four), 13 factors in 64 runs and 8 blocks (eleven to seven).
+- **`smooth_trajectories(method="savgol")` no longer smooths across a gap.** The filter ran on the observed samples as
+  if the missing ones had not been there, so the samples on the two sides of a gap were fitted together. The straight
+  line `100 + 3t` with samples 15 to 29 missing came back wrong by up to 17.8 at the ten samples beside the gap; it now
+  comes back unchanged. Each run of observed samples is filtered on its own, and a `UserWarning` names the columns with
+  a run shorter than `window`, which gets a shorter window, or none when it is too short for the polynomial. LOWESS is
+  unchanged (#1984).
+- **A composite design on a Plackett-Burman cube takes columns that estimate the quadratic model precisely.**
+  `cube="plackett_burman"` took the first columns with which the model fits at all: for 10 factors one interaction had
+  1.6 million times the variance of an orthogonal design's (a standard error of 180 sigma), for 7 factors 174 times and
+  for 11 factors 156 times. The first set of columns that inflates no variance more than 10 times is now taken, or the
+  best of 250 sets: 17, 8 and 21 times. The designs for 7 factors and for 9 or more have another cube; the run counts,
+  and the designs for 3 to 6 factors, are as before. For 8 factors only the designs whose first columns inflated a
+  variance past 10 times change: the face-centered one, and one with a small `alpha` (1.2 or 1.5).
+  `metadata["largest_variance_inflation"]` names the least precise
+  term and its number, a `UserWarning` says it past 10, and `full_quadratic_estimable` is False past 100.
+- **The simulator's `variance_decomposition` says how well it knows each fraction.** The interaction residual was mostly
+  sampling error: with 150 batches, the default of the tool `decompose_batch_quality_variance`, it was 42%, 35%, -6%,
+  -6% and 19% of the variance for seeds 0 to 4, against about 15% in the long run. The four campaigns now run on the
+  same batches, which halves that error, so the numbers for a given seed change. The result has a new column (in the
+  tool, a new key), `pct_of_total_se`, the standard error of each percentage: about 10 points for the residual with 150
+  batches (#1984).
+- **A weighted PLS fit scores a new row with a missing cell from the rows it used.** With `sample_weight`, or in `PRM`,
+  the regression that stands in for a missing cell read the residuals of every row, those of weight 0 at full size. On
+  the LDPE data with five rows moved far out and given weight 0, a row with two cells missing had an SPE of 2.84, where
+  the fit without those five rows gives 2.52. Both now give the same `predict`, `transform`, `diagnose` and `project`
+  (#1986).
+- **`PLS.prediction_interval` of a weighted fit counts the rows the fit used.** It counted every row: with 17 of the 54
+  LDPE rows at weight 1 and the others at 0, its half-width for `Conv` was 0.00162 instead of 0.00196. The count is now
+  the effective number of rows, `(sum w)**2 / sum(w**2)`, as in the T2 limit of the same model. An unweighted fit gives
+  the same scores and intervals as before (#1986).
+- **`suggest_next_runs` gives the same verdict wherever the response's zero is.** For a response to
+  raise or lower, `improvement_ratio` was the expected improvement over the size of the best result,
+  so a constant added to the response changed it, and with it `little_to_gain` and the browser app's
+  advice to stop: on ten runs of a bowl it was 0.98, and 0.0000025 with 1,000 added to every result.
+  It is now a fraction of the range of the results, 0.006 in both, as `recommend_next_step` takes it.
+  For a target it is still a fraction of the best result's distance from the target.
+- **"Likely inside" is said only when it is.** What if on factori.al called a goal "likely inside", and counted it as
+  met, whenever the prediction was inside it, however narrow the goal was beside the noise. A window of 9.9 to 10.1
+  under a prediction of 10, with a 95% prediction interval of 5 to 15, is one that about 3 new runs in 100 fall in. The
+  page now works out that chance from the prediction's t distribution, and says "likely inside" only from one half up;
+  below it, "probably outside", which the count of goals met or likely met leaves out.
+- **`maxdiff_design` makes only designs that `maxdiff_analysis` can score.** With few sets for the items, the sets
+  could leave the items in groups never shown together, with no warning, and the analysis then refused every answer:
+  9 items in 4 sets of 3 did so for 9 of 20 seeds. Such a design now has items exchanged between its sets until they
+  are all connected, each shown as often as before; a design that was connected keeps its sets for the same seed.
+  Sizes that cannot connect the items (fewer than `(n_items - 1) / (items_per_set - 1)` sets over all the versions,
+  such as 12 items in 3 sets of 4 in one version) are refused, with the number of sets or versions that can (#1991).
+- **A mixture component held at one value is treated alike by the three mixture design types.** For the region
+  `0.2 <= x1 <= 0.2`, `design_type="mixture"` built a design whose `inestimable_columns` named the last component,
+  `x4`, which varies; it now names `x1` and its products, and the runs of the design are the same.
+  `"extreme_vertices"` and `"mixture_screening"` refused the region with "use a smaller model", though there is
+  none; they now build the design of the other components and report the same `inestimable_columns`. A total held
+  at one value, such as `x1 + x2 = 0.5`, is built by all three too. `Factor(type="mixture", low=0.2, high=0.2)`
+  says to remove the component and give the others as fractions of the 0.8 it leaves.
+- **The summary of a mixture-process fit no longer depends on how a process factor is recorded.** The components
+  were found as the factors between 0 and 1 only when all of those summed to 1, so a process factor recorded as 0
+  and 1 hid them. For blends printed to three decimals `r_squared`, `df_model` and the overall F of
+  `analyze_experiment` were then about zero, not about the mean (0.9998 on 9 df in place of 0.9944 on 8), with no
+  warning. The components are now read from the region that the runs of a design from `generate_design` carry
+  (`pi_region` of its `Expt`), and else are the factors between 0 and 1 that sum to 1 in every run. A warning names
+  the ones taken when another set does as well. With such a process factor `analysis_type="model_selection"` now
+  selects among models without an intercept (`y ~ -1 + x1 + x2 + x3 + ...`), as it did for one recorded as 0 and
+  100, and for blends printed to three decimals `optimize_responses` without a `region` and the contour plot refuse
+  the model as one of a blend, as they did for exact blends: the optimum they gave was no blend (its parts added up
+  to 1.44). The coefficients are as before: on the coded scale where a process factor is recorded between 0 and 1,
+  and in the factors' own units where it is not; `coding` in the result says which.
+- **The effects of mixture components stay inside a region cut by limits on several components.** In
+  `analyze_experiment(..., analysis_type="effects")` only the range of each single component limited the line a
+  component moves along, so with `A + B <= 0.6` and `A - B <= 0.2` the effect of A was read up to A = 0.4, a blend
+  that breaks the second limit; it is now read up to 0.352, where the line leaves the region. The runs of a design
+  from `generate_design` carry the region, as `pi_region` of its `Expt`. For other runs `effects_note` says that
+  only the single ranges limit the spans. A component whose line leaves the region at once has the effect 0 with no
+  standard error, and the note names it. Runs whose blends were written over since keep the region of their design:
+  where their centroid is outside it, the effects are those of runs with no region, and the note says so.
+  `visualize_doe(plot_type="cox_trace")` keeps to its `region` in the same way.
+- **The interval a `confirm` step announces is the one the confirmation runs are judged against.**
+  `recommend_next_step` took the degrees of freedom of the method that judged the terms for the interval it announced,
+  and those of the model for prediction when the runs came back. A mean inside the announced interval could so be called
+  a miss: for an unreplicated 2^3 design with two active factors the announced interval was 1.7 times as wide as the one
+  used. Both are now the interval the runs were judged against before, so no verdict has changed; the announced interval
+  (`evidence["optimum"]["interval_for_mean"]`, the reasons and `after`) is narrower.
+  The words now write its ends, and the prediction beside them, with the digits that keep them apart: `20016.2 and
+  20024.3`, where both read `2.002e+04`. The step also says that the interval holds the mean less often than its 95%,
+  as the model's terms were chosen on the same runs: in 81% to 93% of simulated studies of 8 to 32 runs.
+- **The noise `recommend_next_step` reports is that of one run, whatever method judged the design.** For an
+  unreplicated two-level design, judged by Lenth's method, `evidence["noise_sd"]` held the standard error of a
+  coefficient, which is the noise divided by the square root of the number of runs: with a true standard deviation of 4
+  it read 1.0 in 16 runs, where the same design run twice read 3.9. It is now the pseudo standard error times that
+  root. The rule that moves the study past its ranges compares the slope with twice this noise, so an unreplicated
+  design now moves less often: for one effect of 1.25 standard deviations in 16 runs, in 31 of 100 simulated studies and
+  not 59, against 23 for the design run twice. The p-values and which effects count as active have not changed.
+- **The design catalog's `runs_per_parameter` counts the coefficients of the model it speaks of.** It
+  counted every factor as a numeric one: one coefficient for a categorical factor of any number of
+  levels, so 56 dice of four colors stated 28 runs per coefficient where it is 14, and a square for a
+  categorical factor in the full quadratic. It now divides by the columns of the design's own model;
+  168 published designs state a smaller value and 5 a larger one. A design of numeric factors keeps
+  its value.
+- **factori.al: two factors that nearly moved together are no longer said to be inseparable.** The import said of a
+  correlation of 0.95 or more that "their effects cannot be told apart", beside an analysis that told them apart: 60
+  runs at 0.96 gave both effects with p below 1e-30. It now says that they can hardly be told apart, and "cannot" only
+  where the two are one column to the runs, as the correlation map does (#1975).
+- **factori.al: main effects are said to be clear of two-factor interactions only where they are.** The note on a
+  design looked for full aliasing alone, so a 10-run D-optimal design in six factors was called clear while two thirds
+  of an interaction shows in a main effect. The note now names the pair that moves together most: "X6 is partly
+  aliased with X4·X5 (correlation 0.67), so an effect of X4·X5 shifts the estimate of X6". A factor of three levels
+  or more is judged by its levels together: the 16-run Taguchi array of one four-level factor and five two-level
+  factors, called clear before, now reads "C = X1·X4 = X2·X5". A resolution IV fraction still reads "clear" (#1975).
+- **factori.al: a term that fails the test is no longer said to show "no sign of an effect".** Learn listed every term
+  that is not significant at the study's level under "No sign of an effect in these runs", also a factor with p =
+  0.013 in a study judged at the 1% level. It now says what the test says: "At the 1% level, these runs do not tell
+  from the noise: F. That does not show that it does nothing." The verdicts against the smallest change worth finding
+  are as they were (#1975).
+- **factori.al: the power of a design with a factor of three levels or more is for the two levels the hardest to tell
+  apart.** It was worked out for the first two in the list, which is the same only when every level has as many runs.
+  A full factorial of a five-level factor and two others, in 23 runs with its center runs, is now listed with a power
+  of 0.47 for its main effects, where it had 0.57 (#1975).
+- **factori.al: the runs left to estimate the noise are counted with the blocks.** Learn's offer to make every run
+  again said that the interactions model of a 2^3 in 2 blocks "leaves 1 run to estimate the noise", beside an analysis
+  with none left. The count now takes the shifts between the blocks out, and since the offer rests on it, a study in
+  blocks with fewer than 3 runs left is now offered its runs again where it was not (#1975).
+- **An optimal design of the default size warns when it leaves nothing to estimate error with.** Without a `budget`,
+  `generate_design` gives an optimal design `2k + 1` runs, or one for each coefficient of its model when that is more:
+  a quadratic model in two factors has 6 runs for 6 coefficients, and no effect can be tested. A `UserWarning` now says
+  so, and the logged message says that the default was used, not that the budget given was too small. The default is
+  unchanged.
+- The contact address for security reports, conduct reports and feedback sent by email from the browser app is now `Kevin.Dunn@learnche.org`.
+- `design_type="d_optimal"`, `"a_optimal"` and `"i_optimal"` with `n_blocks` are faster, with the same designs: the
+  search tried each trade of two runs between their blocks one at a time, with a determinant or a solve of the whole
+  `X'X` for each. It now scores all the trades at once, each from the four rows of `X` that it changes. A quadratic
+  I-optimal design for five factors in 4 blocks of 9 runs takes 2.3 s in place of 18.1 s, and the D-optimal design in 3
+  blocks of 9 runs takes 0.5 s in place of 1.4 s. The same `random_state` gives the same design as before.
+
+### Deprecated
+
+- **`GPA.consensus_share_`** is now `consensus_fraction_`, and `GPA.consensus_test` returns `consensus_fraction` and
+  `null_fractions`: each holds a fraction, and now says so. `consensus_share_` still works, with a
+  `DeprecationWarning`, and the result still carries `consensus_share` and `null_shares`; all three are removed in
+  3.0 (#1736).
+- **`optimum_spread(variance_share=...)`** is now `variance_fraction`, the name for what it holds: a fraction of the
+  variance in the total. The former name still works as a keyword, with a `DeprecationWarning`, and is removed in
+  3.0. A call that passes the value by position needs no change (#1736).
+- **Three result keys that said share for a fraction have a new name** (#1736): `error_transmission`'s `shares` is
+  `fractions`, a design comparison's `fds_lower_share` is `fds_lower_fraction`, and a contour or surface chart's
+  `cannot_run_share` is `cannot_run_fraction`, the name the mixture chart already used. Each result carries both
+  keys, with the same value, until the former one is removed in 3.0.
+
+### Fixed
+
+- **factori.al: Learn no longer scrolls sideways on a phone when a factor's name is long.** A name of letters,
+  digits and `_` has no place to wrap, so the findings, "Simplify the model" and the list of terms ran past a
+  window 390 px wide (the page was 618 px). They now break the name (#1932).
+- **`recommend_strategy` spends the runs a budget leaves over.** A stage that a budget shrank took the smallest
+  design the planner accepts, whatever the budget still held: eight mixture components with upper bounds of 0.6
+  and a budget of 20 runs planned 12 + 3 runs. A design that has the size its budget gives it (an optimal
+  design, and a mixture design of a region that bounds or constraints cut) now takes the runs left over, 17 + 3
+  here, and a stage has its larger design back when those runs hold it. The stage that lost the most runs comes
+  first (#1945).
+- **`recommend_strategy` no longer plans for mixture components that no design can be built for.** Component
+  bounds that no blend meets (lower bounds that sum past 1, upper bounds that sum below 1) or that leave one
+  blend only are refused with the reason, and so is a constraint that leaves no blend or that `generate_design`
+  refuses for a mixture; before, the plan's first stage was one that `generate_design` refused. For mixture
+  components the plan also changes in these ways (#1945):
+  - Four or more components in a region that upper bounds or constraints cut are screened with
+    `design_type="mixture_screening"`, where the plan gave 6 or `q + 1` blends for the linear model. A region
+    that a `min_when_used` puts in pieces keeps those blends.
+  - A budget that the screening design does not fit now tries a design between the two sizes before it gives
+    the linear blends: on the full simplex the vertices and the centroid, each run twice (six components and a
+    budget of 20 runs plan 14 + 3 runs, where 7 + 3 left ten runs unspent); in a cut region a screening design
+    of `q + 4` runs. The linear blends keep the plan's constraints, which they dropped before.
+  - A plan with a `min_when_used` can shrink its optimization stage to a budget.
+  - The screening stage names the analysis that gives each component's effect with its standard error
+    (`analyze_experiment(..., analysis_type="effects")`). Its transition rules, the assumptions, the risks and
+    the alternatives no longer speak of center points, a composite design, a full factorial, a definitive
+    screening design, resolution or dropped factors.
+- **A narrow mixture region gets its design, and the best one.** A component that moves over 1% of the blend or
+  less (a trace additive), bounds that leave the blend a few thousandths of room, or two constraints a sliver
+  apart make the columns of a Scheffé model nearly dependent, and the exchange behind the optimal designs took
+  the small eigenvalues of `X'X` for none. Two things went wrong:
+  - `generate_design(..., design_type="mixture")` refused a quadratic model in such a region ("too few distinct
+    blends"): four components, one of them between 0 and 0.01, got no design.
+  - A mixture-process design returned a design far from the best, with a `log_det_information` that was not its
+    own. Three components, one of them between 0 and 0.01, a process factor and 16 runs for the `interactions`
+    model: -62.6 was reported for a design whose value is -94.8, and the best design's is -40.2.
+
+  The exchange now searches such candidates in a basis of its own, in which the model's rows are orthogonal.
+  The model spans the same space in either basis, so the best design and its criterion value are the same, for
+  D-, A-, I- and G-optimality; a design in a region that is not narrow is the one it was before. E- and
+  K-optimal designs and designs in blocks keep the model's own basis, as before.
+- **A region narrower still loses the columns it cannot estimate, and is not refused.** Bounds that leave the
+  blend a few parts in 100,000 of room give a design for the terms the region can estimate, with the warning
+  and the `metadata["inestimable_columns"]` that a flat region gets.
+- **`recommend_strategy`: a plan for a narrow or a flat mixture region (#1945).** Every stage of the plan for a
+  narrow region builds; before, `generate_design` refused its optimization stage. In a region that constraints
+  make flat (`A + B <= 0.5` with `A + B >= 0.5`) the screening stage no longer promises each component's effect
+  with a standard error, which such a region cannot give: it names the column the model loses, says to leave out
+  a component that is held fixed, and points to a mixture-of-mixtures design for components whose total is
+  fixed.
+- **`forgetting_factor` of `AdaptivePCA` and `AdaptivePLS` now sets their memory, whatever the
+  number of training rows.** The kernel is a sum over the `N` training rows, and a new row entered
+  it as one row at a weight of `forgetting_factor`, so the model forgot at a rate of about
+  `forgetting_factor / (N - 1)`. With 500 training rows and a factor of 0.02, the loading was still
+  the training one after 3000 rows of a process whose columns correlated otherwise, and
+  `distance_` read 0.99 of 1, no drift; it now reads 0.30 after 100 rows, as the textbook update
+  does (#1971).
+- **`AdaptivePLS` learns a changed gain between the inputs and the response.** `X'Y` was re-scaled to
+  its own training norm at every update, so the size of the relation could not change. It now takes
+  the re-scale and the injection weight of its `X'X` (#1971).
+- **`AdaptivePLS` holds its regression between responses.** On a row without a response the weights
+  and the scaled coefficients no longer move, and the loadings and the score spread do. The
+  regression is read from the rows with a response alone (#1971).
+- **The limits of `AdaptivePCA` and `AdaptivePLS` keep their level on a process that does not
+  change.** The models learned only from the observations within their own limits, so the center,
+  the spread and the rolling SPE limit were each estimated from data with the tail cut off, and
+  every limit was lower than the one before. With the default settings, 300 training rows and 8
+  columns, 33% to 38% of the later observations of an unchanged process were beyond the 95% SPE
+  limit; now 5% to 6% are. More are with `adaptive_spe_limit=False`, and with an `AdaptivePLS` that has
+  a component the response does not determine (8% when the response follows one of two factors). An observation is now learned from up to limits at the level
+  `1 - (1 - conf_level) / 50` (99.9% for the default 95%), so an `update()` can return `in_control=False` together with `updated=True`.
+- **`AdaptivePCA.spe_limit()` and `AdaptivePLS.spe_limit()` with two or more components no longer
+  raise an `IndexError`.** They give the limit of the observations recorded so far (#1971).
+- **`analyze_experiment` leaves out a block that no run is in.** With `C(Block)` in the model and `Block` a pandas
+  category that keeps a block filtered out of the runs, the empty block was a column of zeros: the fit lost a rank,
+  and a warning said that a term was not estimable.
+- **The Box-Cox plot draws the profile of the fitted model.** `visualize_doe(plot_type="box_cox")` profiled the
+  response about its own mean, with no factor in it, also when it was given the fitted analysis. For a replicated
+  2^2 with additive errors it marked an optimal lambda of -1.70 where
+  `analyze_experiment(..., analysis_type="box_cox")` gives 1.10, with an interval that holds 1: no transform. The
+  plot now fits the model's formula again to the runs in `design_data`, so its peak and its interval are the
+  analysis's. Runs in coded units are first put back in the units of the formula, for a term such as `np.log(T)`;
+  where nothing gives the ranges, runs that do not reproduce the fit are refused.
+  Without a model the profile is of the response alone, and the title says so. With
+  `residual_diagnostics` and no `design_data` there is no model to fit, and the plot asks for the runs in place
+  of profiling the fitted values plus the residuals. The line passes through the powers -1, 0, 0.5 and 1 exactly.
+- **The Breusch-Pagan test of `residual_diagnostics` rejects a constant variance at its stated rate in a small
+  design.** Its p-value was read from the chi-squared distribution, which holds for many runs. In a design run in
+  duplicate the squared residuals come in equal pairs: a 2³ in duplicate with its interactions was found to have an
+  uneven spread in 34% of responses of pure noise at the 5% level, and with every term of the cube in all of them
+  (p = 0.0251 whatever the responses). The p-value is now the fraction of responses of pure noise, on the same runs,
+  whose statistic is as large, so it differs from the one other programs print, by little in a large design. The
+  statistic is as before. Where it has one value whatever the responses are, it and its p-value are None, and the
+  `note` says so. The draws add about a twentieth to the time of a call for `residual_diagnostics` alone, and up to a half
+  where the p-value is small: 30 ms at 100 runs.
+- **[Second opinion](https://factori.al/second-opinion/) no longer doubts the spread of the residuals because the
+  runs were made in duplicate.** Its fixed rules read the same test: of 200 tables of pure noise about one effect, a
+  2³ in duplicate, 51 were told that the spread of the residuals changes with the factors, and now 9 are. It also no
+  longer calls the spread even where the runs could not show it.
+- **Cook's distance is no longer too small for a model with aliased terms.** `residual_diagnostics` divided it by
+  the number of terms in the model, where the definition has the number the runs can estimate. For a 2⁴⁻¹ in
+  duplicate with its interactions, 11 terms of which 8 can be estimated, each distance was 8/11 of its value, so an
+  influential run could pass a limit unseen. It is now the distance of the same model written without the aliased
+  terms. A model without aliasing gives the same numbers as before.
+- **The curvature test finds the center points of a design with a categorical factor.** A 2^2 with three center runs
+  at each of two suppliers was reported as "No center points in design". The center points are now the runs with every
+  numeric factor at its center, and they are compared with the corner runs at the same labels.
+- **The `p-value` in the details of `detect_outliers_esd` is that of the two-sided test it runs.** The statistic and
+  its critical value look on both sides of the mean, and the p-value was the one-sided one, half of what it should
+  be: it was at or below 0.05 in 10% of clean normal samples of 15 values. It is now twice as large (at most 1), and is
+  at or below `alpha` exactly when the statistic reaches its critical value. The outliers returned are the same. The
+  docstring now says what each entry of the details is, and that the p-value has no meaning with
+  `robust_variant=True` (#1972).
+- **`find_elbow` (the tool) returns the elbow's own coordinates for points in any order.** The index into the sorted
+  points was read in the lists as given, so for an elbow at x = 10 the same points in descending order gave x = 21;
+  so did a missing pair before the elbow. `elbow_index` is now the position in the lists as given.
+  Points at one x are taken in the order of their y, in `find_elbow_point` too, so their order in the input no longer
+  moves the elbow. A curve with no
+  elbow gives an error that says so.
+- **`find_elbow` (the tool) asks for the 11 points it needs.** Its schema took 6, and its own example of 8 points
+  failed inside the function.
+- **`fit_pls` (the tool) returns the R-squared of X under `r2x_cumulative`.** It returned that of Y: 0.79 and 0.99
+  in a case where the model explains 0.42 and 0.55 of X. The figure for Y is under a new key, `r2y_cumulative`.
+  `r2_per_component` is unchanged, and the tool's description now says that it is of Y.
+- **Whether a generalized linear model fits every run exactly no longer depends on the units or on the number of
+  trials.** `analyze_experiment(analysis_type="glm")` refused a gaussian response in units of 1e-12, such as a mass in
+  grams given in teragrams, as an exact fit whatever its scatter; it is now fitted.
+- **Hosmer and Lemeshow's statistic is a number beside a group fitted at a chance of 1.** It was NaN, from 0 over 0, for
+  a steep logistic model whose last group all pass. Such a group now adds nothing.
+- **A gamma, gaussian or inverse-gaussian model is no longer given a p-value for its fit that depends on the
+  units.** `analyze_experiment(analysis_type="glm")` compared the Pearson and deviance statistics with a
+  chi-squared distribution without dividing by the dispersion. The same gaussian data, with the true model, gave
+  p = 1.0 with the response in one unit and 0.0 in another 10,000 times smaller. These families estimate the
+  dispersion from the same statistic, so nothing is left to test: `goodness_of_fit` now has `p_value` None for the
+  two, and `goodness_of_fit_note` says why. With a known `dispersion=<value>` the statistic is divided by it and
+  the test is given. The tests of a count or of successes out of trials, at a dispersion of 1, do not change.
+- **The `log_likelihood` and `aic` of a binomial model with `trials` count each run's trials once.**
+  `analyze_experiment(analysis_type="glm", family="binomial", trials=...)` multiplied each run's log probability by
+  its number of trials a second time. With 20 trials in each of 8 runs, a log-likelihood of -13.51 came out as
+  -270.18 and an AIC of 35.02 as 548.37, and the difference between two models' AICs was wrong too, so a comparison
+  could pick the wrong model. The coefficients, `log_likelihood_trials` and a model of 0 and 1 rows were right.
+- **factori.al: an imported table keeps blocks with long numbers apart.** A number in a column of blocks, of plots or
+  of labels was cut to six digits, so the days 20261201 and 20261202 were one block, the study had no blocks, and a
+  shift between the days went into the noise. There a whole number now keeps all of its digits, also one with too many
+  digits for a number to hold (above 9,007,199,254,740,992), and a decimal keeps its first 15. A block column with one
+  value in every run is said in the study's notes to make no blocks (#1970).
+- **factori.al: an imported design keeps the order its runs were made in.** A column headed RunOrder was left out, and
+  the rows of the table were called "the order made": for a design exported in standard order, the chart of the
+  residuals in the order the runs were made drew them in standard order, and hid a drift. The runs are now listed in
+  the order that column gives, inside each block when its numbers start again there, and the import has a role for it,
+  "The run order". A column headed Run or Order whose numbers do not follow the rows is pointed out. So is a column
+  headed RunOrder that holds text, a date or a blank, with the reason it is left out, and the study's notes then say
+  that the order made is not known; the chart is then named "Residuals in the order of the table". The chart of a
+  campaign with such a round lists its runs round by round. The second-opinion page now also takes Design-Expert's Run
+  column as the run order (#1970).
+- **factori.al: an imported table says how it read a number such as "1,050".** In a table split by tabs, semicolons or
+  bars, a result pasted as "1,050" beside "980.5" became 1.05, and "1.050" beside "950,25" became 1.05 too, without a
+  word. Both are now 1050: the other numbers of the same column show the decimal mark. When they do not, each is still
+  read as 1.05. The import and the study's notes then name "1,050", and "1.050" too when the table has a decimal comma
+  somewhere, with what another column shows and what to do if the reading is wrong. The same holds in the second
+  opinion's form for a table (#1970).
+- **factori.al: a table in which every number has a decimal comma is split where its columns are.** The import took
+  the mark it counted most often as the delimiter, so "1,5;2,5;3,5" was split at its three decimal commas and the
+  digits after a comma were offered as the response. The delimiter is now the mark that splits every line, the
+  headings included, into the same number of cells, and of several such marks the one that leaves the most cells
+  numbers; a bar counts only where it makes the most columns (#1970).
+- **A label that no run has left no longer costs `analyze_experiment` the rank of its model.** A factor of pandas'
+  category type keeps a label after its runs are filtered out, or when their responses are missing. The model then
+  had a column of zeros for it: the fit was reported as rank deficient, and `split_plot` refused it. The runs left
+  are now analyzed as they are with the same labels as text. `new_points` may be
+  copied from the study's rows, category and all. A new point at a label that no run has, in either type, is refused
+  with a `ValueError` that names the factor and the label; with the category type it was given a prediction before.
+- **A formula that is too long or too deep to read is refused with the reason, in every tool.** Python's parser and
+  patsy's evaluator recurse, so `A**A**...` or a sum of some 500 terms written out raised a `MemoryError` or a
+  `RecursionError` from `analyze_experiment`, `variance_components`, `multistratum_anova` and others. There are now two
+  refusals:
+  - The text is past a limit: `settings.max_formula_terms`, 199 parentheses open at once, or 1,000 levels (one for each
+    term of a sum or operator in a row). The message gives the number and the limit, the same wherever it is called.
+  - The call is too deep: a sum of n terms needs about `2 n + 40` frames of Python's recursion limit, and the message
+    gives the frames used, needed and free. A sum of 99 terms, the most the default setting allows, is read from a
+    caller 700 frames deep. A text that needs more frames than the whole limit is told that no call is shallow enough.
+
+  Where `max_formula_terms` is raised, write every pair of 40 factors as `(x1 + ... + x40)**2`, which fits; its 820
+  terms written out need more stack than Python gives.
+- **A formula that is no expression is refused with a message in every tool.** `evaluate_design` (the tool) failed with
+  an empty `AssertionError` on `A + 0B` or `A + 1_`, and `fit_linear_model` and `lm` with "'str' object has no
+  attribute 'ndim'" on a formula that names no response. Each now says what is wrong.
+- **A formula may be typed over several lines.** Line ends (Windows' too), tabs and no-break spaces mean what a space
+  does, in every function and tool that takes a formula; `analyze_experiment` and `lm` refused `y ~ A +` with `B` on
+  the next line. White space inside a quoted level, as in `C(lot, Treatment('low  a'))`, is kept.
+- **The tools and factori.al keep what only a numerical package can say about a fit, and leave its noise out.** Both
+  left out every warning raised inside numpy, scipy, statsmodels, pandas, patsy and scikit-learn, to spare a caller
+  the noise of a saturated fit's division by zero. Three things were wrong with that filter:
+  - It dropped by where a warning came from, never by what it said. A warning whose class says that a fit stopped
+    before it converged, that a Hessian could not be inverted, that a separation was perfect or that a matrix was
+    solved near singularity is now kept, for `library_warnings` in a tool's result and for the warnings of the page.
+    The binomial and Poisson fits of `analyze_experiment` still silence statsmodels themselves, so their own
+    warnings do not reach this filter yet.
+  - On factori.al it matched nothing. The packages there carry file names such as `numpy/_core/fromnumeric.py`,
+    with no folder in front, so their arithmetic warnings were shown to the reader as if they were about the runs.
+  - Elsewhere it matched too much: any file under a folder named `numpy`, `pandas` and so on counted as that
+    package's, so a checkout of this library below such a folder lost its own warnings.
+- **`detect_outliers_esd` and `summary_stats` give the same result in any units.** Both compared a number in the units
+  of the data with a fixed 1.2e-7. In small units (a length in metres at the nanometre scale) `detect_outliers_esd`
+  returned the first outlier's index again at every step (`[22, 22, 22, 22, 22]`, where the same data times 1e8 give
+  `[22, 4, 17]`), and `summary_stats` gave NaN for `rsd` and `rsd_classical`. The outlier screening of `PCA` and `PLS`
+  and the `detect_outliers` and `robust_summary_stats` tools rest on these two. Also, in any units:
+  - With `robust_variant=True` and more than half of the values equal, each outlier is found once, the furthest
+    first; the first by position was returned at every step.
+  - A value that differs from the others by rounding error alone (`0.1 + 0.2` among values of 0.3) is no longer an
+    outlier (#1972).
+- **`ttest_paired_from_df` keeps each subject with itself when values are missing.** It left out the rows with a
+  missing value first, and then paired what was left by its order. One value missing in each group, of different
+  subjects, paired every subject between the two with another one, with no warning: six subjects who each rose by
+  about 1 gave a mean difference of +4.98 (p = 0.11), where the four complete pairs give -1.05 (p = 0.0005). A pair with
+  a value missing on either side is now left out of that comparison, and of its counts and averages. The
+  docstring says that the order of the rows makes the pairs, so do not drop rows with a missing value before the call.
+  The `ttest_paired_samples` tool was right (#1972).
+- **The plots of a fitted model draw that model's own prediction, whatever its terms.** The `contour`,
+  `surface_3d`, `cube_plot`, `square_plot`, `perturbation`, `desirability_contour`, `overlay` and
+  `steepest_ascent_path` plots of `visualize_doe` read `I(A ** 2):B` as `I(A ** 2)`, and left out a cube and
+  every term of a factor of three or more labels, without a warning. For the model
+  `10 + 2A + 3B + 4A^3 + 5A^2 B` the contour at A = B = +1 was drawn at 20 where the model gives 24, and
+  `hold_values={"C": "w"}` drew the same surface for every label of C. They now build the fit's own design
+  matrix from the formula and the levels in the result, as its `predict` does, for any way the formula writes a
+  factor. A factor of labels is held at the label given, or averaged over its levels with runs when `hold_values` does
+  not name it, and so are the blocks: `hold_values={"Block": 3}` had no effect. A label the factor does not have
+  raises a `ValueError` that lists its labels, and so does a term such as `np.log(A)` in a list of
+  coefficients given without the model's formula.
+- **The plots of a fitted model read a fit, and the runs, in the factors' own units.** With
+  `analyze_experiment(..., coding="actual")` every plot over the factors' coded range evaluated coefficients per
+  degree at settings from -1 to +1: a factor that ran from 150 to 200 degrees was drawn from -1 to 1 degree. The
+  settings are now put in the fit's units through its `factor_coding`, so a fit in either units gives one figure.
+  Two still refuse a fit in actual units: the `profiler` plot, and the `overlays` of the contour plot. The coded
+  range is the one that `factor_coding` gives, so for runs in coded units that stop short of -1 and +1, analyzed with
+  `coding="actual"`, the axes now run over the runs' own range, as they did with the default coding.
+  Likewise, the analyzed runs passed as `design_data` beside a coded fit stretched the contour to 200 coded units;
+  they are now coded by the same ranges, or by those of the `region`. Runs beyond 3 coded units of a factor whose
+  range neither gives raise a `UserWarning`. These plots refuse a linear blend model
+  (`scheffe_linear`), as they did the models with cross-products.
+- **A plot that cannot be drawn says why in Plotly too.** `visualize_doe` returned a blank Plotly figure, without a
+  title, for every plot it does not draw, such as a Box-Cox plot of a response with a value of 0. Both the Plotly figure
+  and the ECharts option now have the title and, where there is more to say, the reason below it in lines that fit. The
+  reason is in `data["metadata"]["reason"]`.
+- **A Poisson model of counts that are all 0 is refused with its reason.** `analyze_experiment(analysis_type="glm",
+  family="poisson")` stopped with "The first guess on the deviance function returned a nan"; it now says that every
+  count is 0, so there is no rate to estimate.
+- **`robust_regression` and `OLS` give the same standard errors, leverage and influence in any units.** Both compared
+  a number in the units of the data with a fixed 1.2e-7 (#1972):
+  - `robust_regression` (and its tool) took an x in small units for one with no variation. 20 values between 1e-6 and
+    1e-5 gave a right slope with NaN standard errors, t value and intervals, and a leverage of 1/N for every point.
+  - The influence of every point was 0 in `robust_regression`, and Cook's distance was 0 in `OLS.influence_` and
+    `multiple_linear_regression`, when the residual standard error was below 1.2e-7: 0 for a
+    response of which 1e8 times the values give 0.185, the number that statsmodels gives for both.
+
+  Whether x varies is now judged against the size of the x values, and whether a fit is exact against the size of the
+  response and of the terms that add up to it. An exact fit still reports no influence, now also when its response is
+  large or its columns are nearly collinear.
+- **The residuals of a model that fits every run exactly are no longer tested.**
+  `analyze_experiment(analysis_type="residual_diagnostics")` gave a response of 5.0 in every run a Shapiro-Wilk
+  p-value of 0.093 and a Durbin-Watson statistic, worked on rounding error. These are now `None`, with a `note`, as
+  they are for a model with no residual degrees of freedom.
+- **A review's link says when it had to work out the units of the settings it opens.** "Open the runs in Factorial"
+  took a factor for coded when all its settings were between -1 and +1. A factor at 0.2, 0.5 and 0.8 in its own units
+  opened at 0.56, 0.65 and 0.74, and a coded factor with axial runs at -1.682 and +1.682 opened at those values, labeled
+  °C, in place of 133.18 and 166.82 °C. The link now converts settings only when they hold the coded levels -1 and +1.
+  The button adds "units worked out" and the factor's name when what the review recorded allows another reading: the
+  document's range holds -1 to +1 itself or is 0.1 to 10, there are levels other than -1, 0 and +1, or the document's
+  table does not list the converted settings. Settings in the document's range, or within a quarter of it, open as they
+  are with their units. Any others, such as levels numbered 1 and 2, open as they are with no units, and the button
+  says "units not known" (#1970).
+- **A review by rule writes a whole number of the table with all its digits, and any other with 15.** One above
+  9,007,199,254,740,992, past which a float skips whole numbers, is written with an exponent.
+  `process_improve.review.rules` cut a cell to six digits: two runs with the place 20261201 were refused as being in
+  the place "2.02612e+07", and the table that a review quotes had 2.02612e+07 for each of the days 20261201 and
+  20261202, and 1234.57 for 1234.5678 (#1970).
+- **The ridge trace reads `hold_values`, and traces a first-order model.** `visualize_doe(plot_type="ridge_trace")`
+  drew the ridge over two of three factors with the third at its center, whatever `hold_values` gave it: with
+  C at +1 the trace began at 50 where the model gives 53. A model without second-order terms was drawn as a flat
+  line: the maximum of `10 + 3A + 4B` at radius 1.5 is 17.5, along the path of steepest ascent, and not 10. The
+  title now says that the ridge is that of the maximum response. A model with a term beyond second order, which
+  the plot left out, is refused with the term's name.
+- **RMSECV with missing cells in Y.** `PLS.select_n_components` and `MBPLS.select_n_components` divided the
+  prediction error sum of squares by every held-out Y cell, the missing ones included, so RMSECV came out too
+  small: a response with half of its cells missing read 1.86 where the error of the observed cells is 2.63. Both
+  now divide by the cells they judged. A fold in which no response was observed (one row held out at a time, say)
+  counted as a fold with no error; it now has no error, NaN, and the `"1se"` rule and `compare_cv_criteria` pass
+  over it. With a complete Y, no number changes (#1978).
+- **The interaction, cube and square plots no longer take `RunOrder`, `Block` or `WholePlot` as a factor.** For a
+  design from `generate_design` with no `factors_to_plot`, the interaction plot was of `RunOrder x A`. The two plot
+  columns of a strip-plot or split-split-plot design (`Row` and `Column`, `WholePlot` and `SubPlot`) are left out as the
+  analysis leaves them out. A function in
+  the model's formula is no longer read as a factor either: `C(Catalyst)` gave one named `C`.
+- **`read_run_sheet` gives each factor its own column.** With factors named `T` and `t`, `t` got the settings of `T`,
+  without a word. A column is now found by its exact name first, and in another case only when a single column is left
+  that it could be; two such columns are refused. A CSV file whose rows end in one comma more than its header was read
+  one column to the left, so `T` had the settings of the next factor; it is read as written, and a value beyond the
+  last column is refused, with its row. For a file separated by
+  semicolons or tabs, or with lines above its header, the error names the line that holds the header and says how to
+  save the file. Messages write a NumPy value as a plain one (#1970).
+- **`run_sheet` keeps the plots of a design with hard-to-change factors.** The sheet of a split-plot design left out
+  its `WholePlot` column, so it did not say when to set the hard-to-change factor again, and the sheet read back was
+  analyzed as completely randomized: with a variance between whole plots equal to that between runs, a hard-to-change
+  factor with no effect was significant at the 5% level in 13% of simulated experiments. `WholePlot`, `SubPlot`, `Row`
+  and `Column` are now written as `Block` is, by the `write_run_sheet` tool too, and read back (#1970).
+- **`read_run_sheet` reads a label as it is written.** From a CSV file or a workbook, the labels "None", "NA", "null",
+  "nan" and "N/A" were read as empty cells: for a factor "Coat" with the levels "None" and "Wax", each run at "None"
+  was left out without a word, with its result, or the sheet was refused when another factor had a setting. Labels
+  such as "01" and "1e3" were read as numbers and refused, and so were the labels 1 and 2 with a blank row at the end
+  of the sheet. Each now comes back as it was written. An empty cell alone is a missing setting, and a row that holds
+  a result but no setting is still left out, now with a warning. The `read_run_sheet` tool reads in the same way
+  (#1970).
+- **A run left out of a fit is named.** `analyze_experiment` and `lm` left out each run where a term has no value, as
+  `np.log(A - 1.5)` at `A = 1`, and the tool said nothing: nine runs were fitted as six with an R-squared of 1.0. A
+  warning now names the term and the runs, and reaches a tool's caller in `library_warnings`. A model whose terms
+  have no value at any run is refused by name, where the error was "zero-size array to reduction operation maximum".
+  `lm`, `fit_linear_model` and `tukey_nonadditivity` also say how many runs they left out for a missing value.
+- **`analyze_experiment(analysis_type="significance")` no longer depends on which label of a categorical factor
+  sorts first.** Beside an interaction with a factor of labels, a numeric factor was tested at the first label
+  alone. A factor whose slope is 0 at one label and 6 at the other was listed as not significant, beside an ANOVA
+  row with a p-value of 0.0001, and as significant once the two labels swapped names. In a model with a factor of
+  labels each term is now tested on average over the labels, on what no other term or block can reproduce (Type
+  III). The ANOVA is Type II, so the two can differ when the runs are not balanced. A Scheffé model with a process
+  factor of labels is tested so as well. The lists of a model of numeric factors do not change.
+- **`ttest_independent` and `ttest_paired` count only the values that are there.** Given a pandas Series with
+  missing values, both took the variance from the values present and the number of observations from all rows, so
+  the interval was too narrow and the p-value wrong, with no warning. With 4 of 10 differences missing,
+  `ttest_paired` at the 5% level rejected a true hypothesis in 14% of simulated samples; it now rejects in 5%. A NumPy
+  array with a missing value, which gave NaN, gives the same result as the Series. `ttest_paired` raises when fewer
+  than two differences are present. The `_from_df` functions and the tools leave missing values out themselves, and
+  are not changed by this (#1972).
+- **`variance_decomposition` leaves out a row with no group label.** Such a row, also through the
+  `within_between_variance` tool, counted in the total and in no group, so the difference between the two, reported as
+  "between groups", held it. For `[101, 102, 94, 95, 99]` in the groups `[1, 1, 2, 2, missing]` the between-group
+  terms were 2 degrees of freedom and a standard deviation of 3.49; they are 1 and 4.92, as without that row (#1972).
+- **A run that the model fits whatever its response has no Cook's distance.** Such a run, for example each of four
+  corner runs alone in a block with their interaction in the model, has a leverage of 1 and a residual of rounding
+  error. `residual_diagnostics` gave `None` for its Cook's distance and studentized residuals only where the leverage
+  came out as exactly 1.0. With factors in actual units it came out one rounding error below, and the quotient of the
+  two rounding errors was reported: a Cook's distance of 6 to 10 on one machine and 2,194 on another, for a run with
+  a residual of 1e-13. All three are now `None` for a leverage of 1 to rounding.
+- **The correlation map leaves out the runs that failed, in the browser app.** "Which terms these runs tell apart"
+  counted them, so a 2^3 whose two runs at high A and high B failed showed no terms moving together, where the
+  correlation of A and B over the six runs left is -0.5. An open map now follows a run marked as failed, names a
+  factor the runs left hold at one setting, and its Python code leaves the same runs out.
+- **The concept map's links find their sentences in the book again.** The book reworded 15 of the sentences the map
+  quotes on 23 December 2026 (randomization, the Plackett-Burman designs and blocking among them) and 9 on 24 December
+  (the main effect and orthogonality among them), so a link from those terms opened the right page and highlighted
+  nothing. The map's copy of each quote, and of the line it stands on, follows the book as of 24 December 2026, and so
+  does the line that each of 222 links cites. The definition of the overall desirability no longer says who proposed
+  the geometric mean. No term, link or position on the map changed.
+- **The multivariate page fits the model a project stores.** A project written in Python code with four of the
+  LDPE columns as X opened as a model of all 19: R²X 37.0% and 17.8% in place of the stored 45.5% and 24.2%, with
+  no message. The page now fits the stored X and Y columns, lists the columns the model uses and those left out,
+  and has a button that puts them back. It opens a
+  project of several models with the first, names the others, and saves them again with the project; before,
+  saving dropped them. The note says when the model on the page is no longer the one that opened (#1976).
+- **"Why are these rows different?" says when a difference is not defined.** For a valve at 0 in 20 rows and at 1 in
+  the 5 selected ones, the multivariate page read "valve contributes most: its average is 0.0 standard deviations
+  above the rest's". It now says that the valve does not change in the other rows, so the difference in standard
+  deviations is not defined, and gives the difference in the valve's own units, 1; the table has that column too.
+  In Python code, `Fit.explain_group` returned 6e16 standard deviations in place of NaN when the constant value
+  was one such as 0.1, whose copies have a standard deviation of rounding error (#1976).
+- **The multivariate page draws a model of one component as one.** It drew every row at t2 = 0, and every variable
+  at p2 = 0, as if a second component had been computed, and "Why are these rows different?" always failed. The
+  score plot now shows t1 against the order of the rows, the loadings are bars, and the explanation answers from
+  the one component (#1976).
+- **The multivariate page's data table opens on a long file.** A file of 130,000 rows stopped with "Maximum call
+  stack size exceeded" (Chromium and Node.js), because the smallest and largest value of a column were found with
+  each value as an argument of one call. The table now opens on 1,000,000 rows; the charts of so many rows are
+  slow to draw (#1976).
+- **"Save project" works after a row of a saved set was dropped or filtered out.** The multivariate page refused to
+  save ("The selection A names rows that are not in the table"), and only undoing the step got past it. The file
+  now holds the rows of the set that are still in the table, the page says how many it was saved without, and the
+  set's button counts them; undoing the step brings them back into the set. It says the
+  same of the excluded rows of each model of the project (#1976).
+- **The multivariate page starts again when another file or a project is opened.** Rows 0, 1 and 2 excluded from
+  one file stayed excluded when a second file with the same row ids was opened: a table of 25 rows was fitted on 22,
+  and the first file's saved sets, Y columns and "Why these rows are different" stayed too. Another file now starts
+  with none of them, and a project shows only its own exclusions and sets. A change of the model removes the
+  explanation computed from the model before it (#1976).
+- **An exclusion on the multivariate page never moves to another row.** The page kept exclusions and saved sets by
+  row id for the same file, but the ids also depend on how it is read and on a step that makes a column the row
+  ids. A project that numbered the LDPE rows from 0 excluded batches 52 to 54; the example opened after it
+  excluded batches 51 to 53. They are now kept only while the ids name the same rows: the same file, read in the
+  same way, under the same such step. Otherwise they are dropped, and a sentence above the table says how many. An
+  excluded row that a step dropped now comes back excluded when the step is undone; it came back in the model
+  (#1976).
+- **`recommend_next_step` no longer warns of an "All-NaN slice"** where half of a two-level design's contrasts or more
+  are exactly zero, as for results worked out from a formula. The step it returns is unchanged.
+- **What one run added to a study in blocks does, in the browser app.** The page said a run made at settings of your
+  own is fitted with the rest, and helps to judge the noise. In a study run in blocks it is a block of its own: it
+  changes no effect and not the noise, and it moves every prediction by its result minus the prediction there
+  without it, divided by the number of blocks (6 units off moves them by 2 with three blocks). The page now says
+  this where the run is added and beside the predictions, and for one run suggested by the model of every run.
+- **The ends of the front that `optimize_responses(method="pareto_front")` reports are on it.** Where a response lacks
+  a factor that another has, as after a model is reduced, an end of the front could be beaten: for a yield of `50 +
+  5A` and a purity of `80 - 4A + 3B - 3B^2` it reported A = 1, B = 0, with a purity of 76.00, where B = 0.5 has the
+  same yield and 76.75. The `nadir` of the purity was 70.0, and is 76.75, the worst on the front. The points in
+  between move where the nadir did, as it sets their spacing. Points inside the front that a search had left short of
+  it are now on it, and the front no longer changes with a response in very large or very small units, apart from ties
+  between settings that are as good. For three responses or more the `nadir` is an estimate, and the documentation now
+  says so. Checked against a grid, on 260 random problems of two or three responses in two or three factors, no
+  reported point was beaten by more than a billionth of a response's range. The search is from starting points and
+  proves nothing: on a harder problem, of three factors with curvature and four categorical ones, one point of the
+  front was beaten by 1.6% (#1980).
+- **A contour, overlay, ridge trace or path of steepest ascent of a model with a three-level label draws on Apple
+  silicon.** With the label not held, an interaction of a factor with a sum contrast averages to 0 over the levels,
+  or to 1e-17 where the processor fuses a multiply and an add. The plots read that remainder as a term of its own
+  and refused the model as beyond second order, on macOS only. An average over the levels that cancels to the
+  rounding of its parts is now 0.
+- **"A random process" takes a study of one factor, in the browser app.** Practicing on it failed with "Cannot take
+  a larger sample than population". The process is now that factor's effect, with curvature where the factor is
+  a number.
+- **A review by rule fits a table with a factor of three labels or more.** The rules asked every fit for the effect of
+  each factor, which a catalyst or a supplier at three levels does not have, so the tool refused the whole call, and the
+  review said "The table holds no result to fit" and "A plan, with no data yet" of a table full of results. Such a table
+  now gets its analysis of variance, coefficients and residual checks. When a tool does refuse a fit, the review gives
+  its reason in place of the missing answers and under "What was not checked?".
+- **A review written by the rules passes its own checker when a number is 100 or more.** The rules quoted every number
+  to two significant figures, so 2194.29 went out as 2200, and the checker reads a whole number as exact to the unit:
+  the review of any table with a large variance inflation, residual or Cook's distance was refused. A number of 100 or
+  more is now quoted to the unit. The checker also counted the decimals of a number such as 99999.9 from its binary
+  form (99999.899999999994), and so allowed it no rounding at all; it now counts them from the number as written.
+- **Second opinion reads the powers, indices and equations of a Word report.** The page joined the text of every run
+  with nothing between, so 10^-3 reached the review as 10-3, 10^4 mm^2 as 104 mm2, and a fraction 12/4 in an equation
+  as 124: the numbers compared with the tools' were not the ones the report shows. A raised text is now written after a
+  ^ and a lowered one after a _, in parentheses where it is more than one number (2^(6-2), x_(i,j)); a fraction is
+  12/4, or (3/8) beside a number; roots, sums and brackets keep their signs; and a text box, which Word stores twice,
+  is read once. The rules that compare a report's numbers no longer read 10^4 as 10.
+- **A ridge analysis gives the same settings whatever the units of the response.** Where the slopes at the center of
+  the spheres are zero to rounding, as at a fitted stationary point given as `focus`, a response of 1e6 or more could
+  give a point off its sphere or a call that never returned. For a surface centered on the design with a response of
+  about 7e6, the point reported at radius 1.0 lay at 0.978; at 7e7 the call did not return. The point is now on its
+  sphere at every scale tried, from 1e-6 to 1e9 (#1980).
+- **The Python code shown for one response with practice results runs, in the browser app.** What if, the map, the
+  targets and the windows failed with `KeyError: 'Yield'` while every result was as simulated: the code left the
+  results in `y`, and these panels read them from `runs`. It now writes them to both.
+- **`n_components=None` fits every component that wide data have.** Centered data of `N` rows and as many columns or
+  more have variance for `N - 1` components, and `PLS(n_components=None)` and `PCA(None, algorithm="nipals")` asked for
+  `N` and failed with `NotEnoughVarianceError`, as they did for columns that repeat each other. Both now end with the
+  last component there is variance for, 5 for 6 rows of 20 columns. A count above the number of rows or columns, which
+  is cut with a warning, ends there too, with a warning that names the count fitted. A count within them that the
+  variance does not reach is refused as before, and every fit that succeeded gives the same model (#1986).
+- **The aligned batches of `batch_dtw` go straight into `BatchPCA`, `BatchPLS` and `unfold_blocks`.** The `batch_id`
+  column that `batch_dtw` adds was counted as a tag: `n_tags_` was one too high and `predict_online` failed, and with
+  text identifiers the fit was refused for a column that is not a number. It now names the batch and nothing else
+  (#1984).
+- **`batch_dtw` carries a text column along**, such as the phase of each sample, where it stopped with "could not
+  convert string to float" after the whole alignment. Such a column takes the value of the nearest sample;
+  `align_with_path` gave every row the batch's first label (#1984).
+- **`plot_all_batches_per_tag(tag_y2=...)` shows both tags.** The right-hand axis covered the left one, so only the
+  lines of `tag_y2` were visible, beside the scale of `tag`. The axes now lie over each other, and the lines of `tag_y2`
+  are dashed, as a batch has one color for both tags (#1984).
+- **The animation of `plot_multitags` keeps the batches that are not animated.** Each frame replaced the first lines of
+  the figure, which are other batches, and the animated batch was drawn complete from the start. A frame now updates the
+  lines of the animated batches alone, which start at their first sample; every axis holds the complete batches, and
+  there is one frame per sample, where the last but one was skipped (#1984).
+- **`BatchPLS.score` returns the R2 of the predicted quality.** It raised "Found input variables with inconsistent
+  numbers of samples" for every call. `y` is matched to the batches by identifier, and `initial_conditions` is taken as
+  `predict` takes it. What `predict` returns is unchanged (#1984).
+- **`metadata["blocking"]` of a two-level factorial names every effect the blocks explain a part of.**
+  `partly_confounded_with` gives the fraction of the effect's sum of squares, for the categorical factors that center
+  runs unbalance and for a factorial or a fraction that an exchange blocks. Past 8 factors it looks at the main
+  effects and the two-factor interactions. A Plackett-Burman design in blocks does not report it yet.
+  `block_generators` is no longer refused, as not a regular factorial, for a design with a categorical factor and
+  center runs or with 16 factors or more.
+- **`FPCA(degree=0)` fits curves that are constant between knots.** It failed with "min() iterable argument is empty". A
+  `degree` or a `penalty_order` below 0 is refused with its name and its range (#1986).
+- **An interaction that only the center runs tell from the blocks is said to be that, in the browser app.** On a blocked
+  factorial with center runs, Learn said that A·B "takes one value in each block" and so cannot be told from the
+  differences between blocks, where the center runs do tell it. It still leaves A·B out, and no number changes. The
+  note now says what the center runs tell, and the predictions and the best settings say that they leave A·B out: with
+  a real A·B of -4, the best corner of a 2^2 in 2 blocks was predicted at 62.8 where the truth was 58.5.
+- **The mid-course code takes a `BatchPLS` fitted with `n_components=None`.** `midcourse_correction` and
+  `MidCourseCorrector` read the number of components that was asked for, not the number fitted, and stopped with
+  `int() argument must be ... not 'NoneType'` (#1984).
+- **The multivariate page fits what a narrow table allows, and says so.** With one X column and the three components
+  the page starts with, it stopped with "score_vert must lie in [1, 1]; got 2". It now fits one component, and a
+  sentence beside the box says that the model has 1 component and not the 3 asked for; with 9 asked on 5 columns
+  the box said 9 for a model of 5. In Python code, `Fit.explain_group` explains such a model, and
+  `Fit.n_components` is the number of components fitted (#1976).
+- **A file that does not open leaves the multivariate page's table usable.** The page replaced the open file before
+  it had read the new one, so after a broken CSV every fit and "Save project" of the table still on the page failed
+  with the broken file's message ("Error tokenizing data"). The open file now stays open until the new one has
+  given a table (#1976).
+- **`PLS.prediction_interval` refuses a fit that has no residual to estimate the error from.** Five components fit six
+  centered rows exactly, and the interval came back with a width of 0, without a word: it covered none of 800 new rows.
+  The call now fails, with what to do, when three things hold: no `cv_result` is given, the rows less the components
+  less 1 are fewer than one, and the residuals of every response are zero to rounding error. Every other fit has the
+  interval it had. `predict` works as before (#1986).
+- **A highlighted row leaves the other rows of an SPE, T2 or score plot in order.** With `items_to_highlight`,
+  `spe_plot` and `t2_plot` drew the observations in an order that changed with each Python process when their labels
+  are text: of 40 rows named `b00` to `b39`, the first points drawn were `b37`, `b39`, `b03`. The points and the axis
+  now follow the order of the rows, the highlighted ones in their own places, and two rows of one label are two points.
+  `score_plot` lists its points in that order too (#1986).
+- **A model of one component has its plots.** `score_plot`, `loading_plot` and `correlation_loadings_plot` draw
+  component 1 against component 2 by default, and refused a PCA or PLS model of one component. They now draw the one it
+  has: the score against the order of the rows, and a bar per variable for the loadings and the correlation loadings,
+  with a line at each variance threshold. `super_score_plot` of `MBPLS` and `MBPCA` does the same. A component that
+  the model does not have, asked for by any other number, is refused as before (#1986).
+- **A batch too short for its interpolation is refused by name.** `resample_to_reference` and `ResampleAligner` said 2
+  rows were enough, and then failed inside scipy ("The number of derivatives at boundaries does not match") for a batch
+  of 2 or 3 rows, as the default cubic interpolation needs 4. The check now asks for what the chosen interpolation
+  needs, names the batches that are too short, and says that `"linear"` needs 2. `batch_dtw` checks its reference batch
+  in the same way, before it aligns anything, and an interpolation that does not exist is refused with the ones that do
+  (#1984).
+- **A composite design that its axial distance does not make rotatable says so.** `alpha="rotatable"`, and the center
+  runs by `"uniform_precision"` or `"orthogonal"`, hold for a full cube or a fraction of resolution V or more. On a
+  smaller cube the design now warns and has `metadata["rotatable"] = False`: seven factors on a Plackett-Burman cube
+  have a prediction variance more than 25 times as large in one direction as in another at the distance of the
+  axial runs.
+- **`score` takes a Y with missing cells, as `fit` does.** `PLS.score`, `MBPLS.score`, `TPLS.score` and the named
+  metrics of `make_tpls_scorer` failed with "Input contains NaN", so a cross-validated search could not run on data the
+  model fits. Each column of Y is now judged over the cells it has, and the columns are averaged as before. A column
+  with too few cells for the metric, one for R², is left out. A complete Y has the score it had (#1986).
+- **Two Taguchi arrays with a name that does not describe them say what they hold.** `metadata["note"]` gives the
+  levels of the columns of `L27(2^1 3^12)`, all of three levels, and `L36(3^23)`, 11 of two and 12 of three.
+- **The trade-off table shows `"?"`, not a blank, for a design of more than 50 factors that exists.** A blank says that
+  the runs have no room for the factors: `trade_off_table(runs=(128,), factors=(51,))` said so of a design that has.
+- **`allocate_runs` refuses a number that is not finite, by name, and a budget that is too large.** A
+  NaN ended in `StopIteration` and an infinite budget in `OverflowError`, and a large budget ran
+  without limit: it now tabulates at most 1,000,000 splits, and the message says so.
+- **`analyze_experiment` takes the result of `generate_design`.** `analyze_experiment(generate_design(...), y)`
+  stopped with `AttributeError: 'DesignResult' object has no attribute 'copy'`; it now analyzes the result's
+  `design`, the runs in coded units, as `evaluate_design` does, with the responses in the order of its rows.
+- **`augment_design` refuses a design whose levels are not centered on 0 where it places runs about 0.** A design coded
+  0/1 was taken as coded -1/+1: its "center" runs repeated the corner with every factor at its low level, its axial runs
+  lay around that corner, and its fold-over added runs at -1. `"foldover"`, `"semifold"`, `"add_center_points"`,
+  `"add_axial_points"` and `"upgrade_to_rsm"` now raise a `ValueError` that names the columns, their levels and how to
+  code them. A `region` gives the ranges, so with one the columns are read as coded; `"replicate"`, `"add_blocks"` and
+  the runs chosen for a model or to fill gaps are as before. A fold with `fold_on` changes the sign of the factors it
+  names and of no other, so only those are judged: a factor at 0 and 1 beside them is kept as it is.
+- **`bibd_analysis` names the column and the runs with a missing label.** An empty treatment or block
+  cell failed with "object of type 'float' has no len()".
+- **A new study on factori.al stays inside what each factor can be set to.** "Start a new study centered on run 17" gave
+  the new ranges with no look at a factor's highest or lowest possible setting: with a temperature of at most 230 degC
+  and the best run at 223.3, the range became 198.3 to 248.3, and the page then refused to make its run sheet. The
+  range is cut there now, 198.3 to 230, and the page names each factor whose range it cut, in a line that stays until
+  something else is said. Ranges moved along the steepest ascent are moved back whole, and the sentence about the move
+  says the move they make: "T up 10 degC (as far as it can be set)", not the 25 of the path.
+- **A choice experiment that does not determine its part-worths is refused by name.** An attribute level that no
+  profile showed (a product withdrawn before the study) gave "The information matrix is singular" and nothing more
+  from `choice_analysis`, `choice_mixed_logit` and `choice_latent_class`. The message now names the attribute and
+  the level and says to leave the level out, or the attribute where one level only was shown. It also names an
+  attribute that never differs within a task, levels no task compares, and attributes that change only together
+  (#1991).
+- **What factori.al says of confirmation runs is what they show.** An average inside its prediction interval was
+  reported as "the model holds at these settings", and one outside as "the process differs from the model". It now says
+  that the runs agree with the model, or that the model misses something there or the miss is chance, with how often
+  chance alone does it (about 1 average in 20 at the 0.05 level). With several responses it says each is judged alone.
+  Where the Kruskal-Wallis test and the analysis of variance disagree, a result far from the others is given as a
+  possible cause, not as the cause.
+- **The design catalog says what its correlation map draws.** The caption read "the absolute correlation |r|, from
+  white at 0 to dark at 1" over a map that runs from -1 to +1: blue for two terms that move opposite ways, red for two
+  that move together, and the color of the page at 0. The caption says so now, and the hint over the map of a study's
+  own runs says that +1 and -1 alike are two terms the runs cannot tell apart.
+- **`covariate_design` says which covariate of which unit it cannot use.** One empty cell in a numeric
+  covariate ended in "SVD did not converge", and a missing label counted as a level of its own. Both
+  are now refused with the covariate and the units named, and so is a numeric covariate that is
+  the same for every unit. A list of units with nothing measured on them, which was refused with a message on
+  `n_runs`, gives the design of the factors alone.
+- **Dates on factori.al are written day first in every browser.** The version in the footer and the stamp of a report
+  followed the browser's language, so a browser set to US English wrote "November 13, 2026" and one set to German
+  "13. November 2026". Both read "13 November 2026" now, and the report's month and time zone are in English as the
+  rest of it is.
+- **`estimate_missing` refuses a table that the observed runs cannot complete.** With as many estimates
+  as residual degrees of freedom it returned an F of 0.0, a p-value of NaN and an infinite mean square;
+  it now gives the estimates, None for the analysis, and a warning. A level with no observed run, which failed in the
+  formula parser, is named. A run whose response the observed runs do not determine, such as an empty
+  cell in a model with the interaction, got an arbitrary estimate, and is refused; so is a run with no
+  response that also lacks a factor setting.
+- **With a decimal comma, factori.al writes it in numbers that had kept a period.** The table of corners, the ranges,
+  targets and noise in the brief and the report, the report's run sheet, the planned settings, the correlation the
+  pairs are listed from, and the change a power is for kept a period. The true process and the ranges of your results
+  beside the goals kept the one they were first drawn with. A text with two numbers now has both in the study's mark,
+  and a period that is part of a name or a version stays. Limits, Python's own notes and labels, and a number inside a
+  definition of the glossary, the words about a desirability or a sentence of Settings keep the period, as before.
+- **The chart of a field's experiments labels its ends for what they hold.** A design of 256 runs, or your own plan of
+  200, sat on a line marked 128. The top line reads "128+" and the bottom one "≤4", as the factors' "9+" does.
+- **Six definitions in factori.al's glossary are exact.** An interval is the estimate plus or minus t standard errors,
+  2.6 with five runs to spare and 4.3 with two, where it said "about two". The quadratic model is the full second-order
+  model, not the simplest that can place a maximum. A categorical factor of three levels or more also goes in a D-, I-
+  or A-optimal design. A whole plot belongs to the factors that are very hard to change where a design has them. Aliased
+  terms estimate one plus or minus the other, or a fraction of it, and not always their sum.
+- **`choice_latent_class` warns when only one of its ten random starts reached its fit.** The likelihood of a latent
+  class model can have several maxima, and a fit with too many classes changed with `random_state` with no word: one
+  study fitted with four classes gave three different solutions for three seeds. When `starts_at_best` is 1, a
+  `RuntimeWarning` now says that another start may find a larger likelihood, with other classes, and what to do. The
+  fits do not change (#1991).
+- **`maxdiff_analysis` says when its pooled scores rank the items as the average respondent does.** The docstring
+  promised that the order of the items is kept when respondents differ in taste. It is kept only when they differ
+  about equally on every item: an item that some love and others reject is flattened more, and can rank below an
+  item with a lower average score. The docstring says so, and names the counts per respondent that show such an
+  item. No score changes (#1991).
+- **The facet centroids among a mixture region's candidate blends are of facets alone.** From five components up, a
+  limit that the others imply and that touches the region on a smaller face, such as `x1 + x2 + x3 <= 0.8` beside
+  lower bounds of 0.1 on `x4` and `x5`, added the centroid of that face to them: six for a region of five facets.
+- **factori.al no longer writes a power, a chance or a desirability as 0, 1, 0% or 100% when it is not.** A power or a
+  chance of 0.996 was written "100%", one of 0.004 "0%", and a desirability of 0.004 "0.00", which means not
+  acceptable. They read "more than 99%", "less than 1%" and "0.004" now ("> 99%" and "< 1%" in a table's cell, and
+  "0.996" in the comparison of designs), and so do R² on the Learn tab, correlations, leverages in the design catalog
+  and the fraction of a source's numbers that match. The multivariate pages and the text under the pointer on a
+  correlation map are as they were. A p-value of 0.04996 at the 0.05 level was written "0.0500", as was one of
+  0.05004: a p-value gets as many decimals as it takes to show which side of the study's level it is on.
+- **`generate_omars` says what its default selection returns.** `selection_criterion="dominance"` was
+  described as a balance of the D-efficiency against the largest correlation between second-order
+  terms. It returns a design of the highest D-efficiency, as `"d_efficiency"` does, and the
+  correlation only settles an exact tie. The documentation now says so, and that a limit in `satisfice`
+  is how to weigh the correlation. No design changes.
+- **Two statements in the notes of the preference studies are corrected; no number changes.** Twice the difference
+  of two MaxDiff scores, not the difference, is the log of the odds that the one item is best and the other worst, to
+  the reverse. The D-error of a choice design is the K-th root of the determinant of the covariance matrix of its K
+  part-worths: the geometric mean of their variances only when they are uncorrelated, and less otherwise (#1991).
+- **`to_pseudocomponents` and `from_pseudocomponents` refuse a blend that does not add up.** A blend whose parts do
+  not add up to `total` to within 1% of it, such as 0.5, 0.3 and 0.3 of 1 or proportions given with `total=100`, was
+  converted with no message to values that are not a mixture. A `ValueError` now names the row, as `project_mixture`
+  does. Pseudocomponents themselves add up to 1, whatever the `total`, and the 1% is of the blend they stand for, so
+  what one conversion returns the other takes back. Thirds printed to two decimals, which add up to 0.99, are a
+  blend for both, and now for `project_mixture` too, which refused them.
+- **`augment_design` says which effects the combined runs now estimate together.** Effects that a semifold (or runs
+  chosen for a model) leaves correlated were reported as "not estimable independently of each other". For a semifold of
+  a 2^(4-1) design the 12 runs do estimate all six two-factor interactions, each with 1.5 times the variance it would
+  have uncorrelated. The explanation now gives, for each pair, the model in which the runs estimate both effects (the
+  one with every two-factor interaction, or the main effects and that pair) and their variance inflation, or says that
+  they are not estimable together beside the main effects. With `new_runs_block=True` each model holds the shift
+  between the two blocks too, and the explanation says so: a semifold of a 2^(5-2) design then cannot tell A from B:D.
+- **Two sources of the reference catalogue name Technometrics' publisher as it was.** Snee and Marquardt (1976) and
+  Piepel (1982) named the American Society for Quality, which was the American Society for Quality Control until 1997.
+- **A table on factori.al sorts by its numbers with a decimal comma too.** With the study's decimal mark set to a comma,
+  a press on "p-value" sorted 0,7200, 0,0310 and 0,0004 by the 0 before the comma: the rows stayed as they were, under
+  a heading marked ascending. Numbers are read in the study's own mark now, the coefficients sort by the numbers they
+  were written from, and "< 0.0001" comes before 0.0001. Tables sorted with a decimal period are otherwise as before.
+- **`recommend_strategy` gives the run counts behind a Box-Behnken design.** Its reason was "fewer runs" for any number
+  of factors. That holds for three, five and seven factors; with four the design has as many runs as the central
+  composite design the planner would build instead, and with six it has four more. The reason now gives the difference
+  for the factors at hand and says which composite design it compares with. The designs chosen have not changed.
+- **`recommend_strategy` says that the composite design after a screening is a new design.** The stage was described as
+  axial and center runs added to the screening's two-level runs, but it is built and counted as a complete central
+  composite design: 17 runs for three factors, 8 of them two-level runs of its own. Its purpose now says so. The
+  screening stage's rule for curvature reads `proceed_to_optimization` and no longer `augment_to_ccd`: where the plan
+  holds an optimization stage, that stage is the new design. The designs and the run counts have not changed.
+- **A plan of `recommend_strategy` always holds a stage that gives the model its confirmation runs test.** With more
+  than five factors, no `responses`, and prior knowledge read as confirmed, the plan was three confirmation runs "at the
+  predicted optimum" and nothing before them. It now plans the optimization stage that its reasoning already named, as
+  it does when a response is given. Without that knowledge the plan is a screening and a confirmation: the confirmation
+  now says that no response is given, so no optimization stage is planned, and that its runs go at the best settings of
+  the screening runs' model.
+- **factori.al: the A-optimal design is named among those that keep to limits on the settings.** Four sentences
+  offered the D- and I-optimal designs, one of them as the only ones, while the A-optimal design keeps every run
+  inside the limits too (#1975).
+- **factori.al: a range moved by what may be noise is said to be.** Learn could list a factor among the terms with no
+  clear effect and, a panel later, propose a next study with that factor's range moved ("F down 1.7 L/min"), with no
+  word on it. The sentence on the steepest ascent now adds that these runs do not tell what F does from the noise, so
+  its range may as well stay where it is. The noise is judged as the findings judge it: by the split-plot fit where a
+  factor is hard to change, and by Lenth's margin in a design with no run to spare. In a split-plot study the line "No
+  term of the model is clearly larger than the noise" goes by that fit too, so it no longer stands beside a finding
+  that names a real effect. The direction and the ranges offered are as they were (#1975).
+- **factori.al: in a study run in blocks, a prediction interval is said to be for the average block.** The page called
+  it the interval "for one new run" and judged confirmation runs by it with no word on the blocks. With two days 10
+  units apart and an interval 6 units wide, a run made on either of those days falls outside it although the model is
+  right. The label now says "in the average block", and the panels and the verdict on confirmation runs say that a run
+  made on another day also differs by its own block; under the windows, which give a chance, the line is of the
+  chance. The intervals are as they were (#1975).
+- **factori.al: a mixture between narrow bounds says why it lists no other blend nearly as good.** The search lists
+  another blend only when it lies 0.5 from the balanced one in proportions, and three components of 0.2 to 0.5 each
+  leave blends 0.42 apart at most, so the list was empty without a word. The page now says so, and that a point on the
+  chart shows what another blend gives. Whether the bounds leave room is measured to their corners (#1975).
+- **factori.al: center runs added later are said to show a shift of the process as curvature.** They are no block of
+  their own, since a shift between the two days is then the curvature they test. Nobody was told: with a flat process
+  that reads 3 units higher on the second day, the lack-of-fit test finds curvature. Learn now says so where it offers
+  the runs, with what tells the two apart: one or two of the first runs made again beside them (#1975).
+- **factori.al: the Python code that compares three levels or more gives its intervals at the study's level.** It
+  printed Tukey's and Dunnett's results as scipy gives them, at 95%, in a study judged at the 1% or the 10% level too.
+  Tukey's are now asked for at the study's level, and Dunnett's are worked out with the library's critical value, as
+  the page works them out; asked for 99%, scipy's own search could stop at -327 to 320 where the interval is -6.3 to
+  -1.1 (#1975).
+- **factori.al: renaming a factor of an imported study reaches the notes on its runs.** The note "A and B moved
+  together in these runs" kept the old names, so with two names swapped it named the wrong pair. It is now written
+  again from the runs, and the note on runs the results called for drops its headline when that names a factor renamed
+  since (#1975).
+- **factori.al: the Sobol design no longer promises runs added later from its sequence.** Its hint and its note said
+  that more runs of the same sequence fall between the first, and the app has no way to add them: the design made
+  again with more runs rounds its settings afresh and is another study (#1975).
+- **factori.al: a study with a factor that is hard to change says which fit its predictions come from.** The equation
+  and the coefficients are of the split-plot fit, and the best settings, their prediction and both intervals of the
+  ordinary one, which the page did not say. In one 16-run study the equation gives 63.7 at the best settings and the
+  page predicted 64.4. Each prediction now has the reason beside it, and its intervals are labelled "as if each run
+  were set up afresh", since they leave out how far one group of runs differs from another. No number changes (#1975).
+- **factori.al: the Python code for a target gives the page's settings.** A factor in no response's model was left at
+  a random setting (14.8 L/min), where the page puts it at its center (15), and the last step was kept also where it
+  lost a target that the setting before it gave, which the page does not do (#1975).
+- **factori.al: a chart's ticks and held settings name the setting that is there.** They were cut to four significant
+  figures, so the middle of a range of 1000 to 1005 was marked 1002, and one of 10000 to 10050 read 1e+04, 1.002e+04
+  and 1.005e+04. A setting is now written to a hundredth of its range where four figures are too few: 1002.5 and 10025
+  (#1975).
+- **factori.al: what a transformed response's interval and average are, is said.** For a response analyzed as its log,
+  square root or inverse, the page called the interval at the best settings a "confidence interval for the mean" and
+  printed the geometric mean of three confirmation runs as "the average of their 3 runs". The interval is now said to
+  be "for the median", and the average "taken on the log scale and put back". The numbers are as they were: with a log
+  whose noise has a standard deviation of 0.5, the mean is 13% above the median the page gives (#1975).
+- **`f_area` skips a missing sample, and the areas of the phases add up.** One missing value made the area of the
+  whole batch NaN; the two measured samples beside it are now joined by a straight line (six samples of 1.0, one of
+  them missing: NaN before, 5.0 now). Where a tag has no value at the start or the end of a batch, the area is that of
+  the measured part, and a warning names the tag. With `phase_col`, the interval between two phases was in neither; it
+  now belongs to the phase that ends, so two phases of a batch of area 9.0 give 5.0 and 4.0, not 4.0 and 4.0 (#1984).
+- **A cell that is equal in every training batch no longer brings units into the SPE of `BatchPCA` and `BatchPLS`.**
+  Such a cell, one tag at one sample, had a scale of 1.0, so a new batch that differed there gave an SPE of 6.3 with
+  the tag in one unit and 250 with it in a unit a thousand times smaller. It now takes the scale of its tag (6.8 in
+  either unit). The fit, its scores and its limits are unchanged; `scale_` shows the new value for those cells. A tag
+  that holds one value in all the data has nothing to be scaled by, and a warning names it (#1984).
+- **`f_crossing` names a fractional threshold in full.** Thresholds of 0.5 and 0.9 both gave a column `temp_cross-0`;
+  they give `temp_cross-0.5` and `temp_cross-0.9` now. The name for a whole number is unchanged (#1984).
+- **`batch_dtw` stops at `maximum_iterations`, and says when the weights had not settled.** It ran one iteration more
+  than asked (4 for a maximum of 3), and returned an alignment that had not converged without a word. It now gives a
+  `RuntimeWarning` with the last change of the weights (#1984).
+- **The `Normalized distance` of `batch_dtw` is the mean distance per step of the warping path.** It was divided by
+  the sum of the two lengths, which is not the number of steps, so the same misfit at every sample gave 0.0050 for a
+  batch as long as the reference and 0.0080 for one four times as long; both give 0.0100 now. On the bundled dryer
+  data (five tags, batch 2 as the reference, `robust=False`) the worst batch goes from 0.071 to 0.103. With
+  `batch_weighting="huber"`, which reads this number, the weights of the tags move by up to 0.02 there (#1984).
+- **`determine_scaling` leaves a batch in which a tag is flat out of that tag's range.** Such a batch was counted with
+  a range of 1.0, in whatever units the tag has: with `robust=False`, one flat batch in ten moved a range of 0.010 to
+  0.109 (the default, a robust average, gave 0.0096 before and after). `BatchScaler`, `batch_dtw` and `DTWAligner` use
+  this range. On the bundled dryer data the range of `DifferentialPressure`, flat in 16 of 71 batches, is 0.611 where
+  it was 0.662, and 4.686 where it was 3.855 with `robust=False` (#1984).
+- **`dict_to_wide` no longer averages two batches of one name.** Frames whose `batch_id` columns held the same value
+  became one row, their average, so `BatchPCA` and `BatchPLS` could be fitted to fewer batches than they were given.
+  They are refused by name, as is a frame that holds two batches. A tag that is missing at one sample in every batch
+  keeps its column (#1984).
+- **Batches numbered again keep their names in every result.** When the `batch_id` column differs from the
+  dictionary's keys, `transform`, `diagnose` and `predict` of `BatchPCA` and `BatchPLS` returned rows of NaN; they
+  return the scores and the predictions, under the names in that column. Names that are text are taken too (#1984).
+- **`dict_to_melted` takes batches of unequal length**, as `melted_to_dict` gives them. It raised "All batches must
+  have the same number of samples" (#1984).
+- **`online_monitoring_plot` names its axis "Samples observed".** It counts from 1, and the loading and contribution
+  plots number the samples from 0, under the same axis title, so the contributions looked up for an alarm were those of
+  the sample after it. The docstrings say that an alarm after `n` samples is at `k = n - 1` (#1984).
+- **`contribution_at_time_plot` names the tags for a model fitted with `group_by_batch=True`.** Every bar was labeled
+  with the sample number (#1984).
+- **`plot_all_batches_per_tag` and `plot_multitags` refuse a `time_column` that a batch does not have.** A misspelled
+  name drew the batch against its sample numbers, without a message: 0 to 4 where the times were 0 to 40. The error
+  names the column and the batch (#1984).
+- **`f_slope` takes an `x_axis_tag` that is not one of the `tags`.** It raised a `KeyError` unless the column was in
+  `tags` or was the `age_col` as well. The docstring now says that the slope is the robust repeated-median slope, not
+  the least-squares one, and so does the tool `extract_batch_features` (#1984).
+- **A mistyped time axis is refused by `f_area`, `f_slope` and `f_crossing`.** A `time_tag` or `age_col` that is
+  neither a column nor a level of the index was ignored, so `f_area` returned an area against the row number: 9.0
+  where the truth is 90.0 for ten samples taken every ten minutes. An index of whole numbers that holds the
+  time needs that name; an unnamed index of dates or fractions is the time axis, as before (#1984).
+- **The tool `extract_batch_features` takes `last` in time order when `time_column` is given.** It took the last row
+  listed, while `area` in the same call sorted by time: 2.0 where the value at the latest time was 4.0 (#1984).
+- **The `boxplot` tool says what its five numbers are, and returns the group's own range.** It called `q_stats` "the
+  five-number summary"; the first and the last are the ends of the whiskers, so a group of values from 2 to 9 with one
+  of 40 was reported to end at 9. Each box now also has `minimum` (2), `maximum` (40), `n_values`, `n_missing` and
+  `n_beyond_whiskers`, and the result says how the quartiles are found (`quartile_method`), how many values
+  `show_points=false` leaves undrawn (`n_not_drawn`) and how many rows had no group (`n_without_a_group`). `q_stats` is
+  the same (#1982).
+- **`CA`, `MCA` and `FPCA` read new data by its labels, not by position.** `CA.transform` of the fitted table with its
+  columns in reverse order placed rows up to 1.02 from their own coordinates, with no error, and `FPCA.transform` of
+  curves on a grid shifted by 0.5 gave the scores of the fitted grid. `CA.transform` now matches the columns by name,
+  `CA.transform_columns` and `MCA.transform_columns` the rows, and `FPCA.transform` the columns, as names or as the
+  points of the grid; labels that are not the fitted ones are refused by name. Arrays are
+  read by position as before, and so are frames numbered from 0 where the fit was not.
+- **`visualize_doe(...)["data"]` holds the surface of a plot that draws one.** The layer of a contour, 3D surface,
+  prediction-variance, desirability, overlay or correlation plot came back with no rows and nothing else, so the values
+  were in the figures only. Such a layer now has a `grid` with its `x`, its `y` and the matrix `z`, a row for each `y`
+  (#1982).
+- **Confirmation runs of a blocked study are judged with the variation between the blocks.** Runs that name no block are
+  made in a block of their own, which shifts them, and `analyze_experiment(analysis_type="confirmation_test")` left that
+  shift out of the interval: with blocks that differ by twice the noise of a run, a correct model failed to confirm in
+  half of the cases at a stated 5%. The interval now holds it, from the spread of the study's own blocks, and a correct
+  model fails in at most 5% where the blocks are balanced over the factors. With two blocks, or where the blocks change
+  the factors' effects, that spread is not known: `confirmed` is None and a `note` says why. Runs made in a block of the
+  study are judged as before when their `Block` column names it. A prediction for the average block has a
+  `prediction_note` on what its interval leaves out.
+- **The cube plot and the square plot say where they hold the factors they do not draw.** Their corners are the model
+  with every other factor at its center, or at `hold_values`, and nothing said so: in a half fraction of four factors,
+  fitted exactly, a corner read 9 and the run there 8, because that run was at D = -1. The title now ends with "D held
+  at 0", `metadata["held"]` holds it, and a run's tooltip says its mean is at the run's own D. The square plot also
+  printed "nan" at a corner that was not run, and now writes nothing there (#1982).
+- **`calculate_cpk` with one specification does not call the column constant.** With a lower or an upper limit alone,
+  the value was right and came with the warning "spread is zero or non-finite", as from a constant column. The side left
+  out now says nothing, and a call with neither limit says that none was given (#1972).
+- **The Daniel plot follows `confidence_level`, as the half-normal plot does.** It colored the effects that were active
+  at the level of the analysis, whatever level the plot was asked for, and stated no level. Of the process development
+  example of Box, Hunter and Hunter at 99%, the half-normal plot named A, B and D, and the Daniel plot also named B:D.
+  Both now name A, B and D, and the Daniel plot draws Lenth's margin of error on each side of zero (#1982).
+- **The plots of a design's quality take runs in the factors' own units.** `fds_plot` read a setting of 200 degrees as
+  200 coded units and drew the prediction variance far outside the runs: a median near 90,000 for a plane with its
+  interaction over a 3 by 3 factorial of 190 to 210 and 45 to 55, whose median is 2.06. `power_curve` and
+  `correlation_map` read the runs the same way. The three now code them by the ranges in `analysis_results` or the
+  `region`, as the plots of a fitted model do, and warn when nothing gives those ranges and the runs reach past 3
+  coded units (#1982).
+- **The desirability plot keeps a limit that is given when the other is not.** Of a goal with a `low` and no `high`, or
+  the reverse, it replaced both by the range of the fitted response over the plot: a response to maximize from 8 up,
+  fitted from 5 to 15, was scored from 5. It is now scored from 8, and `metadata["limits"]` says between which two
+  values each response is. The profiler scores its desirability by the same rule (#1982).
+- **A detection limit in another unit than the data now gives a warning.** `classify_zero_states` and `apply_transform`
+  give a `SpecificationWarning` that names each compound with detected values below its limit in `lod`. With values from
+  0.2 to 4.0 and a limit of 50, `apply_transform` put the non-detect at log10(25) = 1.40, above every detected value,
+  and said nothing (#1983).
+- **`dunnett_value` on 1 or 2 degrees of freedom.** The search for the value stopped at 50, so a value beyond it failed
+  with "f(a) and f(b) must have different signs", as a one-sided value below 0 did. `dunnett_value(0.99, 1, 1)` now
+  gives 63.66, which is Student's t, and `dunnett_value(0.3, 1, 10, alternative="greater")` gives -0.542 (#1972).
+- **`dunnett_vs_control` and `compare_products` give the same Dunnett p-values in every call.** SciPy integrates them
+  by a randomized rule that was not seeded, so a p-value near 0.40 read 0.40093, 0.40102 and 0.40096 in three identical
+  calls. Both functions take `random_state`, 0 by default. The docstrings also say that this test keeps the variance
+  between panelists in its error, and that the `Residual` row of the ANOVA is the error of the Tukey comparisons only
+  with one factor and no `within` (#1983).
+- **`find_elbow_point` finds an elbow near an end of the data.** Its windows at the two ends are of one size, so for an
+  elbow in the outer part of the range most of them reached past it, and the answer was drawn to the middle: on 101
+  points from 0 to 10, a bend at 1 was found at 2.0 and one at 9 at 8.0. Each side is now fitted by itself when the
+  windows' answer is outside the middle third, which gives 1.0 and 9.0. An answer inside the middle third is as before.
+  The `find_elbow` tool and `f_elbow` follow (#1972).
+- **`error_transmission` for an input known to many digits.** The step that gives each slope was 1e-4 of the input's
+  standard deviation, which is lost in the rounding of a mean much larger than it: for `a * b` with `a` = 1e6 and a
+  standard deviation of 1e-6 the slope was 4.66 where it is 3. The step is now also at least 2.2e-11 of the mean. A
+  standard deviation above 2.2e-7 of its mean gives the same numbers as before (#1972).
+- **The `evaluate_design` tool names a response left in `design_matrix`.** It reads every column as a factor, and
+  `analyze_experiment` takes the response in the same list: a replicated 2² with its response, scaled to lie between -1
+  and +1, was given a D-efficiency of 1.1 in place of 100, with nothing to say why. A column that has the values of a
+  measured response is now named in `library_warnings`, and the description says what the matrix may hold.
+- **The `control_chart` tool gives the limits that each point of an EWMA chart was judged against.** It returned the
+  steady-state limits only, and flagged each point against the narrower limits of its own sample: a statistic of 10.10
+  at the first sample was reported out of control beside an upper limit of 10.14. `ewma_upper_limits` and
+  `ewma_lower_limits` now hold one limit per observation; `upper_control_limit` and `lower_control_limit` keep the
+  steady-state values, and the description says which is which.
+- **A fit without an error reports no test or interval made of rounding, and no AIC of it.** Where a model fits
+  every run exactly, as it does results worked out from a formula, `analyze_experiment` gave standard errors of 1e-14
+  and p-values such as 0.69 for a term that is not in the formula; they are now None or not a number, with a note. A
+  saturated model had an AIC of -2747 for four runs, and so won every comparison; `log_likelihood`, `aic`, `bic` and
+  `aic_step` are now None there, as `aicc` was. The page of factori.al already left these numbers out.
+- **A run that alone estimates a term is named in the residual diagnostics.** Its leverage is 1, so it has no
+  studentized residual and no Cook's distance; the `note` now says which run and why.
+- **Every plot of factors takes `factor_labels`.** The interaction, 3D surface, prediction-variance, desirability,
+  overlay, square, perturbation, ridge-trace and steepest-ascent plots drew the factors' short names whatever labels
+  were given, where the main-effects, contour, cube and profiler plots drew the labels. The interaction plot also leaves
+  out a run without a result, whose setting was a line of its own with no value. The titles of the cube and square
+  plots still name the factors by their short names (#1982).
+- **The result of the `fit_linear_model` tool is what `visualize_doe` and `optimize_responses` read.** Its description
+  sent it to `visualize_doe`, which drew an empty Pareto chart titled "no effects data" and answered a contour with
+  `{"error": "'coefficient'"}`. Each coefficient now also has `term` and `coefficient`, with the values of `name` and
+  `estimate`; the intercept is added, last; and `effects`, their standard errors and limits,
+  `coding`, `factor_coding`, `factor_levels` and `model_summary` are as `analyze_experiment` gives them. Where a term
+  has no single effect, or the fit is too large for a second analysis, `effects_note` says why there are none.
+- **The `fit_pca` tool judges its training rows by the limit for those rows.** It used the T² limit for new rows, where
+  the `detect_multivariate_outliers` tool uses the one for the rows the model was fitted to: 7.43 against 5.49 at 95%
+  with 25 rows and 2 components, so a row between the two was an outlier in one tool and not in the other. Both now use
+  the second, `fit_pca` also returns `t2_limit` and `spe_limit`, and `t2_limit_note` and each outlier's
+  `hotellings_t2_limit_note` say which limit it is, where `fit_pca` gave a notice about a change in version 3.0.
+- **The `fit_pls` tool says that `rmse` and `coefficients` are of the scaled data, and gives both in the units of the
+  data too.** They are in standard deviations, beside predictions in the units of Y, and nothing said so: in one example
+  the RMSE read 0.10 for predictions near 50, where it is 2.06 in the units of Y. `rmse_original_units`,
+  `coefficients_original_units` and `intercept_original_units` are new; the other fields are as before.
+- **factori.al: a floating map opened in a small window goes back to its box.** The What-if map that a reader left
+  floating was shrunk for good when the page opened in a window too small for it: with a box 474 pixels high, a
+  window of 420 pixels at the start left it 370 pixels high after the window grew to 900. The page now holds the map
+  inside the window it has and keeps the reader's box, as it does when the window is resized later.
+- **A generalized linear model that found no maximum of its likelihood is refused, not printed as a fit.**
+  `analyze_experiment(analysis_type="glm")` did not check where its search stopped. Some models with `link="cloglog"`
+  had run off to means of 0 and 1 and gave p = 0.0 for every term; with `link="log"` or `"identity"` a run fitted at a
+  chance of exactly 1, or a mean count of 0, gave a factor with no effect p < 1e-6; and some stopped on `Singular
+  matrix`. Each now raises an error that says what happened and which link avoids it. The canonical links of pass and
+  fail results and counts, which the browser app uses, do not reach such an end.
+- **A saturated generalized linear model with a `dispersion` given as a number fits the results themselves.** Its search
+  stopped after one step: for y = 3, 8, 12 and 17 the fitted means of a gamma model with a log link were 3.8, 8.1, 12.0
+  and 17.5.
+- **Hosmer and Lemeshow's test of a binomial model counts the degrees of freedom its statistic has.** With ten or fewer
+  settings each is its own group, and the statistic is Pearson's; `analyze_experiment(analysis_type="glm")` referred it
+  to the groups less two degrees of freedom instead of the settings less the terms of the model, so a true model of
+  eight settings was rejected in 2% of cases at a stated 5%. For a book's coupon experiment the p-value is now 0.674 on
+  3 degrees of freedom, as Pearson's test beside it, and was 0.957 on 6. A model with a term for every setting, and
+  results that separate, have no p-value. Nor do ten groups made of the settings of a larger factorial, where the
+  statistic is well below its eight degrees of freedom even when the model is true. A `note` says why.
+- **A generalized linear model refuses a response that its family cannot have.**
+  `analyze_experiment(analysis_type="glm")` fitted successes above the trials, successes given without `trials`,
+  negative counts, and a zero for a gamma response, and returned coefficients (8e14 in one case) with a log-likelihood
+  of plus or minus infinity. Each is now an error that names the rule, the values and the runs.
+- **A generalized linear model whose dispersion is estimated from the runs is tested on the t distribution.**
+  `analyze_experiment(analysis_type="glm")` read every p-value and interval from the normal distribution. For a gamma,
+  gaussian or inverse gaussian response, or a count with `dispersion="pearson"` or `"deviance"`, a factor with no effect
+  had p < 0.05 in 12% of eight-run designs with four residual degrees of freedom; it now has in 5%, and in 6% to 8%
+  where the response is strongly skewed (a standard deviation of half the mean or more). The p-values of such a model
+  rise and its intervals widen, by a factor of 1.42 with four degrees of freedom. The new key `reference_distribution`
+  says what was read. Nothing changes for a binomial or Poisson response with its dispersion fixed. With
+  `dispersion="ml"` the normal distribution stays, to reproduce the software that prints it, and `dispersion_note` now
+  says how far its tests are from their level.
+- **A goal with limits far beyond the responses is solved to the end.** The composite desirability is then nearly level
+  over the whole region, and `optimize_responses` stopped anywhere on it. To maximize y = 10 - 1.251 A + 0.589 B -
+  0.841 C - 0.506 D between `low=-950` and `high=970` it reported (-0.81, 0.95, 0.52, 0.57), with y = 10.8; the best
+  corner, (-1, 1, -1, -1) with y = 13.2, is now reported and proven. A search that stops short by less than 1% of
+  what the desirability varies over its starts gives the setting it gave, not proven, as before (#1980).
+- **A gap no longer drives the Holt-Winters chart's level up.** Each missing value was given an error the size of the
+  ones before it, always above the forecast, and the trend compounded it: with 40 of 200 values missing around a level
+  of 50, the level was 704 at the end of the gap and `s` was 3.95, against 2.58 without the gap. A missing value now
+  carries the forecast forward: in that series the level goes along the last trend to 101, is within 2.3 of the level
+  of the whole series from the 11th row after the gap, and `s` is 3.05. A chart of a series with a missing value after
+  its second can give another target, `s` and set of flagged samples than before; one without missing values is
+  unchanged (#1972).
+- **A response of importance 0 has no say in the best settings.** `composite_desirability([0.0, 0.8], [0, 1])` was
+  0.0, and 0.8 with 1e-300 in place of the 0.0; both are 0.8 now. `optimize_responses` therefore no longer keeps the
+  settings within the limits of a response whose `importance` is 0: its desirability is reported and not used. An
+  `"in_range"` goal holds its response whatever its importance, as before (#1980).
+- **The L1 median under `PRM` does not depend on the units of the data.** The tolerance of `l1_median`
+  (`process_improve.multivariate._robust`) was a length of 1e-8 in those units: called on a 40-row example in units of
+  1e-9 it returned the median of each column, its starting point, 0.12 from the L1 median in the first units. The
+  tolerance is now a fraction of the rows' spread. `PRM` already handed it rows in units of their own spread, and a fit
+  of the LDPE data moves by less than 1e-7 standard deviations of a score.
+- **The plots of effects say which of Lenth's margins each line is, by which rule, and name an effect that the
+  analysis's p-value judges otherwise.** An analysis gives each effect a simulated p-value, and the half-normal, Daniel
+  and Pareto plots draw Lenth's own margin, which is wider: 2.57 pseudo standard errors for 15 effects, where the
+  simulated 5% point is 2.16. An effect between the two was significant in the table and below the line on the plot,
+  and nothing said why. The lines now read "ME, one effect (Lenth's t, α=0.05)" and "SME, all effects (...)", the title
+  names such an effect, and `metadata["lenth"]` lists it. No line and no p-value moved (#1982).
+- **Lenth's method gives no margin where the noise is zero, and no p-value of 0.** With a response that one factor
+  alone moves, `analyze_experiment(analysis_type="lenth_method")` judged every effect against a pseudo standard error
+  of 1e-15, which is rounding. `PSE` is now 0 and the margins, t-ratios and p-values are None, with a `lenth_note`, by
+  the rule and in the words with which `effect_estimates.lenth` refuses such effects. A simulated p-value is (b + 1) /
+  (m + 1) in both: every one moves by at most 0.00005, and one that was 0 is 0.00005 for the largest of 15 effects.
+- **Lenth's method says what it cannot do with one, two or three effects.** An effect twelve standard errors from zero
+  is "not active" for a model of one or two terms, as the effects are their own noise. The result now says so, and that
+  the model has residual degrees of freedom to test against when it has.
+- **`lm` shows the aliases of a factor of labels.** `get_aliases` and the printed summary gave `cat[T.lo]` alone for a
+  factor whose column is that of `A` with its sign turned; they now give `cat[T.lo] - A`. Each label has its own
+  aliases.
+- **`lm` with an `alias_threshold` below 1 drops a term only for one that is kept.** With correlations of 0.775 (A and
+  D, D and E) and 0.5 (A and E) at a threshold of 0.7, E was left out together with D although A does not stand for it.
+  Nothing changes at the default threshold.
+- **The summary of `lm`, and of the `fit_linear_model` tool, prints no log-likelihood, AIC or BIC for a model that fits
+  every run exactly.** Its likelihood has no bound. An unreplicated 2² with its interaction printed a log-likelihood of
+  `inf` and an AIC of `-inf`, or large numbers made of rounding; the summary now shows `---`, where
+  `analyze_experiment` gives `None`.
+- **A chart specification that asks for a log axis gets one.** `Encoding(scale=ScaleType.log)` was part of the
+  vocabulary of `process_improve.visualization`, and both adapters drew a linear axis without a word. Plotly and ECharts
+  now draw a log axis, with a fixed range, a line and a line's label at the values given. A number of zero or less on
+  such an axis is refused by the name of its layer, and so is a log scale of a contour, a heat map or a 3D layer. No
+  plot of the library asks for a log axis, so no figure changes (#1982).
+- **The main-effects plot says where a slope need not be the factor's own.** It joins the averages of the runs, and in a
+  design that is not balanced those also hold the other factors' effects: a 2^3 factorial without one run, whose
+  response depends on B alone, showed A and C falling from 10 to 8.33 with no mark. Such a panel now names the other
+  factors under its axis, the title says what that means, and `metadata["not_balanced_with"]` lists them. The averages
+  drawn are the same (#1982).
+- **`marginal_means_prediction` warns when an interaction is another term of the model.** In an orthogonal array whose
+  third factor sits on the interaction column of two others, the prediction counted that factor twice without a word: a
+  run of 20 that the main effects fit exactly was predicted as 21.
+- **A model with a missing coefficient is refused by name.** `optimize_responses`, `evaluate_model` and
+  `feasible_region` took a coefficient of NaN and gave a setting, such as (-1, 1) with a composite desirability of NaN,
+  or a stationary point of NaN, without a word. A `ValueError` now names the response and the term.
+  `composite_desirability` refuses a value outside 0 to 1: `[1.5, 0.8]` gave 1.095 (#1980).
+- **The documented way to monitor a running batch compares a T² with its own limit.** The docstring of
+  `BatchMonitor.monitor` sent a batch in progress to `predict_online` and compared its T² with `t2_limit_over_time_`.
+  That T² scales the scores by their spread at the end of the batch, and the limit is for the spread at the sample: in
+  one simulated batch the two are 0.74 and 1.20 after the first sample, and equal after the last. The docstrings now
+  say so and give two routes that agree with the limit. No number changes.
+- **The legend of `online_monitoring_plot` gives the level of the limit as it is.** It cut the level to a whole percent,
+  so that a limit at 99.9% and one at 99.73% were both named "99% limit", and one at 97.5% "97% limit".
+- **`mva_predict` returns the T² and SPE limits at the level `mva_fit` was given, and states it.** It returned the 95%
+  limits whatever the level: for three components of the LDPE data judged at 99%, a T² limit of 7.46 where `mva_fit` had
+  printed 10.47. The session now keeps each model's `conf_level`; a session saved without one is read at 0.95.
+- **`OLS` with as many rows as coefficients says what it cannot estimate.** Such a fit passes through every row. It gave
+  infinite standard errors and t-values of 0 with three warnings from NumPy; one warning now says that no row is left to
+  estimate the error from, and what rests on it is NaN. `multiple_linear_regression` does the same (#1972).
+- **One R-squared for a model without an intercept.** `multiple_linear_regression(..., fit_intercept=False)` gave three:
+  for a line forced through the origin on data far above it, `R2` was 0.81, `R2_regression_based` 30.4 and
+  `R2_residual_based` -20.6. All three are now the uncentered R-squared that `R2` was, 0.81, and the docstrings say so.
+  `OLS` follows (#1972).
+- **`analyze_omars` gives the same answer in the factors' own units as in coded ones.** A factor of two levels such as
+  1.2 and 1.4 was taken for one with a middle level, because its coding misses -1 or +1 by a last digit. Its square,
+  which is rounding, then joined the second-order terms: for a 2^4 the overall test had 7 degrees of freedom in place of
+  6, and the search could pick the square. The levels are now read to rounding.
+- **A simulated second-order p-value of `analyze_omars` is never 0.** It is (b + 1) / (m + 1), with b of the m = 100,000
+  analyses of noise as extreme, so the least is 0.00001.
+- **The best settings say when they are one of many.** A goal to maximize with no `high` takes the largest response
+  observed, which a fitted surface can pass over a whole area. The composite desirability is 1 there, and
+  `optimize_responses` reported one setting of that area as proven: for a quadratic fit with its maximum of 81.25 at
+  (0.41, -0.37) and a largest response of 80.07, the setting was (0.55, -0.12) with `random_state=42` and
+  (0.66, -0.18) with 1. The setting is as it was; the result now has `other_settings_as_good`, and a `note` that names
+  the limit that was passed. `proven_optimal` says that no setting has a higher composite desirability (#1980).
+- **Four statements about the optimizer match what it does.** Past `stationary_point_radius` a ridge goes on outward
+  and the response falls; the docstring said that it "stops moving" (for 40 + 5.25 A - 2 B - 3 A^2 - 1.5 B^2 + 1.5 A B
+  the best response falls from 42.39 at radius 0.85 to 33.45 at 3). The restrictions of a canonical analysis are
+  described under `restrictions` and not under `base`, a front is no longer said to need no random seed, and the
+  example of `trade_off_table` shows all that it prints (#1980).
+- **A best setting beyond the runs is said to be.** For a two-factor central composite design, whose runs are all
+  within 1.41 of the center, the advised `search_bounds=(-1.41, 1.41)` let `optimize_responses` report the corner
+  (1.41, 1.41), 1.99 from the center, and a stationary point at 1.86 as `inside_design_space`, with no hint that no run
+  is near. There the variance of the predicted mean is 3.5 times the largest at any run. Best settings, alternatives,
+  stationary points and points of a front now have `beyond_runs`, with the reason, the model's `leverage` where the
+  fit gives it, and the `distance_from_center`. The advised box is as it was (#1980).
+- **The best settings for a transformed response say which scale they are on.** A model that `analyze_experiment`
+  fitted with `transform="log"` predicts logarithms, and `optimize_responses` reported them with no label: 4.27 where
+  the response is 71. The result now has `prediction_scale`, and `predicted_in_response_units` beside each prediction.
+  Limits given in the response's own units, 40 to 70 for that model, gave a composite desirability of 0 and the advice
+  to relax them; they are now refused with their values on the model's scale, 3.689 and 4.248. There is a warning
+  where the limits may be on either scale, and where a goal to maximize an inverse minimizes the response (#1980).
+- **The best settings say when the clock ended the search for them.** The exact search of `optimize_responses`,
+  which proves a setting where the models are straight lines, may take 20 seconds, and nothing in the result said when
+  that limit had cut it short. The desirability result now has `stopped_by_time_limit`; the docstring says what then
+  depends on the machine. `proven_optimal` was already False without a bound worked out in time (#1980).
+- **The recipe `sensory_panel_processing` no longer reads a larger MAM F-test as proof of scale-use differences.** The
+  MAM F of the products was larger than the classical one in 45% to 47% of simulated panels in which nobody scales
+  differently (8 panelists, 4 or 6 products, 2 replicates). The recipe, and the docstring of `MAMResult`, now give the
+  test of the scaling differences themselves, which follows from the two F values (#1983).
+- **The running line of a Pareto chart of effects says what it is a percentage of.** It was "Cumulative %", which reads
+  as the fraction of the variation explained; it is of the sum of the effects' sizes. Effects of 6, -2 and 1 are drawn
+  at 67, 89 and 100%, where their sums of squares in an orthogonal design are 88, 98 and 100%. The line and its axis now
+  read "Cumulative % of the sum of |effects|". The line itself is the same (#1982).
+- **`PCA(algorithm="tsr")` fits the same model in any units, and says when it did not converge.** Its loop stopped
+  on the size of the change in the imputed cells, in the squared units of X: a block in units of 1e-4 stopped after 1
+  pass instead of 13, with a plane 3.9 degrees from the converged one. The change is now judged against the variance
+  of the observed cells, so an autoscaled block is fitted as before. A fit that reaches `max_iter` with cells still
+  changing gives a `SpecificationWarning`, as `algorithm="nipals"` does; it gave none.
+- **`PCA` and `OPLS(scale=False)` warn of data that were never centered, as `PLS(scale=False)` does.** Neither centers
+  such a block, so its first component is the mean: raw data with column means of 100, 50, 10, 5 and 0 and a spread of
+  1 gave an R² of 0.9998 with no warning, where the centered block gives 0.41. The fit is the same; an
+  `UncenteredDataWarning` names the columns. A `PCA` that another routine of the package fits is not judged, and a
+  caller who fits un-centered data on purpose can filter that category.
+- **The docstring of `permutation_column_null` says what its band is.** Its null columns are shuffled copies of the
+  descriptors, not knockoffs, so they give no control of the false-discovery rate. It is a screen and not a test at the
+  level `1 - quantile`: with no relationship at all, about 6% to 8% of the descriptors had a VIP above the 95%
+  quantile (12 to 20 products, 3 to 30 descriptors, 50 runs, two components). The names of the arguments and of the
+  results stay (#1983).
+- **The plots of a design's quality do not take the labels of its plots for factors.** `design_points`, `fds_plot`,
+  `power_curve`, `prediction_variance` and `correlation_map` read the `Row` and `Column` of a strip-plot design, and the
+  `SubPlot` of a split-split-plot design, as factors unless `random_effects` named them: a strip-plot design of three
+  factors was drawn as five, or refused as one that cannot estimate its model. They now read the columns as
+  `analyze_experiment` does (#1982).
+- **The titles of `spe_plot` and `t2_plot` name the level of the limit drawn.** The default title said "with the 95.0%
+  confidence limit" at every `conf_level`, also with the line drawn at 99%, and with no line drawn. It now gives the
+  level and the rows that the limit judges ("with the 99% confidence limit for fitted rows"), and no limit when
+  `show_limit` is `False`. The labels of the line and of the ellipse of `score_plot` keep every digit of the level: a
+  limit at 99.99% was labeled "100% limit".
+- **`PLS` says why a component with gaps in Y did not converge, and what to do.** With several responses, some missing
+  in some rows, a row's Y-score is a ratio with no bound as the loading of its only response nears 0, so a component
+  can move about for ever, and is left where the last pass stopped. In 57 of 200 simulated data sets a fit of four
+  components had one, and 200 passes more changed a prediction by up to 2.4 standard deviations of the noise. The
+  docstring of `missing_data_settings` now states the limit, and the warning names the cause and two ways out: one
+  model per response, or `md_method="tsr"`. The fits themselves are as before.
+- **`PLS.invert` says when the model cannot reach the target.** With more responses than components, or responses
+  that are combinations of each other, only some targets can be reached. For any other, the answer is the nearest
+  response in reach, which the docstring gave as equal to the target, and nothing said so: a model with two components
+  and three responses, asked for 1 in the third, predicted -2.14 there. It now gives a `SpecificationWarning` with the
+  response furthest off and by how much. The inputs returned are the same.
+- **`PLS.invert` reaches a target that it can reach when some responses are combinations of the others.** Rounding
+  error in the Y-loadings could leave `y_hat` off the target, by up to 8% of a standard deviation in simulated fits;
+  it now agrees with the target to rounding.
+- **`PLSDA` leaves a row of weight 0 out of its decision rule too.** `sample_weight` reached the PLS fit alone: the
+  class Gaussians, the `"empirical"` priors, the thresholds and the training accuracy still read every row at full
+  weight. With five wild rows of a 30-row class at weight 0, `sd_in` of that class was 3.295; it is now 0.193, as with
+  those rows dropped. Other weights count in the Gaussians, the priors and the thresholds, and a class whose every row
+  has weight 0 is not a class of the model.
+- **A `PLSDA` class with one training member can be predicted for a new row under `decision_rule="bayes"`.** Its
+  spread was taken as 1.5e-8, so only a row with exactly the member's indicator value was given the class: a row 0.05
+  away in one variable had a probability of 0.00. It now has the spread pooled within the classes, as in linear
+  discriminant analysis. Classes of two or more members keep their own statistics.
+- **`pca_predict` no longer says that a row it could not score is not an outlier.** A new row with a missing value got a
+  null T² and SPE and `is_outlier: false`; it now gets `is_outlier: null`. `pca_predict` and `pls_predict` list such
+  rows, with the reason, under `not_judged`. Estimating the scores from the values the row has takes the training
+  residuals, which `model_params` does not hold; `PCA.diagnose` and `PLS.diagnose` do it.
+- **The T² limit of `pca_predict` and `pls_predict` counts the components fitted, not the number asked for.** Six
+  components asked of 20 rows and four columns gave the limit for six, 24.3; the model has four, whose limit is 15.0.
+- **`PRM` says when its weights have not settled.** A fit that stopped at `max_weight_iter` without meeting
+  `coefficient_tol` gave no sign but `weights_converged_`; it now gives a `SpecificationWarning`, as the other
+  iterative fits do.
+- **A randomization test takes little memory.** `randomization_test` and `randomization_interval` held every arrangement
+  in one table: 3.2 GB for two groups of 50 values at the default 2,000,000 arrangements. They now work through the
+  arrangements in blocks, in 64 MB and 98 MB, and give the same numbers for the same seed (#1972).
+- **A recipe step that gives no number for some rows says so, in the workbench and in `mva_fit`.** A `log10` of a column
+  with 12 negative values in 20 left 12 missing cells, which the model then estimated, without a word. `Recipe.apply`
+  now warns with the step, the column and the rows, and the report of `mva_fit` counts them under `values_lost`.
+- **Infinity and a division by zero in a recipe step are errors that name the step.** `1 / 0` came out of `mva_fit` as
+  an unhandled `ZeroDivisionError`, and a division by a column that holds a 0 as scikit-learn's "Input X contains
+  infinity". Both are now `{"error": ...}` with the step, and for a column its name and the number of rows.
+  `mva_predict` does the same for new rows.
+- **The recipe `sensory_relate_covariates` no longer asks for a "genuine / proxy / coincidence" verdict on each
+  descriptor.** One observational panel cannot give it, as the same recipe says. It now asks for "predictive (with its
+  cluster)", "associated, not shown to be predictive" or "no association found" (#1983).
+- **`validate_descriptive` warns when one panelist has several scores for the same session, product, attribute and
+  replicate.** 48 rows with 6 of them entered again with other scores passed without a word, and the later steps read
+  the extra rows as replicates. `warnings` now gives the number of such combinations, how many of them disagree, and an
+  example. The usual cause is a replicate column that was not mapped (#1983).
+- **Runs are replicates when their settings are equal beside the range of the factor.** They were compared at 8
+  decimals, so a pressure of 1e-9 to 5e-9 bar was one setting in every run: seven runs at three pressures had a pure
+  error of 50.9 on 6 degrees of freedom, and have 1.5 on 4. The lack-of-fit and curvature tests, `error="pure_error"`
+  and the means of a confirmation test all read it.
+- **`reshape_to_long` and the tool `sensory_reshape_to_long` no longer say that their check finds a wrong column
+  mapping.** The check shows that the reshape kept every score. A table with its product and attribute columns swapped
+  passes it. The docstring, the tool's description and the recipe `sensory_intake` now say to look at the panelists,
+  products and attributes of the result (#1983).
+- **The normal probability plot of residuals places its points as the plots of effects do.** The `i`-th smallest of `n`
+  residuals is now at the normal quantile of `(i - 1/2) / n`, the position the half-normal and Daniel plots and the
+  textbooks use; it was at scipy's (Filliben's). The two end points move the most: from 1.38 to 1.53 with 8 residuals
+  and from 1.72 to 1.86 with 16. The line is still the least-squares line through every point, and the docstrings of the
+  three plots say which residual, which position and which line each has (#1982).
+- **The ridge trace marks where it passes the furthest run.** It always goes to a radius of 1.5 coded units, past the
+  corners of a two-factor design at 1.41, with no mark. Given `design_data`, both panels have a line at the furthest
+  run, and `metadata["furthest_run_radius"]` holds its radius (#1982).
+- **The robust `confidence_interval` holds the median as often as it says in a small sample.** The interval, the default
+  of the function and of the agent tool, was too short: at 95% it held the median of 5 normal values 87.2% of the time
+  and of 10 values 92.3%. It now does so 94.8% and 95.4% of the time, so it is wider: 1.78 times at 5 values, 1.20 times
+  at 10, 1.08 times at 20 and 1.03 times at 50. The interval of the mean (`style="regular"`) is unchanged (#1972).
+- **A sampled `randomization_test` never gives a p-value of 0.** With too many arrangements to count, the p-value was
+  the fraction of those drawn, which is 0 when none is as extreme as the observed one. It now counts the observed one
+  too, (b + 1) / (m + 1): 0.0005 in place of 0 for 2,000 drawn. With every arrangement counted, nothing changes. In
+  the app, a p-value of a study of more than 200,000 arrangements can read 0.0001 higher (#1972).
+- **`boundary_occupancy` and `detection_rate` warn when scores lie outside the scale they assume.** Both take the scale
+  to run from 0 to 10 unless `lo` and `hi` say otherwise. For scores from 20 to 80 on a 0 to 100 scale,
+  `boundary_occupancy` reported every score at the ceiling (`frac_ceiling` 1.0) and said nothing. The numbers are the
+  same; a `SpecificationWarning` now asks for the ends of the panel's scale (#1983).
+- **The panel scorecard says what `scale_shift` and `scale_spread` measure.** Both take all the attributes together, so
+  the levels at which the attributes sit are part of them, and a `scale_spread` near 1 does not show that a panelist
+  uses the scale like the panel. On the TVbo panel, panelist 1 has 1.05 with an average `beta` of 0.74. The numbers are
+  the same; the docstrings and the tool `sensory_panel_check` point to `beta` for scale use (#1983).
+- **`MCUVScaler.inverse_transform` reads a DataFrame by its column names.** Columns in another order were unscaled by
+  position and given the fitted names: with columns c, b, a in place of a, b, c, a row of 5.13, 48.68, 564.04 came back
+  as 5.70, 48.68, 526.82. They are now matched by name, and other names are refused. One row given as a 1-D array, or
+  one column, for a scaler of several columns was spread over all of them, giving a table of K rows; it is refused with
+  the shape it has and the columns it needs. A 1-D array is still the one column of a scaler fitted to one.
+- **The 3D score plot names the second axis after the component it draws.** `score_plot(1, 2, 3)` titled its axes
+  "PC 1", "PC 1" and "PC 3"; the second now reads "PC 2". The points were right.
+- **A second-order analysis no longer depends on the units of the response.** `optimize_responses` compared the
+  model's coefficients with a fixed 1e-8, so with every coefficient of 40 + 5.25 A - 2 B - 3 A^2 - 1.5 B^2 + 1.5 A B
+  multiplied by 1e-9, `method="stationary_point"`, `"canonical_analysis"` and `"ridge_analysis"` answered that the
+  model has no quadratic or interaction terms. It has the same maximum, at (0.810, -0.262), in any units. Whether a
+  ridge rises, and what a point between the eigenvalues is, are now judged beside the model's own size too (#1980).
+- **Two ranges of a factor in small units are told apart.** `optimize_responses` took a `factor_ranges` of 3e-9 to
+  5e-9 for the 1e-9 to 2e-9 that the model was coded with; it now refuses it, as it does in larger units (#1980).
+- **Texts of the sensory pipeline that did not match the code.** `find_predictive_descriptors` called `alpha` a
+  false-discovery rate; it is the family-wise error rate within one attribute, and `random_state` seeds the permutations
+  only, since the cross-validation leaves out one product at a time. `align_scores` now says that it divides a
+  panelist's noise by `beta` as well, so that a panelist with `beta` 0.4 scatters 2.5 times as much. The tool
+  `sensory_analyze_descriptive` says that its F-tests are of the panel before panelists are dropped or aligned, and its
+  product means of the panel after that (#1983).
+- **`signal_to_noise` refuses readings that its ratio has no meaning for.** Readings of -5 and -5.1 scored 14.06 dB for
+  larger is better, as 5 and 5.1 do. A negative reading, a 0 for `"larger"`, readings that are all 0 for `"smaller"` and
+  readings that do not vary for `"nominal"` are now errors that name the setting; the last three gave an infinite
+  ratio. In the browser app a setting with a negative result shows no ratio.
+- **A smooth goal that can be met almost fully is solved to the end.** `optimize_responses` stopped short where the
+  composite desirability comes near 1, since its curve is flat there. To minimize y = 9.576 + 1.571 A - 1.073 B +
+  0.419 C + 0.246 D with `{"goal": "minimize", "low": 8.5, "high": 11.2, "shape": "smooth"}` it reported C = -0.70
+  and y = 6.39, not proven; it now reports C = -1 and y = 6.27, the lowest there is, and proven. Goals to maximize and
+  minimize that are all of smooth shape are now searched on a scale that keeps its slope (#1980).
+- **`Sn` takes a long record.** It built the table of every pair of values, 1 GB for 8,000 values and 20 GB for 50,000,
+  so `summary_stats` and `calculate_cpk` ran out of memory on ordinary plant data. It now takes memory in proportion to
+  the number of values, 1 MB for 8,000, and gives the same number (#1972).
+- **`spe_calculation` gives one limit for the same numbers in an array and in a Series.** A NaN, the SPE of a row with
+  nothing observed, made the limit of an array NaN, which no row is beyond: for 1, 2, NaN, 1.5, 1.2 it gave NaN, and
+  2.169 for the same values in a Series. The NaN is now left out of both, and a list is taken too.
+- **The square plot writes a small response with its digits.** Each corner was written to two decimals, so responses of
+  0.0007 to 0.0017 all read "0.00", where the cube plot writes four figures. A value below 1 in size now has four
+  figures on the square too; larger ones keep their two decimals (#1982).
+- **A square plot writes the response at each of its four corners.** The plot drew the corners as points and no
+  value, though the values are what it is for; they were in the chart's data only. Each value is now written inside
+  the square beside its corner, in a Plotly figure and in an ECharts option
+  (`visualize_doe(plot_type="square_plot")`).
+- **The plot of a path of steepest ascent leaves a gap at a step without a prediction.** It drew the missing prediction,
+  and a missing setting of a factor, as 0 (#1982).
+- **The plot of steepest ascent takes its direction where the other factors are held.** It drew the predictions at
+  `hold_values`, along the direction of the model with every factor at its center. With an interaction of 2 between A
+  and C, and C held at -1, the slope along A is -1 and the path went up A by a slope of +1; it now goes down A (#1982).
+- **Beside a `glm` or `split_plot` analysis, the `analyze_experiment` tool says that `model_summary` is the
+  least-squares fit.** Its R², F test and AIC are those of ordinary least squares with every run independent, whatever
+  analysis was asked for, and nothing said so: for six runs of ten units each, the AIC of a binomial model, 21.8,
+  stood beside an unlabelled 14.3. The block now has a `fit` entry that names the fit it describes; its other entries
+  are as before.
+- **The ternary plot marks the blends beyond each component's range in the runs.** Without a `region` it draws the
+  fitted response over the whole triangle, and reported as highest a blend with 40% of a component of which no run
+  had more than 10%, with no word on it. Blends outside the range that each component takes in the runs are now
+  marked in gray ("Beyond the runs"), and the metadata says whether the lowest and the highest are among them
+  (`beyond_the_runs`) and what fraction of the blends is (`beyond_the_runs_fraction`). The surface drawn is the same
+  (#1982).
+- **The classical tests say what is wrong with data that have no answer.** `ttest_one_sample`, `ztest`, `rank_sum_test`
+  and `autocorrelation` failed with "float division by zero" on a constant or an empty sample; now a `ValueError` names
+  the sample. `bartlett_test` returned a p-value of 0 when a group had no spread, and `randomization_test` returned one
+  of 0 for an empty group or a missing value; both now raise a `ValueError`. Values that all equal 0.1 are now seen as
+  constant: their rounding error gave `ttest_one_sample` a t-value of 1e16 (#1972).
+- **`autocorrelation` takes a lag of any integer type**, such as NumPy's; `np.int64(1)` failed with a `TypeError`
+  (#1972).
+- **The optimizer says why it refuses a categorical factor of three levels or more.** `optimize_responses` answered
+  "Cannot evaluate the model term(s) ['supplier[S.a]', 'supplier[S.b]']: a term must be the intercept, a factor, ...".
+  It now says that these are contrasts between the levels of `supplier`, which has no settings in between, and to fit
+  the runs of each level on their own and compare their best settings (#1980).
+- **The descriptions of seven tools say what the code does.** `detect_outliers` runs the classical test by default,
+  not the robust variant, and its `alpha` is the level of the whole test for about 25 values or more (13% at 0.05 for
+  10 values and a search for five). `control_chart` does not read `style` for the Holt-Winters chart, the default.
+  `analyze_experiment` takes the response in `design_matrix` only, and takes no `sigma`, which `evaluate_design`,
+  `compare_designs` and `visualize_doe` said it would be given. `trade_off_table` takes 2 runs too.
+- **`normality_test` and `process_capability` no longer state what they did not find.** Eight equal values were said
+  to give "evidence that the data are NOT normally distributed (p=nan)"; the text now says that they cannot be tested.
+  A Cpk below 1 was said to mean out-of-specification output; it says that the nearer limit is within three standard
+  deviations of the center, or, for a Cpk below 0, that the center is out of specification. The numbers are as before.
+- **The R² that `TPLS` reports for a block is the fraction explained of the block's sum of squares.** It was the mean
+  of the R² of a group's columns, and then the mean over the groups, so a group of 9 materials counted as much as one
+  of 162. On the bundled example, `display_results()` printed 10.0% for the F block after three components, which
+  explain 5.4% of it; with `skip_f_matrix_preprocessing=True` it printed 9.0%, where they explain 12.4%. The VIP of
+  the D and F blocks (`vip()`, `feature_importance`) weights the components by this R², so it moves too: in the
+  example by up to 18% for a material, and by less than 0.5% for a property. The scores, the predictions and the R² of
+  each column in `r2_frac` do not change.
+- **A plot of a fit on a transformed response names the scale it draws.** With `transform="log"` the contour, 3D
+  surface, cube, square, perturbation, ridge-trace, steepest-ascent, ternary and Cox plots, and the overlay and the
+  profiler of an optimizer's result, drew log values as "Response" or under the response's own name, and the residual
+  plots labeled the axis "Fitted y": a contour at 4.5 read as a response of 4.5 where it is 90. They now say `log(y)`,
+  as the actual-by-predicted plot does. What is drawn did not change (#1982).
+- **`classify_zero_states` no longer counts a missing cell as non-zero.** For the values 0, 0, 1.2, missing, 3.0 and
+  missing, `n_nonzero` was 4 and is 2, so `n_zero`, `n_nonzero` and `n_missing` add up to the number of products
+  (#1983).
+- **The docstrings of `process_improve.chemistry` say what `apply_transform` does with a zero.** It replaces every zero
+  of a compound that it takes to a log, also one declared essential or left unknown in `classify_zero_states`, which it
+  does not read. The module said that nothing is taken as censored unless declared. A compound whose zeros are essential
+  belongs in the presence layer, not in the block to transform (#1983).
+- **`allocate_budget` gives every stage enough runs for its model, and says when a plan passes the budget.** Its
+  "minimum feasible" optimization stage had `2k + 3` runs: 9 for three factors, whose quadratic model has 10
+  coefficients. The minimum is now one run more than the coefficients, 11 there, and a tight budget cuts the
+  confirmation runs to three before it cuts a stage below its model. A budget too small for that gets the smallest
+  plan, with the new key `over_budget` set to `True` and a warning that says by how many runs; before, a budget of 10
+  runs for eight factors came back as a total of 12 runs, with a warning that did not say so. The docstring and the user
+  guide now state the fractions the code gives (34, 56 and 10 percent). No design of `recommend_strategy` changes.
+- **`augment_design` no longer takes a design's levels to be -1 and +1.** `"add_runs_optimal"` and
+  `"add_runs_space_filling"` added runs at -1 to a design at 0 and 1, outside its ranges and with nothing said; they
+  now refuse a design in which no factor has a level below 0, and the message says how to code it or to give the
+  ranges in `region`. A `"semifold"` of a design at -2 and +2 added no runs, as it looked for runs at exactly -1; it
+  now repeats the low half at the high level. A design coded -1 and +1 gets the runs it got before.
+- **The reference catalog's report lists the effects confounded with blocks in one order.** The text came out in
+  another order in each Python run (five orders in ten runs for one design), so two builds of the report differed in
+  nine rows whose numbers were the same. It is now sorted, shortest word first.
+- `PLS.cross_validate(n_bootstrap=...)`, and so that of `PRM` and of `PLSDA`, stopped with `NotEnoughVarianceError`
+  when one bootstrap resample held too few distinct rows for the components asked for: with 8 rows, 4 components
+  and 100 resamples, on every one of 40 seeds. Such a resample is now drawn again, as one on whose rows Y does
+  not vary already was, and a `SpecificationWarning` gives the number drawn again. A seed whose resamples could
+  all be fitted gives the result it gave before.
+- The page [How Factorial works](https://factori.al/technical-details-how-factorial-works.html) says which charts are
+  the library's figures and which the page draws itself from the library's numbers. It said that all of them are the
+  library's. Tests now compare each chart the page draws with the library's, where the library has the same one
+  (#1985).
+- **The standard error of PRESS under `cv_scheme="ckf"` is on the scale of PRESS.** `PCA.select_n_components` gave
+  `se_press` and `q2_se` for one column group, beside a PRESS that is the sum over all of them: a fifth of the
+  value with the default five groups. With `selection_rule="1se"` the band was so narrow that the rule kept nearly as
+  many components as `"min"`. It now keeps fewer where the groups disagree: in 124 of 200 simulated tables of 40 rows
+  by 12 columns with much noise, where it also finds the true count less often (17 times, not 75). That is the
+  rule's own behaviour on a noisy table: `"ekf"` with `"1se"`, whose band was already right, finds it no more often.
+  `"min"` finds it more often with either scheme. The other schemes, and the default rule `"min"`, give the same
+  numbers as before (#1978).
+- **`doe_knowledge` recommends a design that fits the budget, and answers more studies.** With
+  `topic="design_selection"`,
+  a number of factors and a goal, a rule gave a Plackett-Burman design for 25 factors in 20 runs, which needs 28, and
+  most studies met no rule at all: three factors to screen, or five to optimize, came back empty. A rule now answers
+  only when its design fits the budget; where none does, the design is the one `recommend_strategy` plans for that
+  stage, with its runs and design parameters, for up to 47 factors. An alternative that needs more runs than the budget
+  is left out. When no planned design fits, `recommendation["primary"]` is `None` and the text names a budget that
+  holds one. Two factors to optimize now get a central composite design, as a 2^2 factorial does not fit a quadratic
+  model. A count that is not a positive whole number is refused.
+- **`class_enrichment` refuses a `ranked` list that names a compound twice.** Each repeat was counted as another
+  member of the class, so one compound listed three times gave the p-value of three. The message names the first five
+  repeated names (#1978).
+- **The batch-control page gives the fraction of the oracle's gain that its run gives.** The mid-course correction
+  captured 59% of the oracle's mean improvement, 0.279 of 0.477 g/L; the page said 58% (#1985).
+- **`Resampler` leaves out the fraction of rows it is asked for.** With `fraction_excluded=0.4` it left out half of
+  the rows, with 0.3 of 100 rows 34, and above 0.5 every row, so the fit failed on an empty table. It now leaves out
+  `round(fraction_excluded * N)` rows, at least one and at most all but one. Where that number is the one of before,
+  as for 0.1, 0.2 and 0.5 of 100 rows, the same `random_state` draws the same rows (#1978).
+- **A G-optimal design reports the largest prediction variance over its region.** `metadata["max_prediction_variance"]`
+  was the largest over the candidates and 3,000 sampled points, below the largest over the region (by 5.2% for one
+  design of six factors with two constraints): 1.2070 for a design of three factors in 12 runs whose largest is 1.2248.
+  It is now climbed to from the best of those points. `metadata["max_search"]` says so: `"optimize"`, or `"sample"` and
+  `"candidates"` as for the I-optimal average. The designs are unchanged.
+- **An I-optimal design reports its exact average prediction variance.** `metadata["trace_criterion"]` was the average
+  over the 20,000 points the search draws, so it moved with the seed, by about 1%: seeds 1, 2 and 3 gave one design
+  of three factors in 12 runs and reported 0.5059, 0.5071 and 0.5095. It is now 0.5062 for each, the value
+  `evaluate_design(..., integration="exact")` gives. The same holds for blocks, straight constraints, mixtures and
+  mixture-process designs. `metadata["integration"]` says how it was worked: `"exact"`, `"sample"` where the region has
+  a curved limit, a rule on a level or a factor that can be left out, or `"candidates"`. The designs are unchanged.
+- **`optimal_inversion` says why an answer is not proven optimal when its inputs are the best set.** The search could
+  prove that no other set of inputs does better and still stop short of the best amounts of those inputs. The result
+  then had `proven_optimal=False` and an empty `message`. The message now says so, with the optimality residual. The
+  docstring states the two levels: the search aims at a residual of 1e-6, and an answer is reported optimal for its
+  inputs below 1e-3, since where the search ends changes with the platform (#1986).
+- **A permutation without a held-out correlation no longer lowers `r_cv_p`.** `compare_cv_criteria` left such a
+  permutation out of the count of those that reach the observed correlation, but kept it in the total. It happens on
+  small two-level designs: with a yes/no response over a 2x2 design in triplicate, 38 of the 199 permutations have
+  no second component, whose p-value was 0.365 and is 0.451. Where every permutation has a correlation the numbers are
+  as before (#1978).
+- **A replicated optimal design reports the variance of all its runs.** With `n_replicates`, an I-, G- or A-optimal
+  design reported `metadata["trace_criterion"]` or `metadata["max_prediction_variance"]` of one replicate: 0.43125 for
+  a design of 18 runs in two replicates whose average prediction variance is 0.21563. The value is now that of the
+  design returned, which `evaluate_design` gives too. A split-plot design, and `log_det_information`, are as they were.
+- **A batch plot no longer reseeds Python's `random` module.** `plot_all_batches_per_tag` and `colors_per_batch_id`
+  called `random.seed(13)`, so a user's own `random` draws were the same after every plot. They now shuffle their
+  colors with a generator of their own; the colors are the same (#1977).
+- **The blocks of a replicated split-plot design follow `random_state`.** `generate_design` with `hard_to_change`,
+  `n_replicates` and `n_blocks` drew the blocks from an unseeded generator, so the same `random_state` gave other
+  blocks in each call. The same seed now gives the same blocks (#1977).
+- **More functions refuse a `random_state` that is not an int, a `numpy.random.Generator` or `None`.** They are
+  `PCA.select_n_components`, `PCA.parallel_analysis`, `PLS.select_n_components` (the randomization rule),
+  `PLS.cross_validate` (the bootstrap), `point_exchange`, `stability_selection` (its `seed`),
+  `find_predictive_descriptors`, `permutation_column_null` and `tietjen_moore_test`. They took `True`, a list of
+  ints, a `SeedSequence`, a `BitGenerator` or a `RandomState`, and now raise a `TypeError`; pass
+  `numpy.random.default_rng(...)` of it instead. The results of a valid seed do not change (#1977).
+- **The component selectors refuse a setting out of range** with a `ValueError` that names it. `n_simulations=0` in
+  `PCA.parallel_analysis` ended in an `IndexError` inside NumPy, and `stability_threshold=7` in
+  `PLS.select_n_components` called every choice unstable. Now `stability_threshold` and `min_q2_increase` must lie in
+  [0, 1], and the `alpha` of `PLS.select_n_components` strictly between 0 and 1. `n_simulations`, the `ekf_max_iter`
+  of `PCA.select_n_components` and the `n_inner_repeats` of `PLS.nested_cv` must be at least 1. The `n_perm` of
+  `check_predictive_signal` and `count_discoveries_under_null`, and the `top_n` of `class_enrichment`, must be whole
+  numbers: 2.5 was read as 2 (#1978).
+- **`tukey_hsd` and `dunnett_vs_control` name an attribute they leave out.** An attribute whose fit failed, such as
+  one with a word among its scores, was missing from the table without a word, or stopped `dunnett_vs_control` when
+  the word was among the control's scores. A `UserWarning` now gives its name and the error. The rows of the other
+  attributes do not change (#1977).
+- `spe_plot` of a weighted fit draws the limit that `spe_limit()` gives. The line was set from every row unweighted, so
+  the rows a `PLS(sample_weight=...)` fit gave no weight, or that a `PRM` fit had set aside, raised it: with four
+  outlying rows of 30 at weight 0 the line stood at 5.13 where the limit is 0.39, and at 1.11 against 0.91 for `PRM`.
+- **A plan of `recommend_strategy` no longer contradicts itself.** A screening asked for at least one significant
+  factor, called "0-1" a failure, and the plan expected 2 to 4: the success criteria, the transition rules and the
+  assumption now read one pair, 2 to 5 (2 to 3 for one definitive screening design in place of both stages). A stage
+  that a budget or a hard-to-change factor makes D-optimal gives its own reason, not that of the composite or
+  Box-Behnken design it replaced. The risk of missed interactions, from eight factors on, names the screening design
+  that is planned and what it aliases, and is not given to a plan without a screening. The definitive screening
+  design offered as an alternative has the runs of the stage it would be: 21 for eight factors, where the text said
+  17. The full factorial is no longer an alternative to itself. The designs planned have not changed.
+- The app says what its count of automated tests counts, and gives today's count: about 6,000 tests of the app, where it
+  said about 5,400. Its list of features no longer says that they run in Chromium alone: those of the forms, the run
+  sheet, the layout and Second opinion run in WebKit, Safari's engine, too (#1985).
+- **`TPLS.diagnose` warns when a new row has a value the model does not see.** The fit leaves out a column of F or Z
+  with no variance or no observed value, such as the column of zeros of a material that no training blend uses, and
+  `diagnose` reads every cell of that column as missing. A new blend that used the material got the scores, the
+  predictions and the SPE of the same blend without it, and nothing said so: on made-up blends, taking a material from
+  50% of a blend to 10% left the prediction where it was. The numbers are the same; a `SpecificationWarning` now names
+  each group and its columns and counts the rows, once for the call. `TPLS.score` reads its rows through `diagnose`, so
+  a cross-validation says the same of a fold whose model left a material out. Nothing is named where the value is not
+  read as missing: in F used as given (`skip_f_matrix_preprocessing=True`), which is not scaled, or in a group whose
+  weight is zero because its D has no variation, where the SPE shows it (#2051).
+- The page [Is it accurate?](https://factori.al/validation.html) and the validation page of the documentation count the
+  reference catalog as it is: 38,117 printed numbers recomputed, 35,483 the same and 2,634 different. The page listed
+  909 differences, all as misprints, and left out the others; it now counts each reason, with the 395 that come from
+  another method and the 305 that have no known cause. A test holds each count to the catalog (#1985).
+- The validation page says what the tests hold against other software. It said that the standard deviation and the
+  limits of the individuals chart agree with the reference R package: they are 10.84 against 10.43, and 206.25 to
+  271.31 against 207.48 to 270.08, since the two estimate the standard deviation differently. It said the same of the
+  squared prediction error of PCA and PLS, where the tests compare a scaled distance to the model (DModX), for PLS
+  alone. The page now lists each difference with its cause (#1985).
+
+### Documentation
+
+- **Each spherical region says its radius.** `region="spherical"` is the ball of radius sqrt(k), through the cube's
+  corners, in `evaluate_design`, and the ball of radius 1 in `integrated_bias` and `region_moments`, so an average over
+  one does not compare with an average over the other: the scaled variance of a straight line in a 2^3 averages 2.8 and
+  1.6. The docstrings now say so, `evaluate_design` gives the radius in `result["notes"]["region"]`, and
+  `integrated_bias` names its region under `region`. No number changes.
+- **The two correlations between second-order terms say which they are.** The max |r| of `compare_designs` is the plain
+  correlation of two columns, as in the `column_correlation` of `evaluate_design`; the `correlation` metric first takes
+  the main effects out of each column. On four columns of a 12-run Plackett-Burman design they are 0.33 and 0.43. No
+  number changes. The reason given for the second was wrong: a mean that is not zero cannot inflate a Pearson
+  correlation, and what the metric gains is that it does not depend on a shift of the coding.
+- **The regular simplex is described as it is built.** Inside the factors' ranges each slope has `k` times the variance
+  of a two-level design's in as many runs; it was said to be as precise, which holds at the published scale alone. The
+  Doehlert design for two factors is rotatable before its columns are stretched to coded units.
+- **What a definitive screening design is saturated for.** The OMARS generator's documentation called it
+  saturated for the full second-order model. With an even number of factors its runs are used up by the
+  intercept, the main effects and the quadratic effects (6 factors: 13 runs, 13 terms); the full
+  second-order model has more terms than runs (28), so the design cannot estimate it.
+- **When a Sobol design is balanced.** The documentation of the space-filling designs spoke of the
+  sequence's balance without its condition: a power of two runs, such as 8, 16, 32 or 64, in a region
+  with no limits. Each factor's range cut into as many equal slices then has one run in each. With
+  another number some slices hold two or three runs and others none: in three factors 10 runs are no more
+  uniform than 8. No design changes.
+- **The applied course on designed experiments says what its own code prints.** Three results were wrong. Module 1
+  entered two of the bioreactor conversions at each other's settings: temperature now has the larger effect, +10
+  against +6 for substrate, and the next run is predicted at about 72%. Module 3 chose the free-shipping threshold
+  from a main effect while the interaction was large: with no profile required the data do not separate the two
+  thresholds (352 and 361 euro per day). Module 4 quoted a residual standard error of 1.4 g/L where the model gives
+  3.0 g/L, on eight degrees of freedom freed and not four.
+- **The curvature checks of modules 3 and 7 predict the center from the corner runs alone.** The model had been fitted
+  to the center runs as well, which made the differences smaller than they are: in module 7 the center run is now 4.9
+  units above the prediction, not 3.9.
+- **Statements of the course and of the oil-company case study that did not hold are corrected**: standard order,
+  the number of alias chains, the resolution of a blocked half fraction, which fold-over gives the other half, the
+  true optimum of module 7, a desirability optimum as one Pareto optimum, a saturated model's missing standard error,
+  and when dropping terms raises the adjusted R squared. The case study names the pair of replicates behind its failed
+  normality test. Pointers between the modules lead to the topics they name.
+- **The docs build checks numbers that these pages quote from the output of their code**, and fails when a checked
+  number no longer matches.
+- **The batch docstrings say what the functions do.** `batch_dtw`, `resample_to_reference` and their two estimators
+  say that the default cubic interpolation can go past the values a batch had, and that `"linear"` cannot. `fill_gaps`
+  says that `"linear"` does not read the index and the other methods do, and that the batch models refuse the gaps
+  that are left. `find_reference_batch` states its SPE rule, `itakura_band` that it does not limit flat runs, and
+  `plot_multitags` lists every setting with a default that works (#1984).
+- **The case studies no longer draw these conclusions from data that do not carry them.**
+  The control chart page described flagged readings and tighter robust limits: no chart flags a reading of that series,
+  and the robust limits are the wider ones. The FMC page ranked the trajectories above the initial conditions, and
+  recommended the combined model for prediction, on fitted percentages. It also read a contribution near zero as
+  agreement: the peak temperature differs between the two groups of batches it compares. The SBR page said that the SPE
+  chart is late on batch 37: it alarms first, after 15 samples, before the T² chart at 23. The DuPont page judged four
+  batches by a model they helped to fit; it now projects them onto a model fitted without them. The cheddar page said
+  that dropping acetic acid would change the other two coefficients: they move by about 1%.
+- **Two PCA case studies explain a flagged sample by the statistic that flagged it.** Food texture shows the SPE
+  contributions and tablet spectra the T² contributions, where both showed the contributions to the first score. The
+  tablet page also says how many tablets a 95% limit flags by chance: about 23 of 460.
+- **Facts and numbers corrected in the case studies.** The Kamyr data have 301 rows and 22 columns; components 1 and 2,
+  not 2 and 3, describe the pressure block of the LDPE pages; fracture is an angle and hardness a force in the food
+  texture data; acetic acid and H2S are log concentrations in the cheddar data, here and in the README. The numbers of
+  the SBR and FMC pages that had drifted from their scripts are the scripts' own again.
+- **The numbers these corrections quote are checked**, in the notebooks when the documentation is built and in the test
+  suite for the batch pages.
+- **Examples.** The note on R² says that R² is the square of the correlation, not its square root, and two batch
+  scripts plot against the time column under its new name.
+- **The user-guide pages on designed experiments state several things rightly that they had wrong.** `a_optimality` is
+  the sum of the coefficient variances, not their average. A design that loses a run keeps `(1 - h)^(1/p)` of
+  `det(X'X)^(1/p)`, not of its D-efficiency. The D-, A- and I-optimal designs come from a modified Fedorov exchange,
+  from 5 to 50 random starts, not from five. The exact Lenth value for seven contrasts is 2.30, not 2.31. The budget
+  split of `recommend_strategy` is the library's own rule, not a textbook's, and the five center points of its
+  fermentation template are those of the composite design. `nonlinear_design` takes a categorical factor. The interval
+  from `anchors` is exact only when their results are not in the fit. The sweet spot of the overlay plot is drawn from
+  predicted means.
+- **Their examples show what they print.** The split-split-plot analysis, the simulated success table, two run orders
+  and the plan of `recommend_strategy` with prior knowledge were out of date. The last block of the OMARS page printed
+  other numbers than it showed, and the examples on the interactions and run-sheet pages failed. A test now runs 21 of
+  these pages and compares what the code prints with the output shown in a comment under a print or in the block
+  after the code. The pages also list more of the sources that they cite.
+- **The multivariate pages of the user guide state several things rightly that they had wrong.** PLS maximizes the
+  covariance with Y, not the correlation. With `scale=True` its coefficients are in the original units and act on
+  mean-centered, unscaled X. The outlier screen of PCA uses the ESD test with the mean and standard deviation, not
+  the median and MAD. PCA fits incomplete data by NIPALS unless asked for `"tsr"`, and has no `"scp"` fit; PLS sets
+  its method with `md_method`. A constant column gives a warning, not a `LinAlgError`. `MBPLS` scores an incomplete
+  row by one regression over all blocks. The `threshold` argument of `PCA.select_n_components` is gone since 2.0,
+  its `"ckf"` scheme is now listed, and the count it recommends on the LDPE data depends on how many are tried. The
+  modified RV coefficient is less biased than the RV coefficient, not unbiased: on unrelated blocks of 5000 variables
+  and 20 rows it is 0.93. The p-value beside the enrichment counts is 0.0107, not 0.0004.
+- **Three of their examples no longer fail.** The walk along the null space, the comparison of the fitted and the
+  validated R², and the LDPE multiblock example raised an error. A test now runs the model-inversion page and compares
+  the output it shows.
+- **Docstrings of the multivariate models say what the code does.** `distance_` of the adaptive models is the overlap
+  with the training subspace, which falls as the model drifts; the quickstart called it the drift. `center()` skips
+  missing values by default. The bars of `coefficient_plot` are in units of Y per unit of X, so they compare variables
+  only when X was autoscaled before the fit. `TPLS.r2_frac` holds the R² of each component alone, and the rotated
+  loadings behind `TPLS.vip(method="deflated")` do not give back the super scores. `PLS.invert` gives the scores of
+  least norm, and `OPLS.invert` the input with no orthogonal score, which is not the shortest. FAMD describes the
+  coordinate of a level, and MFA what its group weights multiply. The caller, not `PCA`, autoscales X.
+- **The docstrings on choosing a number of components are corrected**: which tail the van der Voet test counts, that
+  the threshold on the gain in Q² is not Wold's R criterion, what the covariance permutation test asks, and that the
+  predictive rules of `compare_cv_criteria` never return 0. On noise, the Q² of `cv_scheme="ckf"` is -0.02 on average
+  for 60 rows and 12 columns and +0.05 for 30 rows and 20 columns; the docstring gave the value of one draw.
+- **Four sources are cited rightly.** The article of Miller, Swanson and Heckler on contribution plots is of 1998. The
+  Bayes threshold of `PLSDA` follows Pérez, Ferré and Boqué (2009). `ASCA(add_residuals=True)` is APCA; ASCA+ is the
+  least-squares extension of Thiel, Féraud and Govaerts (2017), now cited. The article on VASCA has its volume, and
+  `ASCA.vasca` says where it departs from it.
+- **The worked Dunnett comparison has the right cutoff.** The sensory panel page gave a two-sided critical value of 2.18
+  and a cutoff of 1.16 for four treatments against a control on 30 degrees of freedom. They are 2.58 and 1.38. Its
+  conclusions do not change.
+- **The memory rule for a PCA or PLS fit is 8 to 10 times the size of the data.** `docs/scaling.rst` said 2 to 4 times.
+  A matrix of 0.8 GB needs 6 to 8 GB, not 2 to 3 GB.
+- **The batch simulator page gives the interaction in the quality variance.** On the page's own call it is 15% of the
+  variance and belongs to none of the three causes the page splits it into.
+- **The reference on unequal assessor variance is the paper its DOI names.** The page on panel diagnostics and the
+  docstring gave other co-authors, another title and another volume.
+- **`SKLEARN_COMPATIBILITY.md` describes version 2.9.0.** `PLS.fit` takes `sample_weight`, `MBPLS.predict` returns a
+  DataFrame, and the counts of scikit-learn's own checks are current: PLS passes 45 of 65. The list of closed issues is
+  gone.
+- **The README's one-line answers are what the calls give.** The control-chart row makes a Shewhart chart and reads the
+  points outside its limits, the batch row is about a complete batch, and the LDPE data are called simulated.
+- **The README and the architecture page no longer name a Theil-Sen estimator, peak finding or an area under a curve.**
+  The regression and bivariate modules have none of them. The control-chart notebook says how the two Holt-Winters
+  constants are chosen: they are not 0.5 by default.
+- **The API reference lists the public names it left out.** `OPLS`, `AdaptivePCA`, `AdaptivePLS`, `spe_contributions`,
+  `t2_contributions`, the T2, SPE and score limits, `fill_gaps`, `smooth_trajectories`, the variance-component functions
+  and the univariate tools were missing, and `chemistry` and `review` had no page.
+- **The color module says which of its palettes a reader with a color-vision deficiency can read.** It called them all
+  colorblind-friendly where possible. The maps of the surfaces are; `FACTOR_COLORS` is not, whose first and fifth colors
+  are 34 apart (CIE76) as drawn and 1.7 with deuteranopia, nor are the `"primary"` and `"secondary"` of `DOE_PALETTE`,
+  the same two colors. No color changes (#1982).
+- **The docstring of `raincloud` says how its cloud and its box are found**: a Gaussian kernel density with Silverman's
+  bandwidth, which runs two bandwidths past the smallest and the largest value, and a box whose whiskers end at the last
+  value within 1.5 interquartile ranges. It called the box the five-number summary and said nothing of the density
+  (#1982).
+- **`mixed_assessor_model_reml` says what the p-values of its random terms are.** They are those of the software it
+  reproduces: the likelihood ratio referred to a chi-square on 1 degree of freedom, which is about twice too large
+  for a variance tested at zero. On 2,000 simulated panels in which the panelists agree, the product-by-panelist
+  term had p <= 0.10 in 4.9%; half the p-value did in 9.1%. The default `alpha_random` of 0.1 is therefore a test at
+  about 0.05. No number changes (#1983).
+- **The `doe-designer` skill says what its tools return.** Its worked example listed three interactions of 1.8 points
+  each. They are one alias chain, with one effect of 5.3 points that is past both of Lenth's margins, and the report at
+  the end now says so. The budget split is the one `recommend_strategy` gives (20, 17 and 3 of 40 runs), the lists name
+  all 38 design types and 15 analysis types, and the scripts ask for version 2.9.0, the first with every tool the skill
+  names. It no longer offers a known sigma to the `analyze_experiment` tool, which takes none.
+- **The skill's `verify_design.py` names the first moment above its lower bound.** It said "short of", which cannot
+  happen. For a full factorial it now says that nothing is aliased, where it said that some interactions were, and
+  `--require-resolution 5` passes a 2^3 full factorial.
+- **The policy comparison and the decision-point sweep of the batch-control page come with their run.** The new script
+  `scripts/batch_control_comparison.py` makes them and stores the results, the page links to the files, and a test holds
+  each number to them (#1985).
+- **The batch-simulator page shows the call that gives its sensitivity table.** The table is of 200 noise replicates;
+  the code block ran the default of 100, which gives 0.27% in the first row where the table has 0.25%. The block now
+  asks for 200, and a test holds the table to its printed digits (#1985).
+- The example of `crossed_scheffe_model` imports what it uses, so it runs as typed. It stopped at `Factor` (#1985).
+- **Four concepts of `doe_knowledge` state what the package computes.** The condition for orthogonal blocks in a
+  composite design is the one that sets the axial distance, `alpha^2 = F (2k + c_a) / (2 (F + c_c))`; the entry gave a
+  relation with a quantity it never defined. Effect hierarchy, sparsity and heredity are three principles, where
+  heredity was given as the formal version of hierarchy. The overall desirability of Derringer and Suich is the
+  unweighted geometric mean, and the weighted one a later extension. An effect of order r is aliased with effects of
+  order (resolution - r) or higher.
+- **The knowledge base of `doe_knowledge` is corrected against the designs the package builds.** A composite design of
+  six and seven factors is counted on a half fraction of the cube, as `recommend_strategy` plans it: 47 and 81 runs,
+  not 79 and 145, so a Box-Behnken design needs more runs than it at six factors. A Box-Behnken design is rotatable
+  for four and seven factors, not "nearly" for all; a composite design has orthogonal squares at one axial distance,
+  with or without blocks; and a definitive screening design has no resolution, where the entry said "III+". The rule
+  for screening many factors no longer calls Plackett-Burman designs the best.
+- **`cv_scheme="ek"` states its limit.** Its Q² is too low even on data without noise: with the default five folds,
+  0.60 and 0.98 where it should be 1, in two examples of 40 rows and 9 columns. The method predicts every cell a
+  little too small. The docstring said its numbers match `pcaMethods::Q2` in R; that package weights the two models
+  in another way, and they do not (#1978).
+- **The page on model inversion shows how its null-space angle is computed.** It quoted a median of 21 degrees and 15%
+  of resamples beyond 45 degrees, from a bootstrap whose code stopped at "compare". The block now defines the angle,
+  between the two directions in standard deviations of each input, and prints what the page quotes: 19 degrees and 15%,
+  over 400 seeded resamples (#1985).
+- **The one-standard-error band says what repeats do to it.** The docstrings of `PCA`, `PLS` and
+  `MBPLS.select_n_components` and the user guide now state the formula: the standard deviation over all the folds of
+  all the repeats, divided by the square root of their number. It treats the repeats as independent, so the band
+  narrows as `n_repeats` grows and the `"1se"` choice moves towards the lowest error. No number changes (#1978).
+- **The pages on reproducibility, errors and deprecations say what the package does.** A seed is read as NumPy's
+  `default_rng` reads it, not as scikit-learn does. A seed that the library fixes itself is one of two stated
+  exceptions, and `tests/test_fixed_seeds.py` lists each with its reason. The error page says which fits raise when
+  they do not converge and which return the last iteration with a warning, and when `except Exception` is allowed.
+  The deprecation page names `diagnose`, not `predict`, as what returns a `Bunch` in `multivariate` (#1977).
+- **The validation page states every rule by which a number agrees with its source.** It gave the plain rule, half a
+  unit of the last digit printed, and not the exceptions. It now lists each with its count, such as the 732 bounds
+  and the 389 numbers that a source works from others it has rounded, and the tests hold the counts to the catalog.
+  (#1985)
+- **The simulated numbers of the cross-validation page come with their run.** The alarm rates and counts in "Validating
+  the latent structure" were quoted from a script whose output nothing kept. The script now stores its result, the page
+  links to the file, and a test holds each number to it. No number on the page changed (#1985).
+- **The domain notes of `recommend_strategy` say only what holds.** The extraction note no longer gives a rotatable
+  design the same prediction variance over the whole region: it is the same at one distance from the center. A design
+  space is something an applicant may propose (ICH Q8(R2)), not a requirement. A robustness test takes a
+  Plackett-Burman or a fractional factorial design (Vander Heyden and others, 2001), not one of resolution IV only. A
+  screening gives a composite design its cube only when it was a two-level factorial in the same factors and ranges.
+  The general note names the three stages a plan has, and the split of the budget it applies.
+- `TPLS.vip` no longer says that its default gives the values reported by Garcia-Munoz (2014), which no test held it
+  to. It now says what it computes: the VIP formula on the raw loadings, `S` of the D-block and `P` of the F-block. The
+  scores, loadings, R2 and VIP of the bundled example are tested against the open-source package pyphi, with its
+  property blocks scaled as `TPLS` scales them: as shipped, pyphi divides a property block by the square root of its
+  number of properties only, and its R2 of the first component is 0.1976 where `TPLS` gives 0.1993 (#1985).
+- The split-plot guide says that a split-plot design is returned in the search's order, which is not randomized, and
+  shows how to put the whole plots, and the runs within each, in random order. It lists the variance ratio and the model
+  each split-plot entry point assumes by default: 0.5 in `generate_design`, 1.0 in the options of the strip-plot and
+  split-split-plot searches and in the cost-aware functions.
+- `fit_gaussian_process` says that a nugget of 1e-10 is always added, so the standard error at a run is
+  `sqrt(sigma2 * 1e-10)` or somewhat less, not 0, and when it moves `mu` and the predictions.
+- `box_behnken_runs` and `omars_anchor_entry` say that their limit of seven factors is that of the table they read.
+  `generate_design` builds the published Box-Behnken designs for 9, 10, 11, 12 and 16 factors too.
+
 ## [2.9.0] - 2026-12-15
 
 ### Added
@@ -16465,7 +18697,8 @@ this entry records them together.
 - Reworked the README with a sharper value proposition and a
   "Why not scikit-learn?" comparison table.
 
-[Unreleased]: https://github.com/kgdunn/process-improve/compare/v2.9.0...HEAD
+[Unreleased]: https://github.com/kgdunn/process-improve/compare/v2.10.0...HEAD
+[2.10.0]: https://github.com/kgdunn/process-improve/compare/v2.9.0...v2.10.0
 [2.9.0]: https://github.com/kgdunn/process-improve/compare/v2.8.0...v2.9.0
 [2.8.0]: https://github.com/kgdunn/process-improve/compare/v2.7.5...v2.8.0
 [2.7.5]: https://github.com/kgdunn/process-improve/compare/v2.7.1...v2.7.5

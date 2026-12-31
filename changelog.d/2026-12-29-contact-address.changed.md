@@ -1,1 +1,0 @@
-- The contact address for security reports, conduct reports and feedback sent by email from the browser app is now `Kevin.Dunn@learnche.org`.
