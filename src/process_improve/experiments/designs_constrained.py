@@ -29,6 +29,7 @@ only compute a number.
 from __future__ import annotations
 
 import ast
+import contextlib
 import functools
 import itertools
 import keyword
@@ -44,6 +45,7 @@ import pandas as pd
 from scipy.optimize import linprog
 from scipy.stats import qmc
 
+from process_improve._linalg import safe_inverse
 from process_improve._random import check_random_state
 from process_improve.experiments._count_rules import (
     CountRule,
@@ -2008,6 +2010,19 @@ def _climb(f_cand: np.ndarray, f_fixed: np.ndarray, rows: np.ndarray, criterion:
     return rows
 
 
+#: Largest condition number of ``X'X`` at which the trades of two runs' blocks are scored through its inverse
+#: (:func:`_trade_values`). Above it each traded ``X'X`` is scored whole. The values through the inverse are off
+#: by rounding that grows with the square of the condition number for A and I: at most ``4e-11`` of the value
+#: here (D: ``4e-12``), ``1e-9`` (the size of a tie, ``_TIE``) at about ``3e4``, and ``1e-3`` at ``1e7``.
+#: Quadratic models in coded units stay under it in the designs measured: A and I near 100, D from 100 at
+#: five factors to 1,700 at ten.
+_WELL_CONDITIONED = 1e4
+#: Entries of the traded ``X'X`` matrices held at a time when the trades are scored: about 16 MB.
+_TRADE_ENTRIES = 2_000_000
+#: A trade takes two rows out of ``X`` and puts two in: ``X'X`` changes by ``U' C U`` with this ``C``.
+_TRADE_SIGNS = np.diag([-1.0, -1.0, 1.0, 1.0])
+
+
 def _interchange_blocks(
     f_cand: np.ndarray, f_fixed: np.ndarray, rows: np.ndarray, criterion: Criterion
 ) -> np.ndarray | None:
@@ -2016,21 +2031,169 @@ def _interchange_blocks(
     The exchange swaps a run only for a candidate of its own block, so it can stop where
     two runs, each moved to the other's block, would still gain: the interchange step of
     Cook and Nachtsheim (1989). A trade keeps the block sizes, so ``Z'Z`` is unchanged.
+
+    Every pair of runs in two blocks is a trade, and all of them are scored at once
+    (:func:`_trade_values`). A trade must gain more than ``1e-9``, and of trades that tie the
+    first is made, in the order of the pairs: that order does not depend on the processor.
+
+    Parameters
+    ----------
+    f_cand : np.ndarray
+        Model rows of the candidates, block columns included: one copy of the points per block,
+        laid end to end (see :func:`_spread_over_blocks`).
+    f_fixed : np.ndarray
+        Model rows of the runs that stay as they are.
+    rows : np.ndarray
+        The row of ``f_cand`` of each run that may move.
+    criterion : Criterion
+        A blocked D, A or I criterion (:meth:`Criterion.blocked`).
+
+    Returns
+    -------
+    np.ndarray or None
+        ``rows`` with two runs moved to each other's block, or None.
     """
     segment = np.asarray(criterion.segment)
     n_points = len(segment) // len(np.unique(segment))
     copy, point = np.divmod(rows, n_points)
     x = np.vstack([f_fixed, f_cand[rows]])
     info = x.T @ x
-    best, best_value = None, criterion.value(info) + 1e-9
-    for i, k in zip(*np.nonzero(copy[:, None] < copy[None, :]), strict=True):
-        trial = rows.copy()
-        trial[[i, k]] = point[[i, k]] + n_points * copy[[k, i]]
-        old, new = f_cand[rows[[i, k]]], f_cand[trial[[i, k]]]
-        value = criterion.value(info - old.T @ old + new.T @ new)
-        if _improves(value, best_value, floor=_tie_floor(criterion)):  # of trades that tie, the first (#1169)
-            best, best_value = trial, value
-    return best
+    current = criterion.value(info)
+    pairs = np.argwhere(copy[:, None] < copy[None, :])  # every pair of runs in two blocks, one pair per row
+    moved = point[pairs] + n_points * copy[pairs[:, ::-1]]  # each run of a pair at its point in the other's block
+    values = _trade_values(info, current, f_cand, (rows[pairs], moved), criterion)
+    best, best_value = None, current + 1e-9
+    for trade in np.flatnonzero(values > best_value):
+        if _improves(float(values[trade]), best_value, floor=_tie_floor(criterion)):  # of trades that tie, the first
+            best, best_value = trade, float(values[trade])  # (#1169)
+    if best is None:
+        return None
+    traded = rows.copy()
+    traded[pairs[best]] = moved[best]
+    return traded
+
+
+def _trade_values(
+    info: np.ndarray, current: float, f_cand: np.ndarray, trades: tuple[np.ndarray, np.ndarray], criterion: Criterion
+) -> np.ndarray:
+    """Return the value of ``criterion`` after each trade of two runs' blocks (:func:`_interchange_blocks`).
+
+    A trade changes four rows of ``X``: two leave and two come. With those rows as ``U`` and
+    ``C = diag(-1, -1, 1, 1)`` the traded information matrix is ``M + U'CU``, so a trade is scored
+    through ``M^-1`` with a 4 x 4 determinant or solve in place of a full one (:func:`_trade_gains`).
+
+    When a factor is confounded with the blocks ``M`` is singular, and a trade is what repairs it: ``M^-1``
+    is then of no use, and close to singular it scores the trades to too few digits to rank them. So above
+    a condition number of ``_WELL_CONDITIONED`` each traded matrix is scored whole
+    (:func:`_traded_values`). The test is the condition number and not a finite value of the criterion: D
+    has no rank check, and rounding can give a singular matrix a finite ``log det``.
+
+    The trades are scored in chunks, which bounds the memory: one ``p x p`` matrix per trade is held when
+    they are scored whole.
+
+    Parameters
+    ----------
+    info : np.ndarray
+        ``M = X'X`` of the design before a trade.
+    current : float
+        The value of ``criterion`` for ``info``.
+    f_cand : np.ndarray
+        Model rows of the candidates.
+    trades : tuple[np.ndarray, np.ndarray]
+        For each trade, the two rows of ``f_cand`` that leave the design and the two that come:
+        two integer arrays of shape ``(n_trades, 2)``.
+    criterion : Criterion
+        A blocked D, A or I criterion.
+
+    Returns
+    -------
+    np.ndarray
+        The value after each trade, minus infinity where the traded matrix is singular.
+    """
+    leaving, coming = trades
+    values = np.empty(len(leaving))
+    m_inv: np.ndarray | None = None
+    with contextlib.suppress(np.linalg.LinAlgError):  # singular, or close to it: m_inv stays None
+        m_inv = safe_inverse(info, cond_limit=_WELL_CONDITIONED)
+    chunk = max(1, _TRADE_ENTRIES // info.shape[0] ** 2)
+    for start in range(0, len(leaving), chunk):
+        old, new = f_cand[leaving[start : start + chunk]], f_cand[coming[start : start + chunk]]
+        if m_inv is None:
+            values[start : start + chunk] = _traded_values(info, old, new, criterion.weights)
+        else:
+            values[start : start + chunk] = current + _trade_gains(m_inv, old, new, criterion.weights)
+    return values
+
+
+def _trade_gains(m_inv: np.ndarray, old: np.ndarray, new: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
+    """Return the rise in the criterion from each trade, from ``A = M^-1`` and the four rows a trade changes.
+
+    With ``U`` the rows that leave and the rows that come, and ``C = diag(-1, -1, 1, 1)``, the traded
+    matrix is ``M + U'CU``. ``C`` is its own inverse and ``det(C) = 1``, so the matrix determinant lemma
+    and the Woodbury identity give::
+
+        det(M + U'CU) = det(M) det(C + U A U')
+        trace((M + U'CU)^-1 W) = trace(A W) - trace((C + U A U')^-1 U A W A U')
+
+    Parameters
+    ----------
+    m_inv : np.ndarray
+        ``M^-1``, of shape ``(p, p)``.
+    old : np.ndarray
+        The two model rows that leave in each trade, of shape ``(n_trades, 2, p)``.
+    new : np.ndarray
+        The two model rows that come in each trade, of the same shape.
+    weights : np.ndarray or None
+        ``W`` of a trace criterion (A, I); None for D.
+
+    Returns
+    -------
+    np.ndarray
+        The rise in ``log det(M)`` (D) or the fall in ``trace(M^-1 W)`` (A, I) for each trade; minus
+        infinity where the traded matrix is singular.
+    """
+    u = np.concatenate([old, new], axis=1)
+    ua = u @ m_inv
+    core = _TRADE_SIGNS + ua @ u.transpose(0, 2, 1)
+    det = np.linalg.det(core)  # det(M') / det(M)
+    gains = np.full(len(u), -np.inf)
+    ok = det > 1e-9  # at zero, to rounding, the traded matrix is singular
+    if weights is None:
+        gains[ok] = np.log(det[ok])
+    else:
+        h = ua @ weights @ ua.transpose(0, 2, 1)
+        gains[ok] = np.trace(np.linalg.solve(core[ok], h[ok]), axis1=1, axis2=2)
+    return gains
+
+
+def _traded_values(info: np.ndarray, old: np.ndarray, new: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
+    """Return the criterion of each traded ``X'X``, scored whole as :meth:`Criterion.value` scores one matrix.
+
+    Parameters
+    ----------
+    info : np.ndarray
+        ``M = X'X`` before a trade, of shape ``(p, p)``.
+    old : np.ndarray
+        The two model rows that leave in each trade, of shape ``(n_trades, 2, p)``.
+    new : np.ndarray
+        The two model rows that come in each trade, of the same shape.
+    weights : np.ndarray or None
+        ``W`` of a trace criterion (A, I); None for D.
+
+    Returns
+    -------
+    np.ndarray
+        ``log det`` of each traded matrix (D), minus infinity where it is not positive; or
+        ``-trace(M^-1 W)`` (A, I), minus infinity where the matrix is short of full rank.
+    """
+    traded = info - old.transpose(0, 2, 1) @ old + new.transpose(0, 2, 1) @ new
+    if weights is None:
+        sign, logdet = np.linalg.slogdet(traded)
+        return np.where(sign > 0, logdet, -np.inf)
+    values = np.full(len(traded), -np.inf)
+    ok = np.linalg.matrix_rank(traded) == info.shape[0]
+    values[ok] = -np.trace(np.linalg.solve(traded[ok], weights), axis1=1, axis2=2)
+    return values
 
 
 @dataclass
