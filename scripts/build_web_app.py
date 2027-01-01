@@ -71,9 +71,6 @@ APP_FILES = (
     "features.js",
     "FEATURES.md",
     "validation.html",
-    "fr/index.html",  # a short introduction in another language, with the app's English words translated
-    "it/index.html",
-    "zh/index.html",
     "checked.json",
     "catalog/index.html",
     "catalog.js",
