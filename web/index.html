@@ -9,6 +9,11 @@
        tests/web/page/test_brand.py checks it is the one docs.yml deploys to and checks. The copy on GitHub
        Pages names it too, so search engines treat the two as one page. -->
   <link rel="canonical" href="https://factori.al/">
+  <!-- The short introductions in other languages (fr/, it/, zh/): a search engine offers a reader theirs. -->
+  <link rel="alternate" hreflang="en" href="https://factori.al/">
+  <link rel="alternate" hreflang="fr" href="https://factori.al/fr/">
+  <link rel="alternate" hreflang="it" href="https://factori.al/it/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://factori.al/zh/">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
@@ -184,6 +189,8 @@
         <button type="button" id="welcome-example" class="button">See a worked example</button>
         <button type="button" id="welcome-import" class="link">Analyze data you have</button>
       </p>
+      <p class="hint">Introduction in <a href="fr/" hreflang="fr" lang="fr">Français</a> ·
+        <a href="it/" hreflang="it" lang="it">Italiano</a> · <a href="zh/" hreflang="zh-Hans" lang="zh-Hans">中文</a></p>
     </div>
     <ol class="welcome__steps" aria-label="The four steps of a study">
       <li class="stage-plan"><b>Design</b> <span>Say what you want to learn. Get the fewest runs that can tell you.</span></li>

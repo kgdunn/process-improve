@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Factorial : les plans d'expériences dans votre navigateur</title>
+  <meta name="description" content="Planifiez, réalisez et analysez vos expériences dans votre navigateur. Gratuit, sans installation ni compte. Vos données restent sur votre appareil.">
+  <link rel="canonical" href="https://factori.al/fr/">
+  <link rel="alternate" hreflang="en" href="https://factori.al/">
+  <link rel="alternate" hreflang="fr" href="https://factori.al/fr/">
+  <link rel="alternate" hreflang="it" href="https://factori.al/it/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://factori.al/zh/">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#f5f6f4" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#141517" media="(prefers-color-scheme: dark)">
+  <script>
+    /* The color mode chosen in the app (index.html), put on the page before it is drawn. */
+    try {
+      const mode = localStorage.getItem("factorial-mode");
+      if (mode === "light" || mode === "dark") document.documentElement.dataset.theme = mode;
+    } catch {
+      /* storage refused: the system's mode */
+    }
+  </script>
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="process-improve">
+  <meta property="og:locale" content="fr_FR">
+  <meta property="og:title" content="Factorial : les plans d'expériences dans votre navigateur">
+  <meta property="og:description" content="Planifiez, réalisez et analysez vos expériences dans votre navigateur. Gratuit, sans installation ni compte. Vos données restent sur votre appareil.">
+  <meta property="og:url" content="https://factori.al/fr/">
+  <meta property="og:image" content="https://factori.al/og-card.png">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<main class="about">
+  <p class="about__back"><a href="../"><img src="../favicon.svg" alt="" width="28" height="28"> Ouvrir Factorial</a></p>
+  <h1>Trouvez ce qui fait vraiment la différence.</h1>
+  <p class="lede">Changez volontairement quelques facteurs, mesurez, et Factorial interprète les résultats pour vous, avec des mots simples.</p>
+  <p class="actions">
+    <a class="button primary" href="../">Ouvrir Factorial (en anglais)</a>
+    <a href="../?example=worked">Voir un exemple complet</a>
+  </p>
+  <p>L'application est en anglais. Cette page vous guide dans une première étude et traduit les mots que vous y verrez.</p>
+  <!-- The app's own four steps, by the names its bar shows, and the promises of its welcome (index.html). -->
+  <ol class="welcome__steps" aria-label="Les quatre étapes d'une étude">
+    <li class="stage-plan"><b><b lang="en">Design</b> · Concevoir</b> <span>Dites ce que vous voulez apprendre. Obtenez le plus petit nombre d'essais qui peut vous répondre.</span></li>
+    <li class="stage-run"><b><b lang="en">Run</b> · Réaliser</b> <span>Faites les essais et saisissez vos mesures, à la paillasse ou sur un téléphone.</span></li>
+    <li class="stage-learn"><b><b lang="en">Learn</b> · Comprendre</b> <span>La réponse en une phrase, avec les preuves à un clic.</span></li>
+    <li class="stage-next"><b><b lang="en">Next</b> · Poursuivre</b> <span>Ce que les résultats demandent : confirmer, continuer ou arrêter.</span></li>
+  </ol>
+  <ul>
+    <li>Gratuit. Sans installation, sans compte.</li>
+    <li>Vos données restent sur cet appareil</li>
+    <li>Fonctionne sans connexion après la première visite</li>
+  </ul>
+
+  <!-- What is in English here is as the app's page shows it: tests/web/page/test_languages.py holds each to index.html. -->
+  <h2>Votre première expérience</h2>
+  <ol>
+    <li>Ouvrez Factorial et cliquez sur <b lang="en">Start my first experiment</b>.</li>
+    <li>Sous <b lang="en">What will you measure?</b>, donnez le nom de la réponse, par exemple un rendement, et son unité.</li>
+    <li>Sous <b lang="en">What might change it?</b>, donnez chaque facteur, avec sa valeur basse et sa valeur haute.</li>
+    <li>Sous <b lang="en">What do you want to learn?</b>, choisissez votre objectif, par exemple <b lang="en">Which factors matter</b> (quels facteurs comptent). Factorial propose les plans qui conviennent.</li>
+    <li>Cliquez sur <b lang="en">Do a practice round</b> pour vous entraîner avec des résultats simulés, ou sur <b lang="en">Make the run sheet</b> pour obtenir la liste des essais.</li>
+    <li>Faites les essais dans l'ordre donné et saisissez les résultats. <b lang="en">See what the results say</b> affiche la réponse.</li>
+  </ol>
+
+  <h2>Les mots de l'application</h2>
+  <table class="data stack">
+    <thead><tr><th scope="col">Anglais</th><th scope="col">Français</th></tr></thead>
+    <tbody>
+      <tr><th scope="row" lang="en">Response</th><td>Réponse</td></tr>
+      <tr><th scope="row" lang="en">Factor</th><td>Facteur</td></tr>
+      <tr><th scope="row" lang="en">Level</th><td>Niveau</td></tr>
+      <tr><th scope="row" lang="en">Run</th><td>Essai</td></tr>
+      <tr><th scope="row" lang="en">Run sheet</th><td>Feuille d'essais</td></tr>
+      <tr><th scope="row" lang="en">Replicate</th><td>Répétition</td></tr>
+      <tr><th scope="row" lang="en">Center point</th><td>Point au centre</td></tr>
+      <tr><th scope="row" lang="en">Block</th><td>Bloc</td></tr>
+      <tr><th scope="row" lang="en">Random order</th><td>Ordre aléatoire</td></tr>
+      <tr><th scope="row" lang="en">Full factorial</th><td>Plan factoriel complet</td></tr>
+      <tr><th scope="row" lang="en">Fractional factorial</th><td>Plan factoriel fractionnaire</td></tr>
+      <tr><th scope="row" lang="en">Screening</th><td>Criblage</td></tr>
+      <tr><th scope="row" lang="en">Response surface</th><td>Surface de réponse</td></tr>
+      <tr><th scope="row" lang="en">Central composite design</th><td>Plan composite centré</td></tr>
+      <tr><th scope="row" lang="en">Mixture design</th><td>Plan de mélange</td></tr>
+      <tr><th scope="row" lang="en">Optimal design</th><td>Plan optimal</td></tr>
+      <tr><th scope="row" lang="en">Main effect</th><td>Effet principal</td></tr>
+      <tr><th scope="row" lang="en">Interaction</th><td>Interaction</td></tr>
+      <tr><th scope="row" lang="en">Aliased</th><td>Confondu (alias)</td></tr>
+      <tr><th scope="row" lang="en">Resolution</th><td>Résolution</td></tr>
+      <tr><th scope="row" lang="en">Noise</th><td>Bruit (variation d'un essai à l'autre)</td></tr>
+      <tr><th scope="row" lang="en">Power</th><td>Puissance</td></tr>
+      <tr><th scope="row" lang="en">Residual</th><td>Résidu</td></tr>
+      <tr><th scope="row" lang="en">Confirmation run</th><td>Essai de confirmation</td></tr>
+    </tbody>
+  </table>
+  <p class="page-note">Une traduction à corriger ? <a href="https://github.com/kgdunn/process-improve/issues/new" target="_blank" rel="noopener">Dites-le-nous</a></p>
+  <nav aria-label="Langues"><p>
+    <a href="../" hreflang="en" lang="en">English</a> ·
+    <a href="../fr/" hreflang="fr" lang="fr" aria-current="page">Français</a> ·
+    <a href="../it/" hreflang="it" lang="it">Italiano</a> ·
+    <a href="../zh/" hreflang="zh-Hans" lang="zh-Hans">中文</a>
+  </p></nav>
+</main>
+<script src="../site.js" type="module"></script>
+</body>
+</html>

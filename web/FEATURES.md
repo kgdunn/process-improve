@@ -1573,6 +1573,11 @@ What a careful reader, or an organization, asks before using a tool.
     and each term says which of the three books has it. The names of a selected idea's
     neighbors take whichever place by their idea is clear, and a topic's name too wide for
     its ring is beside the topic.
+- **An introduction in [French](fr/), [Italian](it/) and [Mandarin](zh/).** What Factorial does, a
+  first experiment step by step, and 24 words of the app in your language.
+  - *Details:* The app is in English, so each page gives the names of its headings and buttons in
+    English and explains them. Mandarin is in simplified characters. The welcome of a first visit
+    leads to the three.
 - **[The multivariate page](mva/).** For data with many measurements of each row: PCA and
   PLS on an example or your own file.
   - *Details:* A data table with each variable's distribution in its heading, linked score,
@@ -1874,7 +1879,8 @@ The app does not have these, so do not describe it as having them.
 - A way to work with JavaScript turned off: it is what starts Python in the browser. With it off,
   the app, the design catalog, the concept map, the multivariate workbench and Second opinion
   each say so and how to turn it on, rather than wait for ever.
-- A language other than English.
+- The app itself in a language other than English. An introduction is in
+  [French, Italian and Mandarin](#more-at-factorial).
 - Every automated test in every browser. The tests of the pages run in Chromium. Those of the
   forms, the run sheet, the layout and Second opinion run in WebKit too, which is Safari's
   engine. None run in Firefox.

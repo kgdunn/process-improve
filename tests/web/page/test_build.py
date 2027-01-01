@@ -260,10 +260,13 @@ LISTED = [
     "catalog/",
     "catalog/reproduced/",
     "features.html",
+    "fr/",
+    "it/",
     "map/",
     "second-opinion/",
     "technical-details-how-factorial-works.html",
     "validation.html",
+    "zh/",
 ]
 
 
