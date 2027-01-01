@@ -210,7 +210,7 @@ def verify_left_out(model: BatchPCA, batches: dict) -> pd.DataFrame:
     ).T
     # The left-out batches are new rows to model C (#978).
     t2_limit = model.hotellings_t2_limit(conf_level=CONF_LEVEL, judged_rows="new")
-    spe_limit = model.spe_limit(conf_level=CONF_LEVEL)
+    spe_limit = model.spe_limit(conf_level=CONF_LEVEL, judged_rows="new")
     print(
         f"Model C: left-out batches above the SPE limit ({spe_limit:.1f}): {sorted(table.index[table['SPE'] > spe_limit])}"
     )

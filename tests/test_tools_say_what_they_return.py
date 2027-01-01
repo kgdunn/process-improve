@@ -188,7 +188,7 @@ def test_the_tools_that_list_outliers_say_that_a_row_beyond_a_limit_need_not_be_
     assert max(result["model_params"]["spe_values"]) > result["spe_limit"]
     assert result["outlier_indices"] == []
     for tool in ("fit_pca", "detect_multivariate_outliers"):
-        assert "a row beyond a limit is not by itself an outlier" in _description(tool)
+        assert "beyond a limit is not by itself an outlier" in _description(tool)
 
 
 @pytest.mark.parametrize("kind", ["pca", "pls"])

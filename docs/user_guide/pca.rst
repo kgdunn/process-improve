@@ -270,7 +270,8 @@ Outlier Detection
 A 95% limit has about 5% of the rows of clean data above it, so a row above a limit
 is not by itself an outlier. ``detect_outliers()`` judges the rows the model was fitted
 to all together: at ``conf_level=0.95`` its list is empty about 95% of the time when
-there is no outlier, whatever the number of rows. Only large values count:
+there is no outlier and the noise is close to normal, whatever the number of rows. Only
+large values count:
 
 1. **Hotelling's T²** against its limit for fitted rows, at a level that allows for the
    number of rows.

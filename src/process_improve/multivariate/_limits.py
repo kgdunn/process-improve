@@ -389,6 +389,10 @@ def _spe_exponent(model: BaseEstimator) -> float:
     It is ``1 - 2 theta_1 theta_3 / (3 theta_2^2)``, with ``theta_i`` the sum of the ``i``-th powers of the
     eigenvalues of the residuals' covariance: 1/3, the cube root of a chi-square, when they are all equal, and
     lower when a few directions hold most of what is left.
+
+    With as many columns as rows or more, the eigenvalues of a sample are far more unequal than those of the
+    covariance, and the sums of their squares and cubes too large. The sums are then the unbiased ones for
+    normal residuals on ``N - 1 - A`` degrees of freedom.
     """
     residuals = getattr(model, "_x_residuals", None)
     if residuals is None:  # a model pickled before the residuals were kept
@@ -396,7 +400,14 @@ def _spe_exponent(model: BaseEstimator) -> float:
     eigenvalues = np.linalg.svd(residuals, compute_uv=False) ** 2
     eigenvalues = eigenvalues / eigenvalues.max()
     theta_1, theta_2, theta_3 = (float((eigenvalues**power).sum()) for power in (1, 2, 3))
-    return 1 - 2 * theta_1 * theta_3 / (3 * theta_2**2)
+    n_rows, n_columns = residuals.shape
+    df = n_rows - 1 - model.n_components_
+    if n_columns >= n_rows and df > 2:
+        theta_3 = (theta_3 - 3 * theta_1 * theta_2 / df + 2 * theta_1**3 / df**2) * df**4
+        theta_3 /= (df - 1) * (df - 2) * (df + 2) * (df + 4)
+        theta_2 = (theta_2 - theta_1**2 / df) * df**2 / ((df - 1) * (df + 2))
+    # For any eigenvalues theta_1 theta_3 is at least theta_2 squared; the unbiased sums can miss that.
+    return 1 - 2 / 3 * max(theta_1 * theta_3 / theta_2**2, 1.0) if theta_2 > 0 else 1 / 3
 
 
 def _upper_outliers(values: np.ndarray, alpha: float) -> np.ndarray:
@@ -427,15 +438,21 @@ def detect_outliers(
 
     ``conf_level`` is the level of the whole answer: when no row is an outlier, the list is empty
     about that fraction of the time, whatever the number of rows. A limit at 95%, by contrast, has
-    about 5% of the rows of clean data above it. Each statistic takes half of ``1 - conf_level``,
-    and only its large values count:
+    about 5% of the rows of clean data above it. That holds for noise close to normal: with noise of
+    heavier tails the largest of many rows is far out, and is listed (of 300 clean rows with noise of
+    Student's t on 5 degrees of freedom, one is in half of all data sets). It is also listed more often
+    with many missing cells (11% to 14% of data sets, at 95%, with 30% of the cells missing), and where
+    a model of wide data leaves out a component that the data have (12%, with 30 rows of 100 to 300
+    columns). Each statistic takes half of ``1 - conf_level``, and only its large values count:
 
     - **Hotelling's T²**: a row is an outlier when its T² is above the limit for fitted rows at the
-      level ``1 - (1 - conf_level) / (2 N)``, which allows for the ``N`` rows judged.
+      level ``1 - (1 - conf_level) / (2 N)``, which allows for the ``N`` rows judged. In a weighted
+      fit it is the limit for new rows.
     - **SPE**: the generalized ESD test (Rosner, 1983) on the large side, for up to a fifth of the
       rows. It sets the largest rows aside one at a time, so an outlier does not hide behind the
       spread it causes itself. The test is for normal values, so it reads the squared SPE to the
-      power that makes it close to normal (Jackson and Mudholkar, 1979).
+      power that makes it close to normal (Jackson and Mudholkar, 1979). Where the model leaves out a
+      strong direction of the data, the SPE of good rows varies much, and the test finds few outliers.
 
     Parameters
     ----------
@@ -497,7 +514,12 @@ def detect_outliers(
     note = judged_rows_note(conf_level, model.n_components_, n_rows, judged_rows)
 
     alpha = (1 - conf_level) / 2  # half for each statistic
-    t2_flagged = np.flatnonzero(t2 > model.hotellings_t2_limit(1 - alpha / n_rows, judged_rows="fitted"))
+    # A row of a weighted fit counts for less than a whole one in the center and the spread, or for nothing, so its T²
+    # can be as large as a new row's.
+    kind: JudgedRows = "fitted" if getattr(model, "_row_weights", None) is None else "new"
+    list_limit = model.hotellings_t2_limit(1 - alpha / n_rows, judged_rows=kind)
+    # With A + 1 rows every T² is its largest possible value, and so is the limit: a tie, to rounding error
+    t2_flagged = np.flatnonzero(t2 > list_limit * (1 + 1e-9))
     spe_flagged = np.array([], dtype=int)
     # With every component there is, SPE is rounding error and says nothing about a row
     judged = np.flatnonzero((spe > 0) & ~is_negligible(spe, model.scores_))

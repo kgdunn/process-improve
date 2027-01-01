@@ -79,6 +79,37 @@ def test_a_row_at_the_center_is_no_outlier() -> None:
     assert _listed(model) == set()
 
 
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("n_rows", "n_columns", "weighted"),
+    [
+        (40, 200, False),  # the eigenvalues of a wide sample are more unequal than those of the covariance
+        (40, 8, True),  # a row of little weight can have a larger T² than a whole one
+    ],
+)
+def test_wide_and_weighted_fits_hold_the_level_too(n_rows: int, n_columns: int, *, weighted: bool) -> None:
+    """At most about one clean data set in twenty: it was 9% of the wide ones and 12% to 20% of the weighted ones."""
+
+    def any_row_listed(rng: np.random.Generator) -> bool:
+        x = _clean_table(rng, n_rows, n_columns)
+        weights = np.arange(n_rows) >= n_rows // 4 if weighted else np.ones(n_rows)
+        y = pd.DataFrame({"y": x[0] + rng.normal(size=n_rows)})
+        return bool(_listed(PLS(n_components=2).fit(x, y, sample_weight=weights.astype(float))))
+
+    rng = np.random.default_rng(5)
+    listed = sum(any_row_listed(rng) for _ in range(300))
+    assert stats.binomtest(listed, 300, 0.06, alternative="greater").pvalue > 1e-3
+
+
+def test_one_row_more_than_components_lists_none() -> None:
+    """Every T² is then its largest possible value, and the limit as well: rounding error decided which was larger."""
+    rng = np.random.default_rng(1)
+    for _ in range(40):
+        model = PCA(n_components=5).fit(MCUVScaler().fit_transform(_clean_table(rng, 6, 10)))
+        assert np.ptp(model.hotellings_t2_.iloc[:, -1]) < 1e-9
+        assert _listed(model) == set()
+
+
 # --------------------------------------------------------------------------- the two rules by hand
 def test_t2_is_judged_at_a_level_shared_by_the_rows_and_by_the_two_statistics() -> None:
     """A row is listed when its T² exceeds the beta quantile at ``1 - 0.05 / (2 N)``, and not just below it."""
@@ -129,10 +160,40 @@ def test_the_exponent_is_that_of_jackson_and_mudholkar() -> None:
     by_hand = 1 - 2 * left.sum() * (left**3).sum() / (3 * (left**2).sum() ** 2)
     assert _spe_exponent(model) == pytest.approx(by_hand, rel=1e-9)
     assert by_hand < 1 / 3
-    model._x_residuals = np.eye(6)
+    model._x_residuals = np.vstack([np.eye(6), np.zeros((24, 6))])
     assert _spe_exponent(model) == pytest.approx(1 / 3, rel=1e-12)
     del model._x_residuals  # as in a model pickled before they were kept
     assert _spe_exponent(model) == 1 / 3
+
+
+def _unbiased_sums(residuals: np.ndarray, df: int) -> tuple[float, float, float]:
+    """Return the unbiased traces of a covariance, of its square and of its cube, from normal rows on ``df``."""
+    s = [float(np.trace(np.linalg.matrix_power(residuals @ residuals.T / df, power))) for power in (1, 2, 3)]
+    squares = df**2 / ((df - 1) * (df + 2)) * (s[1] - s[0] ** 2 / df)
+    cubes = df**4 / ((df - 1) * (df - 2) * (df + 2) * (df + 4)) * (s[2] - 3 * s[0] * s[1] / df + 2 * s[0] ** 3 / df**2)
+    return s[0], squares, cubes
+
+
+def test_a_wide_table_takes_the_unbiased_sums_of_the_eigenvalues() -> None:
+    """The sums of the sample's own squares and cubes are far too large when there are more columns than rows."""
+    rng = np.random.default_rng(4)
+    spread = np.r_[3.0, 2.0, np.ones(58)]
+    draws = np.mean([_unbiased_sums(rng.normal(size=(20, 60)) * spread, 20) for _ in range(2000)], axis=0)
+    np.testing.assert_allclose(draws, [(spread**power).sum() for power in (2, 4, 6)], rtol=0.03)
+
+    for columns, wide in ((29, False), (30, True), (90, True)):
+        model = PCA(n_components=2).fit(
+            MCUVScaler().fit_transform(_clean_table(rng, 30, columns) + _slope(rng, columns))
+        )
+        left = np.linalg.svd(model._x_residuals, compute_uv=False) ** 2
+        sums = _unbiased_sums(model._x_residuals, 30 - 1 - 2) if wide else [(left**p).sum() for p in (1, 2, 3)]
+        assert sums[0] * sums[2] > sums[1] ** 2
+        assert _spe_exponent(model) == pytest.approx(1 - 2 * sums[0] * sums[2] / (3 * sums[1] ** 2), rel=1e-9)
+
+
+def _slope(rng: np.random.Generator, n_columns: int) -> np.ndarray:
+    """Return a third latent variable for 30 rows, so that two components leave one strong direction."""
+    return np.outer(rng.normal(size=30), 2 * rng.normal(size=n_columns))
 
 
 # --------------------------------------------------------------------------- what the list does not depend on
