@@ -103,8 +103,9 @@ import pandas as pd
 from scipy.stats import t as t_dist
 from sklearn.utils import Bunch
 
+from .._linalg import is_negligible
 from ..multivariate._diagnostics import _t2_score_sd, t2_precision
-from ..multivariate._limits import hotellings_t2_limit, spe_calculation
+from ..multivariate._limits import hotellings_t2_limit, spe_limit_for
 from ..multivariate._projection import project_rows
 from ._online import observed_series, scaled_row, unfolded_layout
 
@@ -830,6 +831,14 @@ class MidCourseCorrector:
         free = future & is_mv
         return Bunch(observed=observed, free=free, missing=future & ~is_mv)
 
+    def _spe_limit_for_a_new_batch(self, projected: Bunch) -> float:
+        """Return the SPE limit for a batch new to the model, from the training batches' projection (#1971)."""
+        # A component with no spread in the fit adds no direction, and nothing to T² (#1124).
+        basis, size, _ = np.linalg.svd(projected.scores, full_matrices=False)
+        basis = basis[:, ~is_negligible(size, size)]
+        t2 = (len(basis) - 1) * np.sum(basis**2, axis=1)
+        return float(spe_limit_for("new", projected.spe, t2, self.conf_level))
+
     def limits_at(self, k: int) -> Bunch:
         """Per-decision-point reference limits from the training batches.
 
@@ -842,11 +851,11 @@ class MidCourseCorrector:
         limit (Box's approximation, as Nomikos and MacGregor, 1995, use it)
         on each pattern's training SPE values, and the F-distribution T2
         limit on the candidate-pattern score estimates with their own
-        covariance (Garcia-Munoz et al., 2004). The two SPE limits are those of
-        the batches the model was fitted to, so a new batch in control exceeds
-        them more often than ``conf_level`` says: with 30 simulated batches of 20
-        cells and 3 components, 16% of new ones failed the 95% validity gate half
-        way and 23% at the end, and were then not corrected.
+        covariance (Garcia-Munoz et al., 2004). Both SPE limits judge a batch
+        that the model was not fitted to, as ``judged_rows="new"`` of
+        :func:`process_improve.multivariate.methods.spe_limit` does. In a simulation
+        of 30 batches of 10 samples of 2 tags and 3 components, 3% of new batches
+        in control lie beyond the 95% limit after 4 samples and 7% after 9.
 
         Also returned: ``rmse_k`` (Series over the targets, original units),
         the prediction error of the model at this decision point, from the
@@ -916,8 +925,8 @@ class MidCourseCorrector:
         df = max(n - A - 1, 1)
         rmse_k = np.sqrt(np.sum(residual**2, axis=0) / df) * self.model.y_scale_.to_numpy(dtype=float)
         result = Bunch(
-            spe_limit_monitor=float(spe_calculation(monitor.spe, conf_level=self.conf_level)),
-            spe_limit_candidate=float(spe_calculation(candidate.spe, conf_level=self.conf_level)),
+            spe_limit_monitor=self._spe_limit_for_a_new_batch(monitor),
+            spe_limit_candidate=self._spe_limit_for_a_new_batch(candidate),
             t2_limit=t2_limit,
             score_covariance=score_cov,
             rmse_k=pd.Series(rmse_k, index=self.model.target_names_, name="rmse_k"),
