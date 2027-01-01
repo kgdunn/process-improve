@@ -1,8 +1,8 @@
 # (c) Kevin Dunn. MIT License.
 """The book's graph of experimental-design terms, queried in Cypher.
 
-*Process Improvement using Data* names 237 terms of the design and analysis of experiments
-and states 490 links between them (``curvature`` is ``REMEDIED_BY`` a ``quadratic_model``).
+*Process Improvement using Data* names 236 terms of the design and analysis of experiments
+and states 488 links between them (``curvature`` is ``REMEDIED_BY`` a ``quadratic_model``).
 Every term and every link cites the line of the book it comes from. The graph is built and
 checked against the book in the book's repository, and is the one the concept map at
 https://factori.al/map/ draws.
