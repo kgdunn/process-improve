@@ -188,15 +188,18 @@ def test_the_inversion_probe_names_the_lots_then_the_conditions() -> None:
 
 
 def test_the_inversion_probe_carries_the_limits_and_spreads_at_its_confidence_level() -> None:
-    """The limits are those at the level asked for; the T² limit is the one for new rows, as an input is, unasked."""
+    """The limits are those at the level asked for, and for new rows, as an input is, unasked."""
     model, blocks = _fitted()
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         probe = model._inversion_probe(0.9)
 
+    # A fitted row's SPE as it would be had the row been left out of the fit: over 1 less its leverage
+    leverage = 1 / 24 + model.hotellings_t2.iloc[:, -1].to_numpy() / 23
     spe = [model.spe["F"]["A"], model.spe["F"]["B"], model.spe["Z"]["Conditions"]]
-    assert probe.block_limits == tuple(float(spe_calculation(s.to_numpy(), 0.9)) for s in spe)
+    expected = [float(spe_calculation(s.iloc[:, -1].to_numpy() / (1 - leverage), 0.9)) for s in spe]
+    np.testing.assert_allclose(probe.block_limits, expected, rtol=1e-12)
     assert probe.t2_limit == hotellings_t2_limit(0.9, 3, 24, judged_rows="new")
     np.testing.assert_array_equal(probe.score_sd, model.scaling_factor_for_scores.to_numpy())
     inputs = pd.concat([*blocks["F"].values(), blocks["Z"]["Conditions"]], axis=1)

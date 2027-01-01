@@ -305,18 +305,22 @@ describe("each kind of row has its own limit", () => {
       [0.6, 0.8],
     ],
     limits: {
-      0.95: { T2: 6.92, "T2 new rows": 10.84, SPE: 1.5 },
-      0.99: { T2: 9.2, "T2 new rows": 17.37, SPE: 2.1 },
+      0.95: { T2: 6.92, "T2 new rows": 10.84, SPE: 1.5, "SPE new rows": 1.84 },
+      0.99: { T2: 9.2, "T2 new rows": 17.37, SPE: 2.1, "SPE new rows": 2.63 },
     },
     ellipse: curve(1),
     "ellipse new rows": excluded.length ? curve(2) : {},
   });
 
-  test("with every row fitted the T² chart and the score plot are as they were", () => {
+  test("with every row fitted the SPE and T² charts and the score plot are as they were", () => {
     const all = fit([]);
     assert.deepEqual(t2Limits(all), [
       { value: 6.92, label: "95%" },
       { value: 9.2, label: "99%" },
+    ]);
+    assert.deepEqual(speLimits(all), [
+      { value: 1.5, label: "95%" },
+      { value: 2.1, label: "99%" },
     ]);
     assert.deepEqual(t2Ellipses(all), [{ ...curve(1), name: "T² limit, 95%" }]);
     assert.deepEqual(
@@ -345,7 +349,15 @@ describe("each kind of row has its own limit", () => {
     const note = chartNote(some, "t2");
     assert.match(note, /Filled points .* dashed lines, 6\.92 \(95%\) and 9\.2 \(99%\)\./);
     assert.match(note, /Hollow points .* dotted lines, 10\.8 \(95%\) and 17\.4 \(99%\)\./);
-    assert.match(chartNote(some, "spe"), /both lines are computed from those rows/);
+    assert.deepEqual(speLimits(some), [
+      { value: 1.5, label: "95%, fitted rows" },
+      { value: 2.1, label: "99%, fitted rows" },
+      { value: 1.84, label: "95%, excluded rows (hollow)", dash: "dot", side: "left" },
+      { value: 2.63, label: "99%, excluded rows (hollow)", dash: "dot", side: "left" },
+    ]);
+    const spe = chartNote(some, "spe");
+    assert.match(spe, /Filled points .* dashed lines, 1\.5 \(95%\) and 2\.1 \(99%\)\./);
+    assert.match(spe, /Hollow points .* dotted lines, 1\.84 \(95%\) and 2\.63 \(99%\)\./);
   });
 
   test("a model of one component draws t1 against the rows' order and p1 as bars, and makes no t2 up", () => {
@@ -378,7 +390,8 @@ describe("each kind of row has its own limit", () => {
   });
 
   test("a limit that is not defined draws no line, and an ellipse not drawn goes unmentioned", () => {
-    const none = { ...fit(["3"]), ellipse: {}, limits: { 0.95: { SPE: null }, 0.99: { SPE: null } } };
+    const gone = { SPE: null, "SPE new rows": null };
+    const none = { ...fit(["3"]), ellipse: {}, limits: { 0.95: gone, 0.99: gone } };
     assert.deepEqual(speLimits(none), []);
     assert.deepEqual(t2Ellipses(none), []);
     assert.equal(chartNote(none, "spe"), "");

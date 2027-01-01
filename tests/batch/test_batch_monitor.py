@@ -1,5 +1,7 @@
 """Tests for online (Nomikos-MacGregor) batch monitoring."""
 
+import warnings
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -262,12 +264,19 @@ def test_the_spe_limit_for_new_batches_is_that_of_the_spe_over_one_minus_the_lev
 
 
 def test_the_default_spe_limit_is_the_one_for_the_reference_batches(simulated: tuple) -> None:
-    """Leaving ``spe_judged_rows`` out keeps the limits of earlier releases, and another value is refused."""
+    """Leaving ``spe_judged_rows`` out keeps the limits of earlier releases until 3.0, with a notice; either value
+    silences it, and another value is refused.
+    """
     batches, model, _ = simulated
-    by_default = BatchMonitor(model).fit(batches)
+    with pytest.warns(FutureWarning, match=r"spe_judged_rows=None gives .* until 3\.0") as caught:
+        by_default = BatchMonitor(model).fit(batches)
+    assert [w.filename for w in caught] == [__file__]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FutureWarning)
+        BatchMonitor(model, spe_judged_rows="new").fit(batches)
     asked = BatchMonitor(model, spe_judged_rows="fitted").fit(batches)
     np.testing.assert_array_equal(by_default.spe_limit_over_time_, asked.spe_limit_over_time_)
-    with pytest.raises(ValueError, match='spe_judged_rows must be "fitted" or "new"; got \'reference\''):
+    with pytest.raises(ValueError, match='spe_judged_rows must be "fitted", "new" or None; got \'reference\''):
         BatchMonitor(model, spe_judged_rows="reference").fit(batches)
 
 

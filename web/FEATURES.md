@@ -1576,8 +1576,8 @@ What a careful reader, or an organization, asks before using a tool.
 - **[The multivariate page](mva/).** For data with many measurements of each row: PCA and
   PLS on an example or your own file.
   - *Details:* A data table with each variable's distribution in its heading, linked score,
-    loading, SPE and T² plots, a T² limit of their own for the rows you exclude, "How many
-    components?" by cross-validation, which says so when it supports none, and "Why are these
+    loading, SPE and T² plots, SPE and T² limits of their own for the rows you exclude, "How
+    many components?" by cross-validation, which says so when it supports none, and "Why are these
     rows different?". Rows you exclude and sets you save stay with their rows through a filter,
     an undo and the project file; where another reading of the file gives other row ids they are
     dropped, and the page says so. The app does not link to it yet ([#1227](https://github.com/kgdunn/process-improve/issues/1227)).

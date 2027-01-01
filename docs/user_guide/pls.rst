@@ -109,8 +109,8 @@ These diagnostics work identically to PCA (see :doc:`pca`):
   fitted to; see :doc:`pca`).
 - ``model.score_contributions(X)`` - decompose a score back to original
   variables.
-- ``model.detect_outliers(judged_rows="fitted")`` - combined statistical +
-  generalized ESD detection.
+- ``model.detect_outliers(judged_rows="fitted")`` - the outliers among the rows
+  fitted, in SPE or T² (see :doc:`pca`).
 - ``model.squared_cosine()`` - quality of representation of each observation,
   computed on the X-scores.
 - ``model.observation_contributions()`` - each observation's fraction of a

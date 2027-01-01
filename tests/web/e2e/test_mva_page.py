@@ -576,7 +576,7 @@ def lines_of(page: Any, div: str) -> list[list]:  # noqa: ANN401
     )
 
 
-def test_excluded_rows_have_a_t2_limit_and_an_ellipse_of_their_own(page) -> None:
+def test_excluded_rows_have_limits_and_an_ellipse_of_their_own(page) -> None:
     open_table(page, "one.csv", table_of(1))
     limits = page.evaluate("window.__mva.state.fit.limits")
     pinned = [[limits[level]["T2"], "dash", label] for level, label in (("0.95", "95%"), ("0.99", "99%"))]
@@ -588,15 +588,15 @@ def test_excluded_rows_have_a_t2_limit_and_an_ellipse_of_their_own(page) -> None
     page.wait_for_function("document.getElementById('t2').layout.shapes.length === 4")
     ready(page)
     limits = page.evaluate("window.__mva.state.fit.limits")
-    assert lines_of(page, "t2") == [
-        [limits["0.95"]["T2"], "dash", "95%, fitted rows"],
-        [limits["0.99"]["T2"], "dash", "99%, fitted rows"],
-        [limits["0.95"]["T2 new rows"], "dot", "95%, excluded rows (hollow)"],
-        [limits["0.99"]["T2 new rows"], "dot", "99%, excluded rows (hollow)"],
-    ]
-    top = page.evaluate("document.getElementById('t2')._fullLayout.yaxis.range[1]")
-    assert top > limits["0.99"]["T2 new rows"], "every line is inside the chart"
-    assert len(lines_of(page, "spe")) == 2, "SPE has one pair of limits"
+    for div, name in (("t2", "T2"), ("spe", "SPE")):
+        assert lines_of(page, div) == [
+            [limits["0.95"][name], "dash", "95%, fitted rows"],
+            [limits["0.99"][name], "dash", "99%, fitted rows"],
+            [limits["0.95"][f"{name} new rows"], "dot", "95%, excluded rows (hollow)"],
+            [limits["0.99"][f"{name} new rows"], "dot", "99%, excluded rows (hollow)"],
+        ]
+        top = page.evaluate("(div) => document.getElementById(div)._fullLayout.yaxis.range[1]", div)
+        assert top > limits["0.99"][f"{name} new rows"], "every line is inside the chart"
     names = [t["name"] for t in traces(page, "scores")]
     assert names[-2:] == ["T² limit, 95%, fitted rows", "T² limit, 95%, excluded rows (hollow)"]
     # The rows are still selected: the marks over them stay hollow, and the words under the chart are its description.

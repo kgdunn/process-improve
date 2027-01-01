@@ -182,8 +182,8 @@ Model C is fitted on the 40 batches that remain once batch 49, batches 50
 to 55 and the eight batches of the second group are removed. The 15
 left-out batches are then projected onto it (``predict_online`` at the last
 sample gives a complete batch's scores, :math:`T^2` and SPE against a model
-it was not part of) and compared with the 95% limits of the 40 training
-batches.
+it was not part of) and compared with the 95% limits for new batches, worked
+out from the 40 training batches.
 
 .. literalinclude:: dupont_batch_pca.py
    :language: python
@@ -193,15 +193,15 @@ batches.
 .. code-block:: text
 
    Model C (40 batches): R2 per component = 0.375, 0.114, 0.064
-   Model C: left-out batches above the SPE limit (24.2): [37, 39, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55]
+   Model C: left-out batches above the SPE limit (27.0): [37, 39, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55]
    Model C: left-out batches above the T2 limit (9.27): [37, 50, 51, 52, 53, 54, 55]
    Model C: batches [38, 40, 41, 42] inside both limits: True
 
 Every one of the 15 lies above the SPE limit, and the six score outliers
 and batch 37 above the :math:`T^2` limit as well: the model built without
-them flags them. The size of the SPE is the evidence, at least 2.8 times the
-limit: 15 of the 40 training batches also exceed the limit when each is left
-out in turn, by a factor of 1.4 at most. Batches 38, 40, 41 and 42, known to
+them flags them. The size of the SPE is the evidence, at least 2.5 times the
+limit: 4 of the 40 training batches also exceed the limit when each is left
+out in turn, by a factor of 1.25 at most. Batches 38, 40, 41 and 42, known to
 have had poor quality, sit inside both limits, but they helped to fit model C.
 Projected onto a model of the other 36 batches their SPE is 18.6 to 24.5, within
 the range of 17.9 to 33.7 that those 36 give when each is left out in turn:

@@ -174,24 +174,24 @@ const LEVELS = [
 ];
 
 /**
- * The T² lines, each for the kind of row it judges: a row the model was fitted to pulls the model towards itself,
- * so its T² has a lower limit than that of a row the model left out. With no row left out there is one kind.
+ * The lines of a statistic, each for the kind of row it judges: a row the model was fitted to pulls the model
+ * towards itself, so its limit is lower than that of a row the model left out. With no row left out there is one
+ * kind. A limit that is null, such as the SPE's when every component is fitted and no residual is left, has no line.
  */
-export function t2Limits(fit) {
-  const lines = (name, words, look) =>
-    LEVELS.map(([level, label]) => ({ value: fit.limits[level][name], label: label + words, ...look })).filter(
+function limitLines(fit, name) {
+  const lines = (key, words, look) =>
+    LEVELS.map(([level, label]) => ({ value: fit.limits[level][key], label: label + words, ...look })).filter(
       (limit) => limit.value !== null,
     );
-  if (!fit.excluded.length) return lines("T2", "", {});
+  if (!fit.excluded.length) return lines(name, "", {});
   return [
-    ...lines("T2", ", fitted rows", {}),
-    ...lines("T2 new rows", ", excluded rows (hollow)", { dash: "dot", side: "left" }),
+    ...lines(name, ", fitted rows", {}),
+    ...lines(`${name} new rows`, ", excluded rows (hollow)", { dash: "dot", side: "left" }),
   ];
 }
 
-/** The SPE lines; a model with every component leaves no residual, so its SPE has no limit (null) and no line. */
-export const speLimits = (fit) =>
-  LEVELS.map(([level, label]) => ({ value: fit.limits[level].SPE, label })).filter((limit) => limit.value !== null);
+export const t2Limits = (fit) => limitLines(fit, "T2");
+export const speLimits = (fit) => limitLines(fit, "SPE");
 
 /** The score plot's T² ellipses, one for each kind of row on it, as t2Limits. */
 export function t2Ellipses(fit) {
@@ -218,16 +218,16 @@ export function chartNote(fit, chart) {
 function rowKindsNote(fit, chart) {
   const filled = "Filled points are the rows the model was fitted to";
   const hollow = "Hollow points are the rows left out of it";
-  if (chart === "spe")
-    return speLimits(fit).length ? `${filled}, and both lines are computed from those rows. ${hollow}.` : "";
+  if (chart === "spe" && !speLimits(fit).length) return "";
   if (chart === "scores")
     return fit.ellipse.x
       ? `${filled}: compare them with the dashed ellipse. ${hollow}: compare them with the dotted ellipse.`
       : `${filled}. ${hollow}.`;
-  const values = (name) => LEVELS.map(([level, label]) => `${significant(fit.limits[level][name])} (${label})`);
+  const name = chart === "spe" ? "SPE" : "T2";
+  const values = (key) => LEVELS.map(([level, label]) => `${significant(fit.limits[level][key])} (${label})`);
   return (
-    `${filled}: compare them with the dashed lines, ${values("T2").join(" and ")}. ` +
-    `${hollow}: compare them with the dotted lines, ${values("T2 new rows").join(" and ")}. ` +
+    `${filled}: compare them with the dashed lines, ${values(name).join(" and ")}. ` +
+    `${hollow}: compare them with the dotted lines, ${values(`${name} new rows`).join(" and ")}. ` +
     "A row the model was fitted to pulls the model towards itself, so its limit is the lower one."
   );
 }

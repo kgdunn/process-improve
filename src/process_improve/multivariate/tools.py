@@ -150,11 +150,21 @@ def _rows_not_judged(new_data: np.ndarray, t2: np.ndarray, spe: np.ndarray) -> l
     ]
 
 
+def _spe_limit_for_new_rows(model_params: dict[str, Any], conf_level: float = 0.95) -> float:
+    """Return the SPE limit for rows the model was not fitted to, from the SPE and T² of those it was (#1971).
+
+    ``model_params`` saved by 2.10.0 or earlier hold no T² of the training rows, and give the limit for those rows.
+    """
+    from process_improve.multivariate._limits import spe_limit_for  # noqa: PLC0415
+
+    spe, t2 = model_params["spe_values"], model_params.get("t2_values")
+    return spe_limit_for("fitted" if t2 is None else "new", spe, spe if t2 is None else t2, conf_level)
+
+
 def _judge_training_rows(model: PCA, conf_level: float) -> dict[str, Any]:
     """Return the outliers among the rows a PCA was fitted to, with the limits for those rows (#1971).
 
-    They are not the limits for new rows (#978), and the result says so. A row that the generalized ESD
-    test finds is an outlier too, and can lie inside both limits.
+    They are not the limits for new rows (#978), and the result says so.
     """
     note = (
         f"{100 * conf_level:.10g}% limit for the rows the model was fitted to, from the beta distribution; "
@@ -210,9 +220,11 @@ class FitPcaInput(BaseModel):
         "The data is automatically mean-centered and scaled to unit variance (MCUV) before fitting. "
         "Returns explained variance, R-squared statistics, detected outliers, and serialized "
         "model parameters that can be passed to pca_predict for scoring new observations. "
-        "The outliers are among the rows given: those beyond the 95% limits (t2_limit, spe_limit) for the rows the "
-        "model was fitted to, and those the generalized ESD test finds, which can lie inside both limits, as in "
-        "detect_multivariate_outliers. pca_predict judges new rows by another T-squared limit. "
+        "The outliers are among the rows given, found as in detect_multivariate_outliers: when there are none, and the "
+        "noise is close to normal, the list is empty 95% of the time. t2_limit and spe_limit are the 95% limits for "
+        "the rows the model was fitted to, each judged on its own: about 5% of good rows lie beyond each, so a row "
+        "beyond a limit is not by itself an outlier. "
+        "pca_predict judges new rows by other limits. "
         "Use this when you want to reduce dimensionality, identify patterns, or detect outliers "
         "in a multivariate dataset."
     ),
@@ -246,6 +258,7 @@ def fit_pca(spec: FitPcaInput) -> dict[str, Any]:
             "scaling_factor_for_scores": model.scaling_factor_for_scores_.values.tolist(),
             "n_samples": int(model.n_samples_),
             "spe_values": model.spe_.iloc[:, -1].values.tolist(),
+            "t2_values": model.hotellings_t2_.iloc[:, -1].values.tolist(),
         }
 
         result: dict[str, Any] = {
@@ -363,6 +376,7 @@ def fit_pls(spec: FitPlsInput) -> dict[str, Any]:
             "scaling_factor_for_scores": model.scaling_factor_for_scores_.values.tolist(),
             "n_samples": int(model.n_samples_),
             "spe_values": model.spe_.iloc[:, -1].values.tolist(),
+            "t2_values": model.hotellings_t2_.iloc[:, -1].values.tolist(),
         }
 
         # The model is fitted to scaled X and Y, so its numbers go back to the data's units by the scalers.
@@ -481,7 +495,7 @@ class DetectMultivariateOutliersInput(BaseModel):
         0.95,
         ge=0.8,
         le=0.999,
-        description="Confidence level for the statistical limits (default 0.95).",
+        description="Confidence level of the whole list of outliers, and of the limits for one row (default 0.95).",
     )
 
 
@@ -490,8 +504,11 @@ class DetectMultivariateOutliersInput(BaseModel):
     description=(
         "Detect multivariate outliers by fitting a PCA model and using both SPE (Squared "
         "Prediction Error) and Hotelling's T-squared diagnostics. "
-        "Combines statistical limits with the robust generalized ESD test. The T-squared limit is the "
-        "one for the rows the model was fitted to, from the beta distribution. "
+        "Only large values count, and the test allows for the number of rows: when there is no outlier, and the noise "
+        "is close to normal, the list is empty a fraction conf_level of the time. SPE is judged by a generalized ESD "
+        "test on its large side, and T-squared by its beta distribution for the rows the model was fitted to. "
+        "t2_limit and spe_limit are the limits for one row at conf_level: at 0.95, about 5% of good rows lie beyond "
+        "each, so a row beyond a limit is not by itself an outlier. "
         "The data is automatically mean-centered and scaled before fitting. "
         "Use this when you suspect some observations are unusual in a multivariate sense "
         "even if they appear normal in individual variables."
@@ -552,9 +569,9 @@ class PcaPredictInput(BaseModel):
         "Project new observations into an existing PCA model and compute diagnostics. "
         "Accepts the model_params dict returned by fit_pca and new data rows. "
         "Returns scores, Hotelling's T-squared, SPE, and whether each observation is an "
-        "outlier (T-squared or SPE exceeding the training-data-based limit). "
-        "The SPE limit is the 95% limit of the training rows: with few of them, more than 5% of new rows "
-        "that are in control exceed it. "
+        "outlier (T-squared or SPE beyond its 95% limit for new rows). "
+        "Each limit is worked out from the training rows, and about 5% of new rows that are in control exceed it; "
+        "for SPE it is 7% to 15% with fewer than about 50 training rows, the most with few rows or many components. "
         "A row with a missing value (NaN) is not scored: its scores, T-squared and SPE are null, is_outlier is null, "
         "which does not mean that the row is in control, and not_judged lists the row (from 0) and the reason. "
         "Use this to monitor new data against a PCA model built on historical data."
@@ -575,9 +592,9 @@ def pca_predict(spec: PcaPredictInput) -> dict[str, Any]:
         _validate_model_params(
             spec.model_params,
             keys_2d=("loadings",),
-            keys_1d=("means", "stds", "scaling_factor_for_scores", "spe_values"),
+            keys_1d=("means", "stds", "scaling_factor_for_scores", "spe_values", "t2_values"),
         )
-        from process_improve.multivariate.methods import hotellings_t2_limit, spe_calculation  # noqa: PLC0415
+        from process_improve.multivariate.methods import hotellings_t2_limit  # noqa: PLC0415
 
         means = np.array(spec.model_params["means"])
         stds = np.array(spec.model_params["stds"])
@@ -586,7 +603,6 @@ def pca_predict(spec: PcaPredictInput) -> dict[str, Any]:
         scaling_factors = _t2_score_sds(spec.model_params)
         n_components = scaling_factors.size  # those fitted, which can be fewer than the number asked for
         n_samples = spec.model_params["n_samples"]
-        train_spe_values = np.array(spec.model_params["spe_values"])
 
         X_new = np.array(spec.new_data, dtype=float)
         X_scaled = (X_new - means) / stds
@@ -604,7 +620,7 @@ def pca_predict(spec: PcaPredictInput) -> dict[str, Any]:
             n_rows=n_samples,
             judged_rows="new",  # the rows the model was not fitted to (#978)
         )
-        spe_lim = spe_calculation(spe_values=train_spe_values, conf_level=0.95)
+        spe_lim = _spe_limit_for_new_rows(spec.model_params)
 
         not_judged = _rows_not_judged(X_new, t2_values, spe_values)
         is_outlier: list[bool | None] = ((t2_values > t2_lim) | (spe_values > spe_lim)).tolist()
@@ -656,8 +672,9 @@ class PlsPredictInput(BaseModel):
         "Accepts the model_params dict returned by fit_pls and new X data rows. "
         "Returns predicted Y values (in original scale), scores, Hotelling's T-squared, "
         "and SPE diagnostics. "
-        "The SPE limit is the 95% limit of the training rows: with few of them, more than 5% of new rows "
-        "that are in control exceed it. "
+        "t2_limit and spe_limit are the 95% limits for new rows, worked out from the training rows: about 5% of new "
+        "rows that are in control exceed each; for SPE it is 7% to 15% with fewer than about 50 training rows, "
+        "the most with few rows or many components. "
         "A row with a missing value (NaN) is not predicted: its y_hat, scores, T-squared and SPE are null, and "
         "not_judged lists the row (from 0) and the reason. "
         "Use this to make predictions on new data and check whether the new data is within the model's applicability "
@@ -686,9 +703,10 @@ def pls_predict(spec: PlsPredictInput) -> dict[str, Any]:
                 "y_stds",
                 "scaling_factor_for_scores",
                 "spe_values",
+                "t2_values",
             ),
         )
-        from process_improve.multivariate.methods import hotellings_t2_limit, spe_calculation  # noqa: PLC0415
+        from process_improve.multivariate.methods import hotellings_t2_limit  # noqa: PLC0415
 
         x_means = np.array(spec.model_params["x_means"])
         x_stds = np.array(spec.model_params["x_stds"])
@@ -701,7 +719,6 @@ def pls_predict(spec: PlsPredictInput) -> dict[str, Any]:
         scaling_factors = _t2_score_sds(spec.model_params)
         n_components = scaling_factors.size  # those fitted, which can be fewer than the number asked for
         n_samples = spec.model_params["n_samples"]
-        train_spe_values = np.array(spec.model_params["spe_values"])
 
         X_new = np.array(spec.new_data, dtype=float)
         X_scaled = (X_new - x_means) / x_stds
@@ -722,7 +739,7 @@ def pls_predict(spec: PlsPredictInput) -> dict[str, Any]:
             n_rows=n_samples,
             judged_rows="new",  # the rows the model was not fitted to (#978)
         )
-        spe_lim = spe_calculation(spe_values=train_spe_values, conf_level=0.95)
+        spe_lim = _spe_limit_for_new_rows(spec.model_params)
 
         result: dict[str, Any] = {
             "y_hat": y_hat.tolist(),

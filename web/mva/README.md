@@ -185,11 +185,10 @@ the document:
   point enlarged in every view.
 - **Labels** on the selection and the extremes only, each placed on the side away from
   its neighbors, so a label never sits on another point.
-- **Limits follow the kind of row** (URS STA-4). With rows excluded, the T² chart draws the limits of the
-  fitted rows (dashed) and those of the excluded rows (dotted, the higher ones), and the score plot an
+- **Limits follow the kind of row** (URS STA-4). With rows excluded, the SPE and T² charts draw the limits of
+  the fitted rows (dashed) and those of the excluded rows (dotted, the higher ones), and the score plot an
   ellipse for each. A sentence under each chart says which points go with which line, and describes the
-  chart to a screen reader. SPE has one pair of limits, computed from the fitted rows, and its sentence
-  says so.
+  chart to a screen reader.
 - **Annotations:** the T² ellipses, origin lines, control limits, and arrows the text
   can point at.
 - Score plots carry the percent of variance per component on their axes.

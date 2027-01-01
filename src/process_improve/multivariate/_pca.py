@@ -26,7 +26,6 @@ from sklearn.utils import Bunch
 from sklearn.utils.validation import check_is_fitted, validate_data
 
 from .._random import check_random_state
-from ..univariate.metrics import detect_outliers_esd
 from ._base import _LatentVariableModel, _LazyFrame
 from ._common import (
     Q2_MIN_INCREMENT,
@@ -38,6 +37,7 @@ from ._common import (
     _align_to_fit_features,
     _fit_asked_for_by_the_caller,
     _float_frame,
+    _model_method,
     _nz,
     _reject_sparse,
     _rows_with_data,
@@ -57,7 +57,7 @@ from ._common import (
     user_stacklevel,
 )
 from ._diagnostics import _t2_score_sd
-from ._limits import JudgedRows, judged_rows_note
+from ._limits import detect_outliers as _detect_outliers
 from ._nipals import quick_regress, scores_converged, ssq, terminate_check
 from ._preprocessing import MCUVScaler, _warn_of_uncentred_blocks, _warn_scaling_traps
 from ._projection import coerce_observed_mask, operator_for_pattern, project_rows
@@ -2333,122 +2333,4 @@ class PCA(_LatentVariableModel, TransformerMixin, BaseEstimator):
             **consensus_fields,
         )
 
-    def detect_outliers(self, conf_level: float = 0.95, *, judged_rows: JudgedRows | None = None) -> list[dict]:
-        """Detect outlier observations using SPE and Hotelling's T² diagnostics.
-
-        Combines two approaches:
-
-        1. **Statistical limits** - observations exceeding the SPE or T² limit
-           at ``conf_level`` are flagged.
-        2. **ESD test** - the generalized ESD test identifies
-           observations that are unusual *relative to the rest of the data*,
-           even if they fall below the statistical limit. The mean/std variant
-           is used here; the underlying ``detect_outliers_esd`` also offers an
-           opt-in robust median/MAD variant.
-
-        An observation can be flagged for one or both reasons.
-
-        Parameters
-        ----------
-        conf_level : float, default 0.95
-            Confidence level in [0.8, 0.999]. Controls both the statistical
-            limits and the ESD test's significance level (alpha = 1 - conf_level).
-        judged_rows : {"fitted", "new"} or None, optional
-            Which rows the T² limit judges (see :func:`hotellings_t2_limit`). This
-            method judges the rows the model was fitted to, so ``"fitted"`` gives
-            their limit. ``None``, the default, gives the ``"new"`` limit until 3.0
-            and the ``"fitted"`` one from 3.0, with a :class:`FutureWarning`.
-
-        Returns
-        -------
-        outliers : list of dict
-            Sorted from most severe to least. Each dict contains:
-
-            - ``observation`` - index label of the observation
-            - ``outlier_types`` - list of ``"spe"`` and/or ``"hotellings_t2"``
-            - ``spe`` - SPE value for this observation
-            - ``hotellings_t2`` - T² value for this observation
-            - ``spe_limit`` - SPE limit at the given confidence level
-            - ``hotellings_t2_limit`` - T² limit at the given confidence level
-            - ``severity`` - max(spe/spe_limit, t2/t2_limit), rounded to 4
-              decimals. A ratio whose denominator is 0 (perfect-fit SPE limit)
-              or non-finite (T2 limit when A == N) is treated as 0 and does
-              not contribute to the ranking.
-            - ``hotellings_t2_limit_note`` - only when ``judged_rows`` is
-              ``None`` and the limit changes in 3.0: the text of the warning.
-
-        Examples
-        --------
-        >>> pca = PCA(n_components=3).fit(X_scaled)
-        >>> outliers = pca.detect_outliers(conf_level=0.95, judged_rows="fitted")
-        >>> for o in outliers:
-        ...     print(f"{o['observation']}: {o['outlier_types']} (severity={o['severity']})")
-        """
-        check_is_fitted(self, "spe_")
-        if not (0.8 <= conf_level <= 0.999):
-            raise ValueError(f"conf_level must be between 0.8 and 0.999, got {conf_level}.")
-
-        N = self.n_samples_
-
-        # Full-model SPE and cumulative T² (last column)
-        spe_values = self.spe_.iloc[:, -1]
-        t2_values = self.hotellings_t2_.iloc[:, -1]
-
-        # Statistical limits
-        spe_lim = self.spe_limit(conf_level=conf_level)
-        t2_lim = self.hotellings_t2_limit(conf_level=conf_level, judged_rows=judged_rows)
-        # What the warning said, for a caller that reads the records rather than the warnings.
-        note = judged_rows_note(conf_level, self.n_components_, N, judged_rows)
-
-        # Generalized ESD outlier detection on each series
-        max_outliers = max(1, N // 5)
-        alpha = 1 - conf_level
-
-        spe_outlier_idx, _ = detect_outliers_esd(spe_values.to_numpy(), max_outliers_detected=max_outliers, alpha=alpha)
-        t2_outlier_idx, _ = detect_outliers_esd(t2_values.to_numpy(), max_outliers_detected=max_outliers, alpha=alpha)
-
-        # Collect all flagged observations: ESD outliers, and any observation
-        # above the statistical limit
-        spe_flagged = set(spe_outlier_idx) | {int(i) for i in np.flatnonzero(spe_values.to_numpy() > spe_lim)}
-        above_t2_limit = t2_values.to_numpy() > t2_lim  # pragma: no mutate - > and >= tie only at the limit itself
-        t2_flagged = set(t2_outlier_idx) | {int(i) for i in np.flatnonzero(above_t2_limit)}
-
-        # Merge into result dicts
-        all_flagged = spe_flagged | t2_flagged
-        results = []
-        for i in all_flagged:
-            types = []
-            if i in spe_flagged:
-                types.append("spe")
-            if i in t2_flagged:
-                types.append("hotellings_t2")
-
-            spe_val = float(spe_values.iloc[i])
-            t2_val = float(t2_values.iloc[i])
-            # A degenerate limit carries no information about how severe an
-            # observation is, so it must not contribute to the ranking. A
-            # perfect fit gives spe_lim == 0, which used to raise
-            # ZeroDivisionError outright, and a limit at machine-epsilon scale
-            # produced impressive-looking severities that were ratios of
-            # floating-point noise. The ratio itself is scale-invariant (value
-            # and limit share units), so the guard is only against a limit of
-            # zero. Deliberately NOT an absolute epsilon, which would make
-            # severity depend on the units of the data. The T2 limit is
-            # positive, and infinite when A == N, where its ratio is 0 by itself.
-            severity = max(spe_val / spe_lim if spe_lim > 0.0 else 0.0, t2_val / t2_lim)
-
-            results.append(
-                {
-                    "observation": spe_values.index[i],
-                    "outlier_types": types,
-                    "spe": spe_val,
-                    "hotellings_t2": t2_val,
-                    "spe_limit": spe_lim,
-                    "hotellings_t2_limit": t2_lim,
-                    "severity": round(severity, 4),
-                }
-                | ({} if note is None else {"hotellings_t2_limit_note": note})
-            )
-
-        results.sort(key=lambda d: d["severity"], reverse=True)
-        return results
+    detect_outliers = _model_method(_detect_outliers)

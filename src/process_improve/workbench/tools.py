@@ -350,20 +350,21 @@ def _outside(fit: Fit, conf_level: float) -> dict[str, Any]:
     """Return the limits and the rows beyond either, the farthest first, each with the variables that set it apart."""
     limits = fit.limits(conf_level)
     rows = fit.rows()
-    # A row the model left out is a new row to it, with a limit of its own (#978).
-    t2_limit = rows["excluded"].map({False: limits["T2"], True: limits["T2 new rows"]}).astype(float)
-    ratio = pd.concat([rows["T2"] / t2_limit, rows["SPE"] / limits["SPE"]], axis=1).max(axis=1)
+    # A row the model left out is a new row to it, with limits of its own (#978, #1971).
+    limit = pd.DataFrame(
+        {
+            name: rows["excluded"].map({False: limits[name], True: limits[f"{name} new rows"]}).astype(float)
+            for name in ("T2", "SPE")
+        }
+    )
+    ratio = (rows[["T2", "SPE"]] / limit).max(axis=1)
     beyond = ratio[ratio > 1].sort_values(ascending=False)
     reported = [
         {
             "row": row,
             "T2": rows.loc[row, "T2"],
             "SPE": rows.loc[row, "SPE"],
-            "beyond": [
-                name
-                for name, limit in (("T2", t2_limit.loc[row]), ("SPE", limits["SPE"]))
-                if rows.loc[row, name] > limit
-            ],
+            "beyond": [name for name in ("T2", "SPE") if rows.loc[row, name] > limit.loc[row, name]],
             "excluded": bool(rows.loc[row, "excluded"]),
             "top_variables": fit.explain_group([row], top=3).top,
         }
@@ -559,7 +560,7 @@ def _new_table(loaded: _Loaded, model: Model, text: str) -> pd.DataFrame:
         "Project rows through a model of a multivariate session: rows of its table (the ones it left out, say) "
         "or new rows as CSV text in the source's layout. Returns each row's scores, T², SPE and, for PLS, "
         "predicted Y in its own units, with the model's limits at conf_level, the level mva_fit was given for it: "
-        "T² for the rows it was fitted to, T² new rows for the rows it left out and new rows, and SPE."
+        "T² and SPE for the rows it was fitted to, T² new rows and SPE new rows for the rows it left out and new rows."
     ),
     input_model=MvaPredictInput,
     examples="""
