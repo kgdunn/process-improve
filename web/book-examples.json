@@ -371,7 +371,7 @@
         "design_type": "fractional_factorial",
         "factors": [
           {"name": "A", "low": 30, "high": 50, "units": "%"},
-          {"name": "B", "low": "low", "high": "high", "units": ""},
+          {"name": "B", "low": 4, "high": 8, "units": "%"},
           {"name": "C", "low": 2, "high": 3, "units": "%"},
           {"name": "D", "low": 393, "high": 423, "units": "K"}
         ],
