@@ -179,9 +179,9 @@ def test_the_largest_value_is_judged_by_the_t_test_of_it_against_the_others(n: i
 
 def test_up_to_a_fifth_of_the_values_are_judged() -> None:
     """Two equal outliers hide each other from the first step; 10 values are the fewest that have a second."""
-    nine = np.array([-0.3, -0.2, -0.1, 0.0, 0.1, 0.2, 0.3, 50.0, 50.0])
-    assert _upper_outliers(nine, 0.025).size == 0
-    assert sorted(_upper_outliers(np.append(nine, 0.05), 0.025)) == [7, 8]
+    ten = np.array([-0.3, -0.2, -0.1, 0.0, 0.1, 0.2, 0.3, 50.0, 50.0, 0.05])
+    assert _upper_outliers(ten[:9], 0.025).size == 0
+    assert sorted(_upper_outliers(ten, 0.025)) == [7, 8]
 
 
 @pytest.mark.filterwarnings("error")
