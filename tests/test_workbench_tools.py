@@ -111,8 +111,8 @@ def test_the_report_gives_the_components_fitted_and_the_session_those_asked_for(
     assert result["session"]["models"][0]["variant"]["n_components"] == 3
 
 
-def test_a_row_left_out_is_judged_by_the_t2_limit_for_new_rows(table: pd.DataFrame) -> None:
-    """#978: the fitted rows by the beta limit, a row the model left out by the wider F limit."""
+def test_a_row_left_out_is_judged_by_the_limits_for_new_rows(table: pd.DataFrame) -> None:
+    """A fitted row by the limits for fitted rows, one the model left out by the wider ones (#978, #1971)."""
     session = opened(table)["session"]
     result = call(
         "mva_fit", session=session, name="M1", kind="PCA", n_components=2, exclude=["r0"], cross_validate=False
@@ -121,8 +121,12 @@ def test_a_row_left_out_is_judged_by_the_t2_limit_for_new_rows(table: pd.DataFra
     limits, rows = fit.limits(0.95), fit.rows()
     assert result["model"]["limits"] == pytest.approx(limits)
     assert limits["T2"] < limits["T2 new rows"]
-    t2_limit = np.where(rows["excluded"].to_numpy(dtype=bool), limits["T2 new rows"], limits["T2"])
-    outside = rows[(rows["T2"] > t2_limit) | (rows["SPE"] > limits["SPE"])]
+    assert limits["SPE"] == fit.model.spe_limit(0.95)
+    assert limits["SPE new rows"] == fit.model.spe_limit(0.95, judged_rows="new") > limits["SPE"]
+    left_out = rows["excluded"].to_numpy(dtype=bool)
+    t2_limit = np.where(left_out, limits["T2 new rows"], limits["T2"])
+    spe_limit = np.where(left_out, limits["SPE new rows"], limits["SPE"])
+    outside = rows[(rows["T2"] > t2_limit) | (rows["SPE"] > spe_limit)]
     assert {r["row"] for r in result["model"]["rows_outside"]} == set(outside.index)
 
 
