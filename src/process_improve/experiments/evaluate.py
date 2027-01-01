@@ -28,7 +28,7 @@ import operator
 import re
 import warnings
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from numbers import Real
 from typing import Any
@@ -70,6 +70,7 @@ from process_improve.experiments._formula import (
     with_stand_ins,
 )
 from process_improve.experiments._moment_aberration import NotTwoLevelError, moment_aberration
+from process_improve.experiments._planned_error import PlannedError
 from process_improve.experiments._polytope_quadrature import box_rule
 from process_improve.experiments._words import MAX_RELATION_WORDS, codeword_weights, joined, words_of_length
 from process_improve.experiments.designs_mixture_constrained import SCHEFFE_MODELS, scheffe_formula_rhs, scheffe_model
@@ -179,9 +180,42 @@ class _EvalContext:
     sigma_known: bool = False  # the analysis will be given sigma: a coefficient's test reads the normal, not the t
     target_power: float = 0.8  # the power replicates_for_power asks each test to reach
 
-    def error_df(self, df_resid: int) -> float:
+    def error_df(self, df_resid: float) -> float:
         """Return the degrees of freedom of a test's error: infinite when sigma is known, else *df_resid*."""
         return math.inf if self.sigma_known else df_resid
+
+    @functools.cached_property
+    def planned_error(self) -> PlannedError | None:
+        """The error of each test when the runs share random effects; None when they are independent."""
+        if not any(ratio > 0 for _, ratio in (self.random_effects or {}).values()):
+            return None
+        blocks = [n for term, n in self._term_columns().items() if term in {"Block", "C(Block)"}]
+        own = [
+            i for i, name in enumerate(self.column_names) if _is_intercept_col(name) or name in itertools.chain(*blocks)
+        ]
+        return PlannedError(self.X, self.random_effects or {}, self.X[:, own] if blocks else None)
+
+    def _term_columns(self) -> dict[str, list[str]]:
+        return {term: self.design_info.column_names[at] for term, at in self.design_info.term_name_slices.items()}
+
+    def test_df(self, index: list[int], copies: np.ndarray | None = None) -> np.ndarray:
+        """Return the error's degrees of freedom in the test that these coefficients are zero, for copies of the design.
+
+        The residual's, or those of the test's own stratum when the runs share random effects
+        (:class:`~process_improve.experiments._planned_error.PlannedError`).
+        """
+        copies = np.ones(1) if copies is None else copies
+        if self.planned_error is None:
+            return (copies * self.N - self.p - (copies - 1) * _fixed_blocks(self)).astype(float)
+        return self.planned_error.df(np.eye(self.p)[index], copies)
+
+    def column_df(self, matrix: np.ndarray) -> np.ndarray:
+        """Return the degrees of freedom of the error that tests each coefficient of a model with this matrix."""
+        n, p = matrix.shape
+        if self.planned_error is None or self.sigma_known or np.linalg.matrix_rank(matrix) < p:
+            return np.full(p, self.error_df(n - p), dtype=float)
+        error = PlannedError(matrix, self.random_effects or {})
+        return np.array([error.df(row[None])[0] for row in np.eye(p)])
 
     @property
     def no_fit_note(self) -> str:
@@ -1990,13 +2024,15 @@ def _term_ncp(coefficient_over_sigma: float, c_block: np.ndarray) -> float:
     return float(b @ np.linalg.solve(c_block, b))
 
 
-def _term_power(coefficient_over_sigma: float, c_block: np.ndarray, df_resid: float, alpha: float) -> float:
-    """Power of the F test that every column of a term is zero, at level *alpha*.
+def _term_power(coefficient_over_sigma: float, c_block: np.ndarray, df_resid: float, alpha: float) -> float | None:
+    """Power of the F test that every column of a term is zero, at level *alpha*; None with no error to test against.
 
     Each of the term's ``r`` columns has the coefficient *coefficient_over_sigma* (in units of
     sigma), and ``c_block`` is the term's block of ``(X'X)^-1``: the test has ``r`` and
     *df_resid* degrees of freedom (infinite when sigma is known).
     """
+    if df_resid <= 0:
+        return None
     return float(_test_power(_term_ncp(coefficient_over_sigma, c_block), c_block.shape[0], df_resid, alpha))
 
 
@@ -2016,7 +2052,8 @@ def _compute_power(ctx: _EvalContext) -> dict[str, Any]:
 
     ``effect_size`` is the anticipated *coefficient* in coded units, not the high-minus-low
     effect: for a two-level factor coded -1 / +1 a high-minus-low effect of ``delta`` is a coefficient of ``delta / 2``.
-    The noncentrality is ``effect_size**2 / (sigma**2 c_jj)``, with ``c = (X'X)^-1``.
+    The noncentrality is ``effect_size**2 / (sigma**2 c_jj)``, with ``c = (X'X)^-1``. Runs that share
+    random effects give each test its own degrees of freedom (:meth:`_EvalContext.test_df`).
 
     For a Scheffé mixture model the linear blending coefficients are left out: they are
     the expected responses of the pure components, and testing one against zero is not
@@ -2038,9 +2075,8 @@ def _compute_power(ctx: _EvalContext) -> dict[str, Any]:
 
     sigma = ctx.sigma if ctx.sigma is not None else 1.0
     residual_df = ctx.N - ctx.p
-    df_resid = ctx.error_df(residual_df)
 
-    if df_resid <= 0:
+    if ctx.error_df(residual_df) <= 0:
         return {
             "power": None,
             "note": "No residual degrees of freedom (saturated model); with sigma_known the tests need none.",
@@ -2048,23 +2084,25 @@ def _compute_power(ctx: _EvalContext) -> dict[str, Any]:
         }
 
     assert ctx.XtX_inv is not None  # guaranteed by not is_singular
-    diag_inv = np.diag(ctx.XtX_inv)
     terms = _tested_columns(ctx)
-
-    def power_at(coefficient: float, i: int) -> float:
-        return float(_coefficient_power(coefficient / sigma, diag_inv[i], df_resid, ctx.alpha))
+    whole = _multi_column_terms(ctx) if residual_df > 0 else {}
+    column_df = {i: ctx.error_df(float(ctx.test_df([i])[0])) for i, _ in terms}
+    term_df = {term: float(ctx.test_df(index)[0]) for term, index in whole.items()}
 
     xtx_inv = ctx.XtX_inv
 
-    def term_power_at(coefficient: float, index: list[int]) -> float:
-        return _term_power(coefficient / sigma, xtx_inv[np.ix_(index, index)], residual_df, ctx.alpha)
+    def power_at(coefficient: float, i: int) -> float | None:
+        return _term_power(coefficient / sigma, xtx_inv[np.ix_([i], [i])], column_df[i], ctx.alpha)
 
-    whole = _multi_column_terms(ctx) if residual_df > 0 else {}
+    def term_power_at(coefficient: float, term: str) -> float | None:
+        index = whole[term]
+        return _term_power(coefficient / sigma, xtx_inv[np.ix_(index, index)], term_df[term], ctx.alpha)
+
     result: dict[str, Any]
     if ctx.effect_size is not None:
         result = {"power": {name: power_at(ctx.effect_size, i) for i, name in terms}}
         if whole:
-            result["effect_power"] = {term: term_power_at(ctx.effect_size, index) for term, index in whole.items()}
+            result["effect_power"] = {term: term_power_at(ctx.effect_size, term) for term in whole}
     else:
         # No effect_size: power curves over a range of coefficients
         effect_sizes = np.linspace(0.5 * sigma, 3.0 * sigma, 20)
@@ -2077,15 +2115,30 @@ def _compute_power(ctx: _EvalContext) -> dict[str, Any]:
         }
         if whole:
             result["effect_power_curves"] = {
-                term: [{"effect_size": float(es), "power": term_power_at(float(es), index)} for es in effect_sizes]
-                for term, index in whole.items()
+                term: [{"effect_size": float(es), "power": term_power_at(float(es), term)} for es in effect_sizes]
+                for term in whole
             }
     result["power_sigma_known"] = bool(ctx.sigma_known)  # which test the powers are of: the normal, or the t
-    if ctx.blending_terms:
-        result["note"] = _BLENDING_NOTE
+    result.update(_power_note(ctx, {name: column_df[i] for i, name in terms} | term_df))
     if not ctx.is_scheffe:
         result.update(_power_alias_exposure(ctx, [name for _, name in terms]))
     return result
+
+
+def _power_note(ctx: _EvalContext, error_df: dict[str, float]) -> dict[str, str]:
+    """Return the note on the tests that have no power here: the blending terms, and those with no error."""
+    untested = [name for name, df in error_df.items() if df <= 0]
+    notes = ([_BLENDING_NOTE] if ctx.blending_terms else []) + ([untested_note(untested)] if untested else [])
+    return {"note": " ".join(notes)} if notes else {}
+
+
+def untested_note(names: Sequence[str]) -> str:
+    """Say which tests have no error to be made against, where the runs share random effects."""
+    return (
+        f"{', '.join(names)}: no power, as the model leaves no degrees of freedom for the error of "
+        f"{'this test' if len(names) == 1 else 'these tests'}, the differences between the groups. Use more groups "
+        "(more whole plots, for example), or a smaller model."
+    )
 
 
 #: The most copies of a design ``replicates_for_power`` looks through.
@@ -2123,8 +2176,9 @@ def _compute_replicates_for_power(ctx: _EvalContext) -> dict[str, Any]:
     of its own. The design run ``m`` times over has ``m`` times the information of one copy, so a
     test's noncentrality is ``m`` times its noncentrality in one copy, and its residual has
     ``m N - p - (m - 1) b`` degrees of freedom, with ``b`` the fixed blocks the model fits (0 when
-    it fits none). A coefficient's test reads that residual, or none when ``sigma_known``; a term
-    of several columns is tested whole on the residual either way, as in :func:`_compute_power`.
+    it fits none). Runs that share random effects give each test its own degrees of freedom instead
+    (:meth:`_EvalContext.test_df`). A coefficient's test reads them, or none when ``sigma_known``; a term
+    of several columns is tested whole on them either way, as in :func:`_compute_power`.
     Each tested coefficient, and each such term, gets the least ``m`` at which the power of its
     test, at a coefficient of ``effect_size``, reaches ``target_power``, with the ``m N`` runs that
     makes and the power reached. A test that needs more than :data:`_MAX_REPLICATES` copies gets None.
@@ -2140,8 +2194,9 @@ def _compute_replicates_for_power(ctx: _EvalContext) -> dict[str, Any]:
     assert ctx.XtX_inv is not None  # guaranteed by not is_singular
     sigma = ctx.sigma if ctx.sigma is not None else 1.0
     copies = np.arange(1, _MAX_REPLICATES + 1)
-    residual = (copies * ctx.N - ctx.p - (copies - 1) * _fixed_blocks(ctx)).astype(float)
-    error = np.full(copies.shape, math.inf) if ctx.sigma_known else residual  # what a coefficient's test reads
+
+    def error(i: int) -> np.ndarray:  # the degrees of freedom a coefficient's test reads
+        return np.full(copies.shape, math.inf) if ctx.sigma_known else ctx.test_df([i], copies)
 
     def least(ncp: float, dfn: int, df: np.ndarray) -> dict[str, Any]:
         testable = df > 0
@@ -2158,12 +2213,16 @@ def _compute_replicates_for_power(ctx: _EvalContext) -> dict[str, Any]:
         "effect_size": ctx.effect_size,
         "sigma": float(sigma),
         "sigma_known": ctx.sigma_known,
-        "coefficients": {name: least(coefficient**2 / ctx.XtX_inv[i, i], 1, error) for i, name in _tested_columns(ctx)},
+        "coefficients": {
+            name: least(coefficient**2 / ctx.XtX_inv[i, i], 1, error(i)) for i, name in _tested_columns(ctx)
+        },
     }
     whole = _multi_column_terms(ctx)
     if whole:
         found["terms"] = {
-            term: least(_term_ncp(coefficient, ctx.XtX_inv[np.ix_(index, index)]), len(index), residual)
+            term: least(
+                _term_ncp(coefficient, ctx.XtX_inv[np.ix_(index, index)]), len(index), ctx.test_df(index, copies)
+            )
             for term, index in whole.items()
         }
     result: dict[str, Any] = {"replicates_for_power": found}
@@ -2272,15 +2331,16 @@ def _compute_screening_power(ctx: _EvalContext) -> dict[str, Any]:
     every = {(a,): x[:, a] ** 2 for a in range(k)} | {
         (a, b): x[:, a] * x[:, b] for a, b in itertools.combinations(range(k), 2)
     }
+
     every_test, hypotheses = _screening_tests(x), []
     for number, effect, model in SCREENING_HYPOTHESES:
         powers, n_tests, n_aliased, n_not_estimable = [], 0, 0, 0
         for matrix, tested, held in every_test[number]:
             n_tests += len(tested)
             scaled, lengths = _unit_length_columns(matrix)
-            df_resid = ctx.error_df(matrix.shape[0] - matrix.shape[1])
+            error_df = ctx.column_df(scaled)
             information = ctx.information(scaled)
-            if int(np.linalg.matrix_rank(scaled)) < matrix.shape[1] or df_resid <= 0 or is_singular(information):
+            if int(np.linalg.matrix_rank(scaled)) < matrix.shape[1] or error_df.max() <= 0 or is_singular(information):
                 n_not_estimable += len(tested)
                 continue
             inverse = np.linalg.inv(information) / np.outer(lengths, lengths)
@@ -2288,8 +2348,11 @@ def _compute_screening_power(ctx: _EvalContext) -> dict[str, Any]:
             for j in tested:
                 if _is_aliased(matrix, j, outside):
                     n_aliased += 1
-                    continue
-                powers.append([float(_coefficient_power(e / sigma, inverse[j, j], df_resid, ctx.alpha)) for e in sizes])
+                elif error_df[j] <= 0:
+                    n_not_estimable += 1
+                else:
+                    power = _coefficient_power(np.array(sizes) / sigma, inverse[j, j], error_df[j], ctx.alpha)
+                    powers.append(np.asarray(power).tolist())
         if not n_tests:
             continue
         status = "estimable" if powers else "aliased" if n_aliased else "not estimable"
@@ -3438,8 +3501,9 @@ def _random_effect_groups(
     )
     note = (
         "The metrics use the generalized least squares information X' V^-1 X, with V = I + sum_k eta_k Z_k Z_k' "
-        f"over the random effects {described}: variances are in units of the run variance. The degrees of freedom "
-        "and the power (unless sigma_known reads the noise as known) keep the run-level residual degrees of freedom."
+        f"over the random effects {described}: variances are in units of the run variance. Each power is that of the "
+        "test the split-plot analysis makes, on its own degrees of freedom (Satterthwaite's, at these ratios): few for "
+        "a factor that is set once for a group. residual_df is that of the runs, N - p."
     )
     kept = [f for f in factor_names if f not in groups]
     return design_df.drop(columns=list(groups)), kept, groups, note
@@ -3782,9 +3846,12 @@ def evaluate_design(  # noqa: PLR0913
         ``X' V^-1 X``, with ``V = I + sum_k eta_k Z_k Z_k'`` and ``Z_k`` the indicators of
         effect ``k``'s groups, in place of ``X'X``: the variances are in units of the run
         variance, as commercial software reports them for split-plot and two-way split-plot designs, and
-        ratios of 0 give back the ordinary least squares metrics. The degrees of freedom and
-        the power keep the run-level residual degrees of freedom ``N - p``. ``None`` (default)
-        treats the runs as independent.
+        ratios of 0 give back the ordinary least squares metrics. The power of each test is that
+        of the test ``analyze_experiment`` makes with ``whole_plot``: its degrees of freedom are
+        Satterthwaite's at these ratios, which in a balanced design are those between the groups for a
+        factor set once for a group, and those within them for the others. A test left none has a power
+        of ``None``. ``residual_df`` is that of the runs, ``N - p``. ``None`` (default) treats the runs
+        as independent.
     alias_terms : {"interactions", "quadratic"}
         The terms outside the model that ``alias_matrix`` works out the biases of, and that
         ``column_correlation`` lists after the model's own.

@@ -91,6 +91,16 @@ _CODER, _SUM = "_pi_C", "_pi_Sum"
 _SUM_CODED = re.compile(rf"{_CODER}\((\w+), {_SUM}\)")
 
 
+def combined_df(nus: np.ndarray) -> float:
+    """Return the denominator df of an F test from those of its independent directions (Fai and Cornelius, 1996)."""
+    if len(nus) == 1 or np.allclose(nus, nus[0], rtol=1e-8):
+        return float(np.mean(nus))
+    if np.any(nus <= 2):
+        return 2.0
+    expected = float(np.sum(nus / (nus - 2.0)))
+    return 2.0 * expected / (expected - len(nus))
+
+
 class _WaldTests:
     """The t and F tests of a REML fit, from its estimates and their covariances.
 
@@ -144,13 +154,7 @@ class _WaldTests:
         variances, vectors = np.linalg.eigh(contrasts @ self.cov_beta @ contrasts.T)
         directions = vectors.T @ contrasts
         f_value = float(np.sum((directions @ self.beta) ** 2 / variances)) / len(variances)
-        nus = np.array([self.satterthwaite_df(row) for row in directions])
-        if len(nus) == 1 or np.allclose(nus, nus[0], rtol=1e-8):
-            return f_value, float(np.mean(nus))
-        if np.any(nus <= 2):
-            return f_value, 2.0
-        expected = float(np.sum(nus / (nus - 2.0)))
-        return f_value, 2.0 * expected / (expected - len(nus))
+        return f_value, combined_df(np.array([self.satterthwaite_df(row) for row in directions]))
 
     def kenward_roger_test(self, contrasts: np.ndarray) -> tuple[float, float]:
         """Kenward and Roger's (1997) F statistic and denominator df for ``contrasts @ beta = 0`` (q rows).

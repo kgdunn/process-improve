@@ -565,7 +565,7 @@ def test_a_subplot_column_in_a_dataframe_is_a_factor():
     frame = nested().design.drop(columns=["RunOrder"])
     frame.attrs.update(whole_plot_variance_ratio=0.5, subplot_variance_ratio=0.5)
     compared = compare_designs({"frame": frame}, model="main_effects")
-    [note] = [n for n in compared.notes["frame [n=16]"] if "whole plots" in n]
+    [note] = [n for n in compared.notes["frame [n=16]"] if n.startswith("Its runs share")]
     assert note.startswith("Its runs share 3 whole plots, with a whole-plot variance 0.5 times the run variance")
     assert "subplots" not in note
 

@@ -52,7 +52,7 @@ def test_the_power_curve_of_a_split_plot_design_is_the_power_evaluate_design_and
     assert _power_at(spec, 1.0)["A"] == pytest.approx(compared.values["split [n=16]"]["power_main"], rel=1e-12)
     independent = _power_at(create_plot("power_curve", design_data=rows, model="main_effects").to_spec(), 1.0)
     assert _power_at(spec, 1.0)["A"] < independent["A"], "the whole-plot factor is tested between the whole plots"
-    assert _power_at(spec, 1.0)["B"] == pytest.approx(independent["B"]), "a subplot factor is tested within them"
+    assert 0.9 * independent["B"] < _power_at(spec, 1.0)["B"] < independent["B"], "a subplot factor within them"
     assert spec.metadata["random_effects"] == RATIO
     assert spec.metadata["n_terms"] == 4, "the whole plots are not a factor"
 
