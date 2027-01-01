@@ -397,7 +397,8 @@ def _spe_exponent(model: BaseEstimator) -> float:
     residuals = getattr(model, "_x_residuals", None)
     if residuals is None:  # a model pickled before the residuals were kept
         return 1 / 3
-    eigenvalues = np.linalg.svd(residuals, compute_uv=False) ** 2
+    singular = np.linalg.svd(residuals, compute_uv=False)  # pragma: no mutate - None reads as False
+    eigenvalues = singular**2
     eigenvalues = eigenvalues / eigenvalues.max()
     theta_1, theta_2, theta_3 = (float((eigenvalues**power).sum()) for power in (1, 2, 3))
     n_rows, n_columns = residuals.shape
@@ -406,8 +407,10 @@ def _spe_exponent(model: BaseEstimator) -> float:
         theta_3 = (theta_3 - 3 * theta_1 * theta_2 / df + 2 * theta_1**3 / df**2) * df**4
         theta_3 /= (df - 1) * (df - 2) * (df + 2) * (df + 4)
         theta_2 = (theta_2 - theta_1**2 / df) * df**2 / ((df - 1) * (df + 2))
+    # Equal eigenvalues in a wide table leave an unbiased theta_2 of zero, give or take the rounding
+    equal = theta_2 < 1e-9 * theta_1**2  # pragma: no mutate - any size between rounding and 1 / n_columns does
     # For any eigenvalues theta_1 theta_3 is at least theta_2 squared; the unbiased sums can miss that.
-    return 1 - 2 / 3 * max(theta_1 * theta_3 / theta_2**2, 1.0) if theta_2 > 0 else 1 / 3
+    return 1 - 2 / 3 * (1.0 if equal else max(theta_1 * theta_3 / theta_2**2, 1.0))
 
 
 def _upper_outliers(values: np.ndarray, alpha: float) -> np.ndarray:
@@ -418,15 +421,18 @@ def _upper_outliers(values: np.ndarray, alpha: float) -> np.ndarray:
     """
     order = np.argsort(values)[::-1]
     n_outliers = 0
+    if values.size < 3:  # no degrees of freedom to judge the largest by
+        return order[:0]
     for n_out in range(max(1, values.size // 5)):
         left = values[order[n_out:]]
         n_left = left.size
-        spread = left.std(ddof=1) if n_left > 2 else 0.0
+        spread = left.std(ddof=1)
         if spread == 0:
             break
         t_s = t_dist.isf(alpha / n_left, n_left - 2)
         critical = t_s * (n_left - 1) / np.sqrt((n_left - 2 + t_s**2) * n_left)
-        if (left[0] - left.mean()) / spread > critical:
+        largest = (left[0] - left.mean()) / spread
+        if largest > critical:  # pragma: no mutate - a tie is a matter of rounding
             n_outliers = n_out + 1  # the larger ones before it, which can hide each other, are outliers too
     return order[:n_outliers]
 

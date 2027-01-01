@@ -6,6 +6,8 @@ which are not normal: about 10% of the rows of clean data came back as outliers.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -145,9 +147,29 @@ def test_the_one_sided_test_is_the_two_sided_one_at_twice_the_level() -> None:
     assert _upper_outliers(-values, 0.025).size == 0  # the same values below the mean are no large ones
 
 
-@pytest.mark.parametrize("values", [[1.0], [1.0, 2.0], [3.0, 3.0, 3.0, 3.0]])
+@pytest.mark.parametrize("n", [3, 4, 9, 30])
+def test_the_largest_value_is_judged_by_the_t_test_of_it_against_the_others(n: int) -> None:
+    """It is an outlier just when that test's one-sided p-value, times the number of values, is below the level."""
+    others = np.random.default_rng(n).normal(size=n - 1)
+    largest = others.mean() + 6 * others.std(ddof=1)
+    t = 6 / np.sqrt(1 + 1 / (n - 1))
+    p = n * stats.t.sf(t, n - 2)
+    values = np.append(others, largest)
+    assert _upper_outliers(values, p * (1 + 1e-6)).tolist() == [n - 1]
+    assert _upper_outliers(values, p * (1 - 1e-6)).size == 0
+
+
+def test_up_to_a_fifth_of_the_values_are_judged() -> None:
+    """Two equal outliers hide each other from the first step; 10 values are the fewest that have a second."""
+    nine = np.array([-0.3, -0.2, -0.1, 0.0, 0.1, 0.2, 0.3, 50.0, 50.0])
+    assert _upper_outliers(nine, 0.025).size == 0
+    assert sorted(_upper_outliers(np.append(nine, 0.05), 0.025)) == [7, 8]
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize("values", [[], [1.0], [1.0, 2.0], [3.0, 3.0, 3.0, 3.0]])
 def test_values_that_leave_no_spread_to_judge_by_have_no_outlier(values: list[float]) -> None:
-    """One or two values, or equal ones."""
+    """No value, one or two, or equal ones."""
     assert _upper_outliers(np.array(values), 0.025).size == 0
 
 
@@ -189,6 +211,41 @@ def test_a_wide_table_takes_the_unbiased_sums_of_the_eigenvalues() -> None:
         sums = _unbiased_sums(model._x_residuals, 30 - 1 - 2) if wide else [(left**p).sum() for p in (1, 2, 3)]
         assert sums[0] * sums[2] > sums[1] ** 2
         assert _spe_exponent(model) == pytest.approx(1 - 2 * sums[0] * sums[2] / (3 * sums[1] ** 2), rel=1e-9)
+
+
+def _wide(rows_left: int, n_components: int) -> SimpleNamespace:
+    """Return what the exponent reads of a model of 30 columns, with this many degrees of freedom in its residuals."""
+    n_rows = rows_left + 1 + n_components
+    rows = np.linalg.qr(np.random.default_rng(8).normal(size=(n_rows, rows_left)))[0]
+    columns = np.random.default_rng(9).normal(size=(rows_left, 30)) * np.r_[4.0, 3.0, np.ones(28)]
+    return SimpleNamespace(_x_residuals=rows @ columns, n_components_=n_components)
+
+
+def test_the_unbiased_sums_need_three_degrees_of_freedom() -> None:
+    """That of the cubes divides by the degrees of freedom less 2; with 2 of them the sample's own sums are read."""
+    for df in (2, 3):
+        model = _wide(df, 1)
+        left = np.linalg.svd(model._x_residuals, compute_uv=False) ** 2
+        sums = _unbiased_sums(model._x_residuals, 3) if df == 3 else [(left**p).sum() for p in (1, 2, 3)]
+        ratio = max(sums[0] * sums[2] / sums[1] ** 2, 1.0)
+        assert _spe_exponent(model) == pytest.approx(1 - 2 / 3 * ratio, rel=1e-9)
+
+
+def test_the_exponent_does_not_depend_on_the_size_of_the_residuals() -> None:
+    """The cube of an eigenvalue of residuals of 1e-60 is too small for a float."""
+    model = _wide(12, 2)
+    tiny = SimpleNamespace(_x_residuals=1e-60 * model._x_residuals, n_components_=2)
+    assert _spe_exponent(model) < 0.3
+    assert _spe_exponent(tiny) == pytest.approx(_spe_exponent(model), rel=1e-9)
+
+
+def test_equal_eigenvalues_in_a_wide_table_give_the_cube_root() -> None:
+    """The unbiased sum of squares is then zero but for rounding, and the exponent came out as -1e15 in 1 of 100."""
+    for seed in range(200):
+        rng, df = np.random.default_rng(seed), 29
+        rows, columns = (np.linalg.qr(rng.normal(size=(n, df)))[0] for n in (32, 37))
+        model = SimpleNamespace(_x_residuals=rows @ columns.T, n_components_=2)
+        assert _spe_exponent(model) == pytest.approx(1 / 3, rel=1e-12)
 
 
 def _slope(rng: np.random.Generator, n_columns: int) -> np.ndarray:
