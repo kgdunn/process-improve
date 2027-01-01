@@ -430,6 +430,9 @@ class PowerCurvePlot(RandomEffectsOption, BasePlot):
                 )
             )
 
+        own_error = any(ratio > 0 for ratio in (self.random_effects or {}).values())
+        error = "sigma known" if self.sigma_known else "own error df" if own_error else f"residual df={df2}"
+
         # Reference lines
         annotations = [
             Annotation(
@@ -451,7 +454,7 @@ class PowerCurvePlot(RandomEffectsOption, BasePlot):
         panel = PanelSpec(
             layers=layers,
             annotations=annotations,
-            title=f"Power Curve (n={n_runs}, {'sigma known' if self.sigma_known else f'residual df={df2}'})",
+            title=f"Power Curve (n={n_runs}, {error})",
             x_title="Signal-to-Noise Ratio (Δ/σ)",  # noqa: RUF001
             y_title="Power (1 − β)",  # noqa: RUF001
         )
@@ -489,7 +492,7 @@ class PowerCurvePlot(RandomEffectsOption, BasePlot):
             assert ctx.XtX_inv is not None  # design_context raises when singular
             # Terms are grouped by their variance and degrees of freedom, to 10 and 6 decimals; the power uses the
             # group's first unrounded ones.
-            own = ctx.planned_error is not None and not self.sigma_known
+            own = ctx.shared_runs is not None and not self.sigma_known
             groups: dict[tuple[float, float], tuple[list[str], float, float | None]] = {}
             untested = []
             for j, name in enumerate(term_names(ctx, factors)):

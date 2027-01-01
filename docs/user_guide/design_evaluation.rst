@@ -346,13 +346,16 @@ A term with several columns, such as a categorical factor of three or more level
 is also tested whole, by the F test that all its columns are zero, each at
 ``effect_size``: ``effect_power`` (or ``effect_power_curves``), keyed by term.
 
-When the runs share ``random_effects``, each power is that of the test the split-plot
-analysis makes (``analyze_experiment`` with ``whole_plot``), on its own degrees of freedom:
-those between the whole plots for a factor set once for a whole plot, and those within them
-for the others. They are Satterthwaite's at the ratios given, as the analysis's are at the ratios
-it estimates. With four whole plots a whole-plot factor is tested on 2 degrees of freedom, so
-more whole plots, not more runs in each, raise its power. A factor that uses up the whole plots
-has no error to be tested against, and its power is ``None``, with a note.
+When the runs share ``random_effects``, each power is that of an F test against the error of
+its own term: the differences between the whole plots for a factor set once for a whole plot, and
+those within them for the others. The degrees of freedom are Satterthwaite's at the ratios given,
+and in a balanced design those of the analysis of variance. With four whole plots a whole-plot
+factor is tested on 2 degrees of freedom, so more whole plots, not more runs in each, raise its
+power. A factor that uses up the whole plots has no error to be tested against, and its power is
+``None``, with a note. ``analyze_experiment`` with ``whole_plot`` fits the variances by REML, which
+with few whole plots often puts the one between them at zero. With four whole plots it then finds an
+effect less often than the F test, in 15 of 100 experiments against 19 in one example; with six
+or more the two agree.
 
 The tests estimate sigma from the runs, on the residual degrees of freedom. When the
 analysis will be given sigma instead, from past records (``analyze_experiment``'s

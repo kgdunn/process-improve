@@ -70,7 +70,7 @@ from process_improve.experiments._formula import (
     with_stand_ins,
 )
 from process_improve.experiments._moment_aberration import NotTwoLevelError, moment_aberration
-from process_improve.experiments._planned_error import PlannedError
+from process_improve.experiments._planned_error import PlannedError, SharedRuns
 from process_improve.experiments._polytope_quadrature import box_rule
 from process_improve.experiments._words import MAX_RELATION_WORDS, codeword_weights, joined, words_of_length
 from process_improve.experiments.designs_mixture_constrained import SCHEFFE_MODELS, scheffe_formula_rhs, scheffe_model
@@ -185,15 +185,22 @@ class _EvalContext:
         return math.inf if self.sigma_known else df_resid
 
     @functools.cached_property
+    def shared_runs(self) -> SharedRuns | None:
+        """The random effects that the runs share; None when the runs are independent."""
+        effects = self.random_effects or {}
+        return SharedRuns(self.N, effects) if any(ratio > 0 for _, ratio in effects.values()) else None
+
+    @functools.cached_property
     def planned_error(self) -> PlannedError | None:
-        """The error of each test when the runs share random effects; None when they are independent."""
-        if not any(ratio > 0 for _, ratio in (self.random_effects or {}).values()):
+        """The error of each test of the model when the runs share random effects; None when they are independent."""
+        if self.shared_runs is None:
             return None
         blocks = [n for term, n in self._term_columns().items() if term in {"Block", "C(Block)"}]
-        own = [
-            i for i, name in enumerate(self.column_names) if _is_intercept_col(name) or name in itertools.chain(*blocks)
-        ]
-        return PlannedError(self.X, self.random_effects or {}, self.X[:, own] if blocks else None)
+        own = [i for i, name in enumerate(self.column_names) if name in itertools.chain(*blocks)]
+        # Each copy has a mean of its own too, whether the model names it or its terms add up to it, as a blend's do
+        return PlannedError(
+            self.shared_runs, self.X, np.column_stack([np.ones(self.N), self.X[:, own]]) if blocks else None
+        )
 
     def _term_columns(self) -> dict[str, list[str]]:
         return {term: self.design_info.column_names[at] for term, at in self.design_info.term_name_slices.items()}
@@ -212,9 +219,9 @@ class _EvalContext:
     def column_df(self, matrix: np.ndarray) -> np.ndarray:
         """Return the degrees of freedom of the error that tests each coefficient of a model with this matrix."""
         n, p = matrix.shape
-        if self.planned_error is None or self.sigma_known or np.linalg.matrix_rank(matrix) < p:
+        if self.shared_runs is None or self.sigma_known or n <= p or np.linalg.matrix_rank(matrix) < p:
             return np.full(p, self.error_df(n - p), dtype=float)
-        error = PlannedError(matrix, self.random_effects or {})
+        error = PlannedError(self.shared_runs, matrix)
         return np.array([error.df(row[None])[0] for row in np.eye(p)])
 
     @property
@@ -3501,9 +3508,9 @@ def _random_effect_groups(
     )
     note = (
         "The metrics use the generalized least squares information X' V^-1 X, with V = I + sum_k eta_k Z_k Z_k' "
-        f"over the random effects {described}: variances are in units of the run variance. Each power is that of the "
-        "test the split-plot analysis makes, on its own degrees of freedom (Satterthwaite's, at these ratios): few for "
-        "a factor that is set once for a group. residual_df is that of the runs, N - p."
+        f"over the random effects {described}: variances are in units of the run variance. Unless sigma_known, each "
+        "power is that of an F test against the error of its own term, on Satterthwaite's degrees of freedom at these "
+        "ratios: few for a factor that is set once for a group. residual_df is that of the runs, N - p."
     )
     kept = [f for f in factor_names if f not in groups]
     return design_df.drop(columns=list(groups)), kept, groups, note
@@ -3847,11 +3854,12 @@ def evaluate_design(  # noqa: PLR0913
         effect ``k``'s groups, in place of ``X'X``: the variances are in units of the run
         variance, as commercial software reports them for split-plot and two-way split-plot designs, and
         ratios of 0 give back the ordinary least squares metrics. The power of each test is that
-        of the test ``analyze_experiment`` makes with ``whole_plot``: its degrees of freedom are
+        of an F test against the error of its own term. Its degrees of freedom are
         Satterthwaite's at these ratios, which in a balanced design are those between the groups for a
         factor set once for a group, and those within them for the others. A test left none has a power
-        of ``None``. ``residual_df`` is that of the runs, ``N - p``. ``None`` (default) treats the runs
-        as independent.
+        of ``None``. With 4 groups or fewer, ``analyze_experiment`` finds an effect between them less
+        often than that, as its REML fit often puts their variance at zero. ``residual_df`` is that of
+        the runs, ``N - p``. ``None`` (default) treats the runs as independent.
     alias_terms : {"interactions", "quadratic"}
         The terms outside the model that ``alias_matrix`` works out the biases of, and that
         ``column_correlation`` lists after the model's own.

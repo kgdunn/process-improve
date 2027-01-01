@@ -47,7 +47,7 @@ import pandas as pd
 from scipy.optimize import minimize
 
 from process_improve._random import check_random_state
-from process_improve.experiments._planned_error import PlannedError
+from process_improve.experiments._planned_error import PlannedError, SharedRuns
 from process_improve.experiments._region_geometry import MAX_VERTICES
 from process_improve.experiments._uniform_sampling import _TOL, _Inequality
 from process_improve.experiments.designs_utils import PLOT_COLUMNS, RESERVED_COLUMN_NAMES, WHOLE_PLOT_COL
@@ -831,8 +831,8 @@ def _whole_plots(design: object) -> tuple[dict[str, tuple[np.ndarray, float]] | 
     note = (
         f"Its runs share {' and '.join(counts)}, with {variances} times the run "
         f"variance, as the design records {'it' if len(groups) == 1 else 'them'}: the measures use X'V^-1 X, and "
-        "each power is that of the test the split-plot analysis makes, on its own degrees of freedom. residual_df is "
-        "that of the runs."
+        "unless sigma_known, each power is that of an F test against the error of its own term. residual_df is that "
+        "of the runs."
     )
     return groups, note
 
@@ -1130,7 +1130,7 @@ def _score(
     values.update(criteria)
     error_df = np.full(p, math.inf if sigma_known else n - p, dtype=float)
     if groups and not sigma_known and n > p and any(ratio > 0 for _, ratio in groups.values()):
-        error = PlannedError(matrix, groups)
+        error = PlannedError(SharedRuns(n, groups), matrix)
         error_df = np.array([error.df(row[None])[0] for row in np.eye(p)])
         untested = [
             term
@@ -1305,7 +1305,7 @@ def compare_designs(
     :math:`\mathbf{V} = \mathbf{I} + \eta \mathbf{Z}\mathbf{Z}^T` and :math:`\mathbf{Z}` the
     indicators of the ``WholePlot`` column, as :func:`evaluate_design` does with
     ``random_effects``: :math:`A/p`, :math:`I` and :math:`G` are then in units of the run
-    variance, and each power is that of the test the split-plot analysis makes, on
+    variance, and each power is that of an F test against the error of its own term, on
     Satterthwaite's degrees of freedom at that ratio (none with ``sigma_known``).
     The design's note says so.
 
