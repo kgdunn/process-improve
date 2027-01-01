@@ -1,0 +1,81 @@
+name: DOE agent study
+
+# Sessions of the study of AI agents that design experiments (scripts/doe_study.py, docs/development/
+# doe_agent_evaluation.rst). Started by hand only, as each session costs money: the key is the repository's secret
+# DOE_STUDY_API_KEY, and its workspace at the provider has a spend limit of its own.
+on:
+  workflow_dispatch:
+    inputs:
+      conditions:
+        description: Conditions, a JSON list of tools, python and one-factor
+        default: '["tools"]'
+      seeds:
+        description: Noise seeds, a JSON list
+        default: "[31]"
+      case:
+        description: The process to study
+        type: choice
+        options:
+          - hardness (02), hypothesised
+          - impact (03), hypothesised
+          - adhesion, DSD
+      model:
+        description: The model
+        type: choice
+        options: [claude-opus-5-6, claude-sonnet-5-6]
+      effort:
+        description: How hard it thinks
+        type: choice
+        options: [medium, low, high, xhigh]
+      dollars:
+        description: The most one session may cost, in dollars
+        default: "5"
+
+permissions:
+  contents: read
+
+jobs:
+  session:
+    name: ${{ matrix.condition }}, seed ${{ matrix.seed }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        condition: ${{ fromJSON(inputs.conditions) }}
+        seed: ${{ fromJSON(inputs.seeds) }}
+    env:
+      CONDITION: ${{ matrix.condition }}
+      SEED: ${{ matrix.seed }}
+      IMAGE: ${{ matrix.condition == 'tools' && 'tools' || 'python' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-env
+        with:
+          python-version: "3.13"
+      - name: Build what the agent works in
+        run: |
+          uv build --wheel
+          docker build -t "doe-study-$IMAGE" --target "$IMAGE" -f scripts/doe_study.Dockerfile .
+      - name: Run the session
+        env:
+          DOE_STUDY_API_KEY: ${{ secrets.DOE_STUDY_API_KEY }}
+          CASE: ${{ inputs.case }}
+          MODEL: ${{ inputs.model }}
+          EFFORT: ${{ inputs.effort }}
+          DOLLARS: ${{ inputs.dollars }}
+        run: |
+          uv run python scripts/doe_study.py --condition "$CONDITION" --seed "$SEED" --case "$CASE" \
+            --model "$MODEL" --effort "$EFFORT" --dollars "$DOLLARS" --out "study/$CONDITION-$SEED"
+      - name: Show how it did
+        run: |
+          { echo '```json'; cat "study/$CONDITION-$SEED/summary.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: study-${{ matrix.condition }}-${{ matrix.seed }}
+          path: study/
+          if-no-files-found: ignore
