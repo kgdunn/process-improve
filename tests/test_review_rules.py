@@ -389,7 +389,7 @@ def test_settings_that_fall_as_the_runs_go_on_are_cited_with_the_sign_the_tool_g
     order = reviewed(falling)["randomization"]
     assert (order["status"], order["evidence"][0]["value"]) == ("problem", -0.87)
     assert order["reason"].endswith(
-        "The largest correlation of a factor with the run order is -0.87. "
+        "The correlation of A with the run order is -0.87. "
         "A random order of these runs follows their settings as closely less than once in 100."
     )
 
