@@ -11288,34 +11288,6 @@ def test_detect_outliers_by_hand(units: float) -> None:
     assert pca.detect_outliers() == found
 
 
-def test_detect_outliers_runs_the_esd_test_on_each_statistic(monkeypatch: pytest.MonkeyPatch) -> None:
-    """ESD looks for up to ``max(1, N // 5)`` outliers in SPE and in T2, at ``alpha = 1 - conf_level``.
-
-    With ESD finding nothing, only the rows above a limit are flagged.
-    """
-    calls: list[tuple[np.ndarray, dict]] = []
-
-    def esd(values: np.ndarray, **kwargs: object) -> tuple[list, dict]:
-        calls.append((values, kwargs))
-        return [], {}
-
-    monkeypatch.setattr("process_improve.multivariate._pca.detect_outliers_esd", esd)
-    for rows, most in ((10, 2), (4, 1)):
-        pca = PCA(n_components=1).fit(_outlier_block().iloc[:rows])
-        calls.clear()
-        found = pca.detect_outliers(conf_level=0.9)
-        assert len(calls) == 2
-        np.testing.assert_array_equal(calls[0][0], pca.spe_.iloc[:, -1].to_numpy())
-        np.testing.assert_array_equal(calls[1][0], pca.hotellings_t2_.iloc[:, -1].to_numpy())
-        for _, kwargs in calls:
-            assert kwargs == {"max_outliers_detected": most, "alpha": pytest.approx(0.1)}
-            assert type(kwargs["max_outliers_detected"]) is int
-        above = (pca.spe_.iloc[:, -1] > pca.spe_limit(conf_level=0.9)) | (
-            pca.hotellings_t2_.iloc[:, -1] > pca.hotellings_t2_limit(conf_level=0.9)
-        )
-        assert sorted(o["observation"] for o in found) == sorted(above[above].index)
-
-
 def test_detect_outliers_accepts_confidence_levels_from_0_8_to_0_999() -> None:
     """Both ends are allowed; a level just outside either is refused, in full."""
     pca = PCA(n_components=1).fit(_outlier_block())
@@ -11324,41 +11296,6 @@ def test_detect_outliers_accepts_confidence_levels_from_0_8_to_0_999() -> None:
     for level in (0.7999, 0.9991):
         with pytest.raises(ValueError, match=rf"^conf_level must be between 0\.8 and 0\.999, got {level}\.$"):
             pca.detect_outliers(conf_level=level)
-
-
-def test_detect_outliers_ignores_a_limit_that_carries_no_information(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A perfect fit has an SPE limit of 0, and as many components as rows an infinite T2 limit.
-
-    Neither ratio counts towards the severity then: a perfect fit is ranked by T2 alone, and
-    no row is above an SPE limit of 0. With an infinite T2 limit no row is above it, and a
-    row the ESD test flags is ranked by its SPE alone.
-    """
-    # NIPALS normalizes a one-entry loading to exactly 1, so every residual is exactly 0.
-    one_column = PCA(n_components=1, algorithm="nipals").fit(_outlier_block()[["b"]])
-    assert (one_column.spe_.to_numpy() == 0).all()
-    assert one_column.spe_limit(conf_level=0.95) == 0.0
-    t2 = one_column.hotellings_t2_.iloc[:, -1]
-    limit = one_column.hotellings_t2_limit(conf_level=0.95)
-    found = one_column.detect_outliers()
-    assert found
-    for outlier in found:
-        assert outlier["outlier_types"] == ["hotellings_t2"]
-        assert outlier["severity"] == round(t2[outlier["observation"]] / limit, 4)
-    # A row the ESD test flags well inside the T2 limit is ranked below 1, not at 1.
-    quietest = int(np.argmin(t2.to_numpy()))
-    with monkeypatch.context() as patch:
-        patch.setattr("process_improve.multivariate._pca.detect_outliers_esd", lambda _values, **_: ([quietest], {}))
-        (outlier,) = (o for o in one_column.detect_outliers() if o["observation"] == t2.index[quietest])
-    assert outlier["severity"] == round(t2.iloc[quietest] / limit, 4) < 1
-    wide = pd.DataFrame(np.random.default_rng(4).standard_normal((4, 6)))
-    full = PCA(n_components=4).fit(wide - wide.mean())
-    assert full.hotellings_t2_limit(conf_level=0.95) == np.inf
-    spe, spe_limit = full.spe_.iloc[:, -1], full.spe_limit(conf_level=0.95)
-    assert spe_limit > 0
-    monkeypatch.setattr("process_improve.multivariate._pca.detect_outliers_esd", lambda _values, **_: ([0], {}))
-    found = full.detect_outliers()
-    assert [outlier["observation"] for outlier in found] == [0]
-    assert found[0]["severity"] == round(spe[0] / spe_limit, 4)
 
 
 # ---- PLS worked by hand: the estimator's API, its fit, its diagnostics and its cross-validation (#1027) ----
@@ -11586,35 +11523,6 @@ def test_pls_detect_outliers_by_hand(units: float) -> None:
     assert pls.detect_outliers() == found
 
 
-def test_pls_detect_outliers_runs_the_esd_test_on_each_statistic(monkeypatch: pytest.MonkeyPatch) -> None:
-    """ESD looks for up to ``max(1, N // 5)`` outliers in SPE and in T2, at ``alpha = 1 - conf_level``.
-
-    With ESD finding nothing, only the rows above a limit are flagged.
-    """
-    calls: list[tuple[np.ndarray, dict]] = []
-
-    def esd(values: np.ndarray, **kwargs: object) -> tuple[list, dict]:
-        calls.append((values, kwargs))
-        return [], {}
-
-    monkeypatch.setattr("process_improve.multivariate._pls.detect_outliers_esd", esd)
-    X, y = _pls_outlier_blocks()
-    for rows, most in ((10, 2), (4, 1)):
-        pls = PLS(n_components=1).fit(X.iloc[:rows], y.iloc[:rows])
-        calls.clear()
-        found = pls.detect_outliers(conf_level=0.9)
-        assert len(calls) == 2
-        np.testing.assert_array_equal(calls[0][0], pls.spe_.iloc[:, -1].to_numpy())
-        np.testing.assert_array_equal(calls[1][0], pls.hotellings_t2_.iloc[:, -1].to_numpy())
-        for _, kwargs in calls:
-            assert kwargs == {"max_outliers_detected": most, "alpha": pytest.approx(0.1)}
-            assert type(kwargs["max_outliers_detected"]) is int
-        above = (pls.spe_.iloc[:, -1] > pls.spe_limit(conf_level=0.9)) | (
-            pls.hotellings_t2_.iloc[:, -1] > pls.hotellings_t2_limit(conf_level=0.9)
-        )
-        assert sorted(o["observation"] for o in found) == sorted(above[above].index)
-
-
 def test_pls_detect_outliers_accepts_confidence_levels_from_0_8_to_0_999() -> None:
     """Both ends are allowed; a level just outside either is refused, in full."""
     pls = PLS(n_components=1).fit(*_pls_outlier_blocks())
@@ -11623,43 +11531,6 @@ def test_pls_detect_outliers_accepts_confidence_levels_from_0_8_to_0_999() -> No
     for level in (0.7999, 0.9991):
         with pytest.raises(ValueError, match=rf"^conf_level must be between 0\.8 and 0\.999, got {level}\.$"):
             pls.detect_outliers(conf_level=level)
-
-
-def test_pls_detect_outliers_ignores_a_limit_that_carries_no_information(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A perfect fit has an SPE limit of 0, and as many components as rows an infinite T2 limit.
-
-    Neither ratio counts towards the severity then: a perfect fit is ranked by T2 alone, and
-    no row is above an SPE limit of 0. With an infinite T2 limit no row is above it, and a
-    row the ESD test flags is ranked by its SPE alone.
-    """
-    X, y = _pls_outlier_blocks()
-    # One centered X column: its weight is exactly 1, so the score is the column and every residual exactly 0.
-    one_column = PLS(n_components=1, scale=False).fit(X[["b"]], y - y.mean())
-    assert (one_column.spe_.to_numpy() == 0).all()
-    assert one_column.spe_limit(conf_level=0.95) == 0.0
-    t2 = one_column.hotellings_t2_.iloc[:, -1]
-    limit = one_column.hotellings_t2_limit(conf_level=0.95)
-    found = one_column.detect_outliers()
-    assert found
-    for outlier in found:
-        assert outlier["outlier_types"] == ["hotellings_t2"]
-        assert outlier["severity"] == round(t2[outlier["observation"]] / limit, 4)
-    # A row the ESD test flags well inside the T2 limit is ranked below 1, not at 1.
-    quietest = int(np.argmin(t2.to_numpy()))
-    with monkeypatch.context() as patch:
-        patch.setattr("process_improve.multivariate._pls.detect_outliers_esd", lambda _values, **_: ([quietest], {}))
-        (outlier,) = (o for o in one_column.detect_outliers() if o["observation"] == t2.index[quietest])
-    assert outlier["severity"] == round(t2.iloc[quietest] / limit, 4) < 1
-    rng = np.random.default_rng(4)
-    wide, targets = pd.DataFrame(rng.standard_normal((4, 6)) + 2.0), pd.DataFrame(rng.standard_normal((4, 4)))
-    full = PLS(n_components=4, scale=False, warn_on_uncentered=False).fit(wide, targets)
-    assert full.hotellings_t2_limit(conf_level=0.95) == np.inf
-    spe, spe_limit = full.spe_.iloc[:, -1], full.spe_limit(conf_level=0.95)
-    assert spe_limit > 0
-    monkeypatch.setattr("process_improve.multivariate._pls.detect_outliers_esd", lambda _values, **_: ([0], {}))
-    found = full.detect_outliers()
-    assert [outlier["observation"] for outlier in found] == [0]
-    assert found[0]["severity"] == round(spe[0] / spe_limit, 4)
 
 
 def _pls_new_rows_by_hand(pls: PLS, X: pd.DataFrame, Y: pd.DataFrame, new: np.ndarray) -> dict[str, np.ndarray]:

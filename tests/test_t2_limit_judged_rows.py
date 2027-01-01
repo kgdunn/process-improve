@@ -36,6 +36,13 @@ def f_limit_by_hand(conf_level: float, n_components: int, n_rows: int) -> float:
     return a * (n**2 - 1) / (n * (n - a)) * stats.f.ppf(conf_level, a, n - a)
 
 
+def _with_a_far_row(x: pd.DataFrame) -> pd.DataFrame:
+    """Return ``x``, centered, with its first row moved far along the largest direction: an outlier by its T²."""
+    x = x.copy()
+    x.iloc[0] = 20 * np.linalg.svd(x - x.mean())[2][0]
+    return x - x.mean()
+
+
 def _line_of(marker: str) -> int:
     """Return the number of the line of this file that ends with ``marker``: the call a warning must point at."""
     lines = Path(__file__).read_text(encoding="utf-8").splitlines()
@@ -206,14 +213,19 @@ def test_the_entry_points_use_the_limit_they_are_asked_for(pca: PCA) -> None:
     assert max(figure.data[-1].x) == pytest.approx(x[0])
     plot = pca.t2_plot(judged_rows="fitted")
     assert plot.layout.shapes[0].y0 == pytest.approx(fitted)
-    for record in pca.detect_outliers(judged_rows="fitted"):
+    records = (
+        PCA(n_components=3).fit(_with_a_far_row(pca.scores_ @ pca.loadings_.T)).detect_outliers(judged_rows="fitted")
+    )
+    assert records
+    for record in records:
         assert record["hotellings_t2_limit"] == fitted
         assert "hotellings_t2_limit_note" not in record
 
 
 def test_outlier_records_carry_the_limit_at_the_confidence_level_asked_for(pca: PCA) -> None:
     """``conf_level`` reaches the T² limit outlier detection flags with, as ``judged_rows`` does."""
-    records = pca.detect_outliers(conf_level=0.9, judged_rows="fitted")
+    far = PCA(n_components=3).fit(_with_a_far_row(pca.scores_ @ pca.loadings_.T))
+    records = far.detect_outliers(conf_level=0.9, judged_rows="fitted")
     assert records
     limit = beta_limit_by_hand(0.9, 3, 25)
     assert [record["hotellings_t2_limit"] for record in records] == pytest.approx([limit] * len(records))
@@ -221,8 +233,9 @@ def test_outlier_records_carry_the_limit_at_the_confidence_level_asked_for(pca: 
 
 def test_outlier_records_carry_the_warning_text_under_the_default(pca: PCA) -> None:
     """A caller that reads the records rather than the warnings finds the same text in each of them."""
+    far = PCA(n_components=3).fit(_with_a_far_row(pca.scores_ @ pca.loadings_.T))
     with pytest.warns(FutureWarning) as caught:
-        records = pca.detect_outliers(conf_level=0.8)
+        records = far.detect_outliers(conf_level=0.8)
     assert records
     assert {record["hotellings_t2_limit_note"] for record in records} == {str(caught[0].message)}
 
@@ -230,7 +243,7 @@ def test_outlier_records_carry_the_warning_text_under_the_default(pca: PCA) -> N
 def test_the_rest_of_the_family_takes_judged_rows() -> None:
     """PLS, the batch models and TPLS forward ``judged_rows`` to the same limit."""
     rng = np.random.default_rng(5)
-    x = pd.DataFrame(rng.normal(size=(30, 4)))
+    x = _with_a_far_row(pd.DataFrame(rng.normal(size=(30, 4))))
     y = pd.DataFrame({"y": x.to_numpy() @ [1.0, 0.5, 0.0, -1.0] + 0.1 * rng.normal(size=30)})
     pls = PLS(n_components=2).fit(x, y)
     assert pls.hotellings_t2_limit(judged_rows="fitted") == pytest.approx(beta_limit_by_hand(0.95, 2, 30))
@@ -258,7 +271,7 @@ def test_the_callers_that_name_the_rows_they_judge_do_not_warn() -> None:
     data = rng.normal(size=(20, 3)).tolist()
     with warnings.catch_warnings():
         warnings.simplefilter("error", FutureWarning)
-        BatchMonitor(BatchPCA(n_components=2).fit(batches)).fit(batches)
+        BatchMonitor(BatchPCA(n_components=2).fit(batches), spe_judged_rows="new").fit(batches)
         find_reference_batch(batches, ["u", "r"], settings={"n_components": 2, "judged_rows": "fitted"})
         result = tools.detect_multivariate_outliers(tools.DetectMultivariateOutliersInput(data=data, n_components=2))
     assert result["t2_limit"] == pytest.approx(beta_limit_by_hand(0.95, 2, 20))

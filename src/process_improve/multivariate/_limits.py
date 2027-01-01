@@ -16,12 +16,14 @@ from typing import Literal
 
 import numpy as np
 import pandas as pd
+from scipy.special import boxcox
 from scipy.stats import beta as beta_dist
 from scipy.stats import chi2, f
 from scipy.stats import t as t_dist
 from sklearn.base import BaseEstimator
 from sklearn.utils.validation import check_is_fitted
 
+from .._linalg import is_negligible
 from ..univariate.metrics import _check_probability
 from ._common import effective_rows, epsqrt, fitted_rows, user_stacklevel, weighted_variance
 
@@ -379,6 +381,160 @@ def spe_calculation(spe_values: np.ndarray, conf_level: float = 0.95, weights: n
     h = (2 * (center_spe**2)) / variance_spe
     # Report square root again as SPE limit
     return np.sqrt(chi2.ppf(conf_level, h) * g)
+
+
+def _spe_exponent(model: BaseEstimator) -> float:
+    """Return the power of the squared SPE that is close to normal (Jackson and Mudholkar, 1979).
+
+    It is ``1 - 2 theta_1 theta_3 / (3 theta_2^2)``, with ``theta_i`` the sum of the ``i``-th powers of the
+    eigenvalues of the residuals' covariance: 1/3, the cube root of a chi-square, when they are all equal, and
+    lower when a few directions hold most of what is left.
+    """
+    residuals = getattr(model, "_x_residuals", None)
+    if residuals is None:  # a model pickled before the residuals were kept
+        return 1 / 3
+    eigenvalues = np.linalg.svd(residuals, compute_uv=False) ** 2
+    eigenvalues = eigenvalues / eigenvalues.max()
+    theta_1, theta_2, theta_3 = (float((eigenvalues**power).sum()) for power in (1, 2, 3))
+    return 1 - 2 * theta_1 * theta_3 / (3 * theta_2**2)
+
+
+def _upper_outliers(values: np.ndarray, alpha: float) -> np.ndarray:
+    """Return the positions of the large outliers among normal *values*, by the generalized ESD test (Rosner, 1983).
+
+    :func:`~process_improve.univariate.metrics.detect_outliers_esd` looks on both sides of the mean. This one
+    looks above it only, for up to a fifth of the values, and is wrong about clean data at a rate of *alpha*.
+    """
+    order = np.argsort(values)[::-1]
+    n_outliers = 0
+    for n_out in range(max(1, values.size // 5)):
+        left = values[order[n_out:]]
+        n_left = left.size
+        spread = left.std(ddof=1) if n_left > 2 else 0.0
+        if spread == 0:
+            break
+        t_s = t_dist.isf(alpha / n_left, n_left - 2)
+        critical = t_s * (n_left - 1) / np.sqrt((n_left - 2 + t_s**2) * n_left)
+        if (left[0] - left.mean()) / spread > critical:
+            n_outliers = n_out + 1  # the larger ones before it, which can hide each other, are outliers too
+    return order[:n_outliers]
+
+
+def detect_outliers(
+    model: BaseEstimator, conf_level: float = 0.95, *, judged_rows: JudgedRows | None = None
+) -> list[dict]:
+    """Detect outliers among the rows the model was fitted to, from their SPE and Hotelling's T².
+
+    ``conf_level`` is the level of the whole answer: when no row is an outlier, the list is empty
+    about that fraction of the time, whatever the number of rows. A limit at 95%, by contrast, has
+    about 5% of the rows of clean data above it. Each statistic takes half of ``1 - conf_level``,
+    and only its large values count:
+
+    - **Hotelling's T²**: a row is an outlier when its T² is above the limit for fitted rows at the
+      level ``1 - (1 - conf_level) / (2 N)``, which allows for the ``N`` rows judged.
+    - **SPE**: the generalized ESD test (Rosner, 1983) on the large side, for up to a fifth of the
+      rows. It sets the largest rows aside one at a time, so an outlier does not hide behind the
+      spread it causes itself. The test is for normal values, so it reads the squared SPE to the
+      power that makes it close to normal (Jackson and Mudholkar, 1979).
+
+    Parameters
+    ----------
+    conf_level : float, default 0.95
+        Confidence level in [0.8, 0.999]: of the answer as a whole, and of the two limits reported
+        with each outlier.
+    judged_rows : {"fitted", "new"} or None, optional
+        Which rows the T² limit in the result judges (see :func:`hotellings_t2_limit`). The rows
+        here are those the model was fitted to, so ``"fitted"`` gives their limit. It does not
+        change which rows are outliers. ``None``, the default, gives the ``"new"`` limit until 3.0
+        and the ``"fitted"`` one from 3.0, with a :class:`FutureWarning`.
+
+    Returns
+    -------
+    outliers : list of dict
+        Sorted from most severe to least. Each dict contains:
+
+        - ``observation`` - index label of the observation
+        - ``outlier_types`` - list of ``"spe"`` and/or ``"hotellings_t2"``
+        - ``spe`` - SPE value for this observation
+        - ``hotellings_t2`` - T² value for this observation
+        - ``spe_limit`` - SPE limit for one row at the given confidence level
+        - ``hotellings_t2_limit`` - T² limit for one row at the given confidence level
+        - ``severity`` - max(spe/spe_limit, t2/t2_limit), rounded to 4
+          decimals. A ratio whose denominator is 0 (perfect-fit SPE limit)
+          or non-finite (T2 limit when A == N) is treated as 0 and does
+          not contribute to the ranking.
+        - ``hotellings_t2_limit_note`` - only when ``judged_rows`` is
+          ``None`` and the limit changes in 3.0: the text of the warning.
+
+    References
+    ----------
+    Jackson, J. E. and Mudholkar, G. S., "Control procedures for residuals associated with principal
+    component analysis", Technometrics, 21(3), 341-349, 1979.
+
+    Rosner, B., "Percentage points for a generalized ESD many-outlier procedure", Technometrics,
+    25(2), 165-172, 1983.
+
+    Examples
+    --------
+    >>> pca = PCA(n_components=3).fit(X_scaled)
+    >>> outliers = pca.detect_outliers(conf_level=0.95, judged_rows="fitted")
+    >>> for o in outliers:
+    ...     print(f"{o['observation']}: {o['outlier_types']} (severity={o['severity']})")
+    """
+    check_is_fitted(model, "spe_")
+    if not (0.8 <= conf_level <= 0.999):
+        raise ValueError(f"conf_level must be between 0.8 and 0.999, got {conf_level}.")
+
+    n_rows = model.n_samples_
+    # Full-model SPE and cumulative T² (last column)
+    spe_values = model.spe_.iloc[:, -1]
+    t2_values = model.hotellings_t2_.iloc[:, -1]
+    spe, t2 = spe_values.to_numpy(dtype=float), t2_values.to_numpy(dtype=float)
+
+    spe_lim = model.spe_limit(conf_level=conf_level)
+    t2_lim = model.hotellings_t2_limit(conf_level=conf_level, judged_rows=judged_rows)
+    # What the warning said, for a caller that reads the records rather than the warnings.
+    note = judged_rows_note(conf_level, model.n_components_, n_rows, judged_rows)
+
+    alpha = (1 - conf_level) / 2  # half for each statistic
+    t2_flagged = np.flatnonzero(t2 > model.hotellings_t2_limit(1 - alpha / n_rows, judged_rows="fitted"))
+    spe_flagged = np.array([], dtype=int)
+    # With every component there is, SPE is rounding error and says nothing about a row
+    judged = np.flatnonzero((spe > 0) & ~is_negligible(spe, model.scores_))
+    if judged.size:
+        squared = spe[judged] ** 2
+        spe_flagged = judged[_upper_outliers(boxcox(squared / squared.mean(), _spe_exponent(model)), alpha)]
+
+    results = []
+    for i in np.union1d(spe_flagged, t2_flagged):
+        # A degenerate limit carries no information about how severe an
+        # observation is, so it must not contribute to the ranking. A
+        # perfect fit gives spe_lim == 0, which used to raise
+        # ZeroDivisionError outright, and a limit at machine-epsilon scale
+        # produced impressive-looking severities that were ratios of
+        # floating-point noise. The ratio itself is scale-invariant (value
+        # and limit share units), so the guard is only against a limit of
+        # zero. Deliberately NOT an absolute epsilon, which would make
+        # severity depend on the units of the data. The T2 limit is
+        # positive, and infinite when A == N, where its ratio is 0 by itself.
+        severity = max(spe[i] / spe_lim if spe_lim > 0.0 else 0.0, t2[i] / t2_lim)
+        results.append(
+            {
+                "observation": spe_values.index[i],
+                "outlier_types": [
+                    name for name, flagged in (("spe", spe_flagged), ("hotellings_t2", t2_flagged)) if i in flagged
+                ],
+                "spe": float(spe[i]),
+                "hotellings_t2": float(t2[i]),
+                "spe_limit": spe_lim,
+                "hotellings_t2_limit": t2_lim,
+                "severity": round(float(severity), 4),
+            }
+            | ({} if note is None else {"hotellings_t2_limit_note": note})
+        )
+
+    results.sort(key=lambda d: d["severity"], reverse=True)
+    return results
 
 
 def score_limit(model: BaseEstimator, conf_level: float = 0.95, *, judged_rows: JudgedRows | None = None) -> np.ndarray:
