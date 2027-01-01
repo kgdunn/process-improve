@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -96,6 +97,22 @@ def test_a_response_costs_what_each_kind_of_its_tokens_does(study: ModuleType) -
         cache_creation_input_tokens=None,
     )
     assert study.dollars("claude-opus-5-6", usage) == pytest.approx(4.0 + 2.0 + 0.2)
+
+
+@pytest.mark.parametrize(("cached", "times"), [(90_000, 1), (90_001, 5)])
+def test_a_prompt_past_the_small_model_s_limit_costs_five_times_as_much(
+    study: ModuleType, cached: int, times: int
+) -> None:
+    """The limit is on the whole prompt, read from the cache or not, and the answer's price goes up with it."""
+    usage = SimpleNamespace(input_tokens=10_000, output_tokens=2_000, cache_read_input_tokens=cached)
+    assert study.dollars("claude-haiku-5-5", usage) == pytest.approx(times * (0.001 + 0.001 + cached * 1e-8))
+
+
+def test_the_workflow_offers_every_model_the_script_knows_the_price_of(study: ModuleType) -> None:
+    workflow = (Path(study.__file__).parents[1] / ".github" / "workflows" / "doe-study.yml").read_text(encoding="utf-8")
+    offered = re.search(r"options: \[(claude-[^\]]+)\]", workflow)
+    assert offered is not None
+    assert set(offered[1].split(", ")) == set(study.PRICES)
 
 
 class _Runner:

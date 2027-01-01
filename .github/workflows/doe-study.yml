@@ -22,7 +22,7 @@ on:
       model:
         description: The model
         type: choice
-        options: [claude-opus-5-6, claude-sonnet-5-6]
+        options: [claude-opus-5-6, claude-haiku-5-5, claude-sonnet-5-6, claude-fable-5-2]
       effort:
         description: How hard it thinks
         type: choice

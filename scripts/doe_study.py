@@ -39,8 +39,13 @@ from process_improve.experiments.benchmark import CASES
 #: Dollars for a million tokens, by the name a response's usage counts them under.
 PRICES = {
     "claude-opus-5-6": {"input": 4.0, "output": 20.0, "cache_read_input": 0.2, "cache_creation_input": 5.0},
+    "claude-fable-5-2": {"input": 8.0, "output": 40.0, "cache_read_input": 0.2, "cache_creation_input": 10.0},
     "claude-sonnet-5-6": {"input": 2.0, "output": 10.0, "cache_read_input": 0.1, "cache_creation_input": 2.5},
+    "claude-haiku-5-5": {"input": 0.1, "output": 0.5, "cache_read_input": 0.01, "cache_creation_input": 0.125},
 }
+#: A model whose prices go up with the prompt: the most tokens of a prompt at the prices above, and how many times
+#: dearer a longer one is.
+LONGER_PROMPT = {"claude-haiku-5-5": (100_000, 5)}
 #: The image each condition works in (``scripts/doe_study.Dockerfile``).
 IMAGES = {"tools": "doe-study-tools", "python": "doe-study-python", "one-factor": "doe-study-python"}
 BUDGET = 150
@@ -159,7 +164,10 @@ class Bench:
 
 def dollars(model: str, usage: Any) -> float:  # noqa: ANN401 - the SDK's usage, or a stand-in for it
     """Return what one response cost."""
-    return sum(price * (getattr(usage, f"{kind}_tokens", 0) or 0) for kind, price in PRICES[model].items()) / 1e6
+    tokens = {kind: getattr(usage, f"{kind}_tokens", 0) or 0 for kind in PRICES[model]}
+    most, dearer = LONGER_PROMPT.get(model, (float("inf"), 1))
+    prompt = sum(tokens.values()) - tokens["output"]
+    return sum(PRICES[model][kind] * n for kind, n in tokens.items()) * (dearer if prompt > most else 1) / 1e6
 
 
 def converse(client: Any, bench: Bench, calls: Path, *, model: str, effort: str, cap: float) -> dict[str, Any]:  # noqa: ANN401
