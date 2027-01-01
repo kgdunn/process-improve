@@ -23,12 +23,14 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import json
 import math
 import re
 import warnings
 import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
@@ -1843,11 +1845,24 @@ def catalog_comparisons(records: Sequence[dict[str, Any]]) -> dict[str, dict[str
 CATALOG_URL = "https://factori.al/catalog/"
 
 
+#: What a search reads of every design, one JSON object to a line, in the order of :func:`catalog_records`. Beside the
+#: reference catalog's sources, in the folder that the browser's copy of the package leaves out.
+INDEX = Path(__file__).resolve().parents[1] / "datasets" / "experiments" / "reference_catalogue" / "index.jsonl"
+
+
+def search_fields() -> list[dict[str, Any]]:
+    """Return what a search reads of each design of the catalog, worked out from the designs themselves.
+
+    That takes 10 to 90 seconds, so a search reads :data:`INDEX`, which ``scripts/catalog_index.py`` writes from this.
+    """
+    keys = [key for key in (*INDEX_FIELDS, "design_text", "where_url") if key != "glyph"]
+    return [{key: record[key] for key in keys} for record in catalog_records()]
+
+
 @functools.cache
 def _searchable() -> tuple[dict[str, Any], ...]:
-    """Return every record's facets once, built on the first search: building the catalog takes seconds."""
-    keys = (*INDEX_FIELDS, "design_text", "where_url")
-    return tuple({key: record[key] for key in keys} for record in catalog_records())
+    """Return the index of the catalog, read once."""
+    return tuple(json.loads(line) for line in INDEX.read_text(encoding="utf-8").splitlines())
 
 
 def _within(value: float | None, low: float | None, high: float | None) -> bool:

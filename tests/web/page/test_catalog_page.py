@@ -208,7 +208,7 @@ CHOSEN_TOPICS = (["food-beverages"], ["semiconductors", "chemical-processes"], [
 
 @pytest.mark.slow
 @pytest.mark.dataset
-def test_every_search_the_page_suggests_finds_designs_and_its_filters_agree_with_python(node, monkeypatch):
+def test_every_search_the_page_suggests_finds_designs_and_its_filters_agree_with_python(node):
     """The searches the goals beside the box write, run over the whole catalog as the page runs them, each find some.
 
     The page's application filter keeps the designs ``search_catalog`` keeps, and a word of an
@@ -247,18 +247,13 @@ def test_every_search_the_page_suggests_finds_designs_and_its_filters_agree_with
     for query, designs_found in zip([*tries, placeholder], searched, strict=True):
         assert designs_found, f"the search {query!r} finds nothing"
 
-    monkeypatch.setattr(design_catalog, "catalog_records", lambda: records)  # search_catalog reads the same records
-    design_catalog._searchable.cache_clear()
-    try:
-        for topics, on_page in zip(CHOSEN_TOPICS, filtered, strict=True):
-            assert on_page, f"the application {topics} keeps nothing"
-            assert on_page == {d["id"] for d in design_catalog.search_catalog(topics=topics)}, topics
-        for (word, topic), on_page in zip(words.items(), by_word, strict=True):
-            listed = {d["id"] for d in design_catalog.search_catalog(topics=[topic])}
-            assert listed <= on_page, f"the word {word!r} misses designs of {topic} on the page"
-            assert listed <= {d["id"] for d in design_catalog.search_catalog(text=word)}, word
-    finally:
-        design_catalog._searchable.cache_clear()
+    for topics, on_page in zip(CHOSEN_TOPICS, filtered, strict=True):
+        assert on_page, f"the application {topics} keeps nothing"
+        assert on_page == {d["id"] for d in design_catalog.search_catalog(topics=topics)}, topics
+    for (word, topic), on_page in zip(words.items(), by_word, strict=True):
+        listed = {d["id"] for d in design_catalog.search_catalog(topics=[topic])}
+        assert listed <= on_page, f"the word {word!r} misses designs of {topic} on the page"
+        assert listed <= {d["id"] for d in design_catalog.search_catalog(text=word)}, word
 
 
 @pytest.mark.parametrize(

@@ -682,6 +682,11 @@ that breaks these rules. Run it before you push:
 uv run pytest tests/test_reference_catalogue.py --no-cov -k "cause or incorrect_option or plain_name"
 ```
 
+**A new or changed case changes the index that a search reads.** Write it again with
+`uv run python scripts/catalog_index.py` (about 20 seconds), and commit
+`reference_catalogue/index.jsonl` with the case. The same holds for a change to a generated design, or to
+how a design is described: `tests/test_design_catalog.py` fails until it is done.
+
 **What the library warns of on a case's data is recorded too.** `tests/reference_catalogue_warnings.txt` has a line for
 each case whose fits warn, or cannot do every analysis. The slow tier's `tests/test_reference_catalogue_warnings.py`
 prints the lines to add or remove; look at a new one as you would at a number that moved.
