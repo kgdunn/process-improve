@@ -35,9 +35,9 @@ offers and returns the designs that pass every one, the fewest runs first:
 ``topics=["food-beverages"]`` keeps the published designs of one application, as the page's
 Application filter does; ``text="food"`` finds them by a word of its name.
 
-The first search builds the catalog, which takes some seconds; later searches reuse it.
+A search reads an index kept in the package, in under a second.
 :func:`~process_improve.experiments.design_catalog.catalog_records` returns every record whole,
-with its coded runs, factors and printed results.
+with its coded runs, factors and printed results; it builds the catalog first, which takes some seconds.
 
 What a record holds
 -------------------

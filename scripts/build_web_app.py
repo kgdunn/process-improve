@@ -316,9 +316,10 @@ def _pack(tree: Path, target: Path) -> None:
 
 
 #: The folder of the wheel that the browser's copy leaves out: the reference catalog's sources, 29 MB that the build
-#: turns into the catalog's pages (:func:`write_catalog`, :func:`write_reproduction`). Only
-#: ``process_improve.experiments.reference_catalogue`` reads it, which the page's Python never imports
-#: (``tests/web/api/test_browser_safe.py``), so the browser neither downloads it nor unpacks it at each start.
+#: turns into the catalog's pages (:func:`write_catalog`, :func:`write_reproduction`), and the index of its designs.
+#: Only ``reference_catalogue`` and a search in ``design_catalog`` read it. The page's Python never imports the first
+#: (``tests/web/api/test_browser_safe.py``) and makes no search, so the browser neither downloads the folder nor
+#: unpacks it at each start.
 NOT_FOR_THE_PAGE = "process_improve/datasets/experiments/reference_catalogue"
 
 
