@@ -827,6 +827,13 @@ def cross(
     the crossing occurs is reported. The rest are ignored. Default = all
     crossings are report (i.e. `first_point_only=False`).
 
+    Returns
+    -------
+    np.ndarray or list
+        The crossing points (or indices, if ``only_index=True``). Returns a
+        scalar (numpy float) when ``first_point_only=True`` and a crossing is
+        found; an empty array when no crossing is present.
+
     https://stackoverflow.com/questions/10475488/calculating-crossing-intercept-
     points-of-a-series-or-dataframe
     """
@@ -948,8 +955,8 @@ def f_elbow(
     """
     Feature:    elbow.
 
-    The "elbow" of the given ``tags`` for each unique batch in the ``batch_col`` indicator column,
-    of the ``phase_col`` column.
+    The "elbow" of the given ``tags`` for each unique batch in the ``batch_col`` indicator
+    column, and within each unique phase, per batch, of the ``phase_col`` column.
 
     The elbow is calculated against whichever variable is given by `x_axis_tag` (usually a time-
     based tag).
@@ -957,6 +964,19 @@ def f_elbow(
     The function returns the *value* on the x-axis where the elbow occurs. Sometimes you might
     want the *index* of the value, so you can also find the corresponding y-axis value. Use
     `only_index=True` for such cases.
+
+    Parameters
+    ----------
+    data : pd.DataFrame
+        Batch data in the long (melted) format the other feature functions take.
+    x_axis_tag : str
+        Column used as the x-axis (usually a time-based tag) against which the elbow is found.
+    tags : list[str], optional
+        Which tags to search. Defaults to every non-grouping column.
+    only_index : bool, optional
+        If True, return the 0-based index of the elbow rather than the x-axis value.
+    batch_col, phase_col : str, optional
+        The batch and phase indicator columns, as elsewhere in this module.
     """
     base_name = "elbow"
     prepared, tags, output, _ = _prepare_data(data, tags, batch_col, phase_col, age_col=x_axis_tag)

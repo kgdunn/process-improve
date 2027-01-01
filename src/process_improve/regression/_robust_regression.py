@@ -18,10 +18,21 @@ from ..univariate.metrics import ROUNDING_RTOL, _check_probability, t_value
 
 def fit_robust_lm(x: np.ndarray, y: np.ndarray) -> np.ndarray:
     """
-    Fits a robust linear model between Numpy vectors `x` and `y`, with an
-    intercept. Returns a length-2 array ``[intercept, slope]`` (the
-    ``params`` attribute returned by ``statsmodels.RLM``); no extra checking
-    on data consistency is done.
+    Fit a robust linear model between Numpy vectors ``x`` and ``y``, with an intercept.
+
+    Uses ``statsmodels.RLM`` with Huber's T norm. No extra checking on data consistency is done
+    by this function.
+
+    Parameters
+    ----------
+    x, y : np.ndarray
+        Equal-length 1-D arrays of the predictor and response values.
+
+    Returns
+    -------
+    np.ndarray
+        A length-2 array ``[intercept, slope]`` (the ``params`` attribute returned by
+        ``statsmodels.RLM``).
 
     See also: regression.repeated_median_slope
     """

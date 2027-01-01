@@ -44,7 +44,7 @@ from scipy import integrate, stats
 POINTS = ((0, 0), (-1, -1), (1, 1), (1, -1), (-1, 1))
 
 #: Two standard deviations of the change in mean, (y2 + y3 + y4 + y5 - 4 y1) / 5, in units of sigma / sqrt(n):
-#: its variance is (4 + 16) sigma^2 / (25 n). Box and Draper's sheets print 1.78.
+#: its variance is (4 + 16) sigma^2 / (25 n). Box and Draper's sheets print 1.79.
 CHANGE_IN_MEAN_LIMIT = 2 * math.sqrt(20 / 25)
 
 
