@@ -247,6 +247,9 @@ def test_the_page_s_links_go_to_the_app_and_its_other_pages(context, site):
         "validation.html",
         "catalog/reproduced/",
         "map/",
+        "fr/",
+        "it/",
+        "zh/",
         "mva/",
         "second-opinion/",
     ]
