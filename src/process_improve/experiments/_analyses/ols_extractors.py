@@ -79,6 +79,17 @@ def _design_info(ols_result: RegressionResultsWrapper) -> DesignInfo:
     return getattr(data, "model_spec", None) or data.design_info
 
 
+def _has_part_of_a_term(ols_result: RegressionResultsWrapper) -> bool:
+    """Whether the fit has some columns of a term and not the others, which were dropped as aliases.
+
+    So it is with the interaction of a factor of labels when a combination has no runs. statsmodels' tables
+    find a term's columns by their place in the formula's full matrix, and then read past the end of this one.
+    """
+    info, held = _design_info(ols_result), set(ols_result.model.exog_names)
+    kept = [[name in held for name in info.column_names[info.slice(term)]] for term in info.terms]
+    return any(any(columns) and not all(columns) for columns in kept)
+
+
 def _term_columns(ols_result: RegressionResultsWrapper) -> dict[str, tuple[frozenset, np.ndarray]]:
     """Return each model term's factors and columns, by the term's name, the intercept's factors empty.
 
@@ -115,7 +126,8 @@ def _type_ii_by_rank(ols_result: RegressionResultsWrapper, blocks: tuple[str, ..
     rss, rank = _least_squares(np.asarray(ols_result.model.wexog, dtype=float), y)
     df_resid = len(y) - rank
     mse = rss / df_resid
-    terms = _term_columns(ols_result)
+    terms, info = _term_columns(ols_result), _design_info(ols_result)
+    widths = {term.name(): len(info.column_names[info.slice(term)]) for term in info.terms}  # with those dropped
     rows, notes = {}, []
     for name, (factors, columns) in terms.items():
         if not factors or is_block_term(name, blocks):
@@ -124,7 +136,7 @@ def _type_ii_by_rank(ols_result: RegressionResultsWrapper, blocks: tuple[str, ..
         reduced = np.hstack(kept) if kept else columns[:, :0]
         rss_reduced, rank_reduced = _least_squares(reduced, y)
         rss_added, rank_added = _least_squares(np.hstack([reduced, columns]), y)
-        df, width = rank_added - rank_reduced, columns.shape[1]
+        df, width = rank_added - rank_reduced, widths[name]
         sum_sq = max(rss_reduced - rss_added, 0.0) if df > 0 else 0.0
         f_value = sum_sq / df / mse if df > 0 else np.nan
         rows[name] = (df, sum_sq, f_value, stats.f.sf(f_value, df, df_resid) if df > 0 else np.nan)
@@ -183,7 +195,8 @@ def _run_anova(
     ``"Block"`` row with one degree of freedom fewer than the number of blocks, and so are
     the columns of each interaction with them, as one ``"Block:A"`` row (:func:`_block_rows`).
 
-    When the model matrix lacks full rank, as with a factor nested in another, the Type II
+    When the model matrix lacks full rank, as with a factor nested in another, or the fit has part
+    of a term only, as when a combination of a factor of labels has no runs, the Type II
     rows are worked out on the rank each term adds (:func:`_type_ii_by_rank`), and
     ``anova_note`` names each term that cannot be tested on all its columns.
     """
@@ -192,7 +205,7 @@ def _run_anova(
     labels = labels or {}
     notes: list[str] = []
     exog = np.asarray(ols_result.model.exog, dtype=float)
-    if anova_type == 2 and np.linalg.matrix_rank(exog) < exog.shape[1]:
+    if anova_type == 2 and (np.linalg.matrix_rank(exog) < exog.shape[1] or _has_part_of_a_term(ols_result)):
         table, notes = _type_ii_by_rank(ols_result, blocks)
     else:
         table = sm.stats.anova_lm(ols_result, typ=anova_type)

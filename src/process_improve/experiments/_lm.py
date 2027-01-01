@@ -19,6 +19,7 @@ import statsmodels.formula.api as smf
 from patsy import ModelDesc
 from statsmodels.regression.linear_model import OLS
 
+from process_improve._linalg import is_negligible
 from process_improve.experiments._analyses._shared import residual_is_rounding
 from process_improve.experiments._formula import (
     UnsafeFormulaError,
@@ -255,13 +256,40 @@ def _alias_word(term: Any) -> list[str]:  # noqa: ANN401
     return [factor.name() for factor in term.factors] or ["Intercept"]
 
 
+def _spans_a_constant(columns: np.ndarray) -> bool:
+    """Say whether a combination of the columns is the same in every run, as the sum of a blend's parts is."""
+    lengths = np.linalg.norm(columns, axis=0)
+    scaled = columns / np.where(lengths > 0, lengths, 1.0)
+    constant = np.ones(len(columns))
+    left = constant - scaled @ np.linalg.lstsq(scaled, constant, rcond=None)[0]
+    return bool(is_negligible(left, constant).all())
+
+
+def _aliases_without_an_intercept(exog: np.ndarray, centred_alias: np.ndarray, limit: float) -> np.ndarray:
+    """Return the pairs of columns that are aliases in a model with no constant column.
+
+    One is a multiple of the other, or the two are aliases once centered and the other columns make up the
+    constant that the centering takes out.
+    """
+    length = np.linalg.norm(exog, axis=0)
+    direction = np.divide(exog, length, out=np.zeros_like(exog), where=length > 0)
+    aliased = np.abs(direction.T @ direction) > limit
+    for pair in np.argwhere(np.triu(centred_alias & ~aliased, 1)):
+        if _spans_a_constant(np.delete(exog, pair, axis=1)):
+            aliased[tuple(pair)] = aliased[tuple(pair[::-1])] = True
+    return aliased
+
+
 def _find_aliases(exog: np.ndarray, terms: list[Any], threshold: float) -> tuple[list[list[list[str]]], list[int]]:
     """Find the model columns that are aliases of one another, and the ones to drop.
 
     Two columns that vary are aliases when the absolute correlation of the centered
     columns exceeds ``threshold`` (a threshold of one means exactly, up to rounding);
     the sign of an alias is the sign of that correlation, so it holds in actual units
-    too (``E = 30 - A`` is ``-A``). Columns that do not vary (the intercept, or a word
+    too (``E = 30 - A`` is ``-A``). That takes a constant in the model beside the two: the
+    intercept, or columns that add up to one, as those of every level of a factor do. Without
+    it ``E = 30 - A`` is a term of its own, as the second part of a blend is
+    (:func:`_aliases_without_an_intercept`). Columns that do not vary (the intercept, or a word
     that is constant across a fraction, ``ABC = -1``) are aliases of one another,
     signed by their levels. The columns are taken shortest word first, the first one on a
     tie, and one is dropped when it is an alias of a column that is kept. (With a
@@ -280,6 +308,8 @@ def _find_aliases(exog: np.ndarray, terms: list[Any], threshold: float) -> tuple
     limit = min(threshold, _EXACT_ALIAS)
 
     aliased = np.where(np.outer(varies, varies), np.abs(correlation) > limit, np.equal.outer(varies, varies))
+    if varies.all():
+        aliased = _aliases_without_an_intercept(exog, aliased, limit)
     np.fill_diagonal(aliased, val=False)
     found = []
     for idx in range(exog.shape[1]):
@@ -319,7 +349,9 @@ def lm(
         of the one that is kept.
         The default detects only exact aliasing (a correlation of one up to rounding),
         as in a fractional factorial; a column that is merely highly correlated, such
-        as a square in actual units, is kept. ``None`` drops nothing.
+        as a square in actual units, is kept. In a model without an intercept, as
+        ``"y ~ 0 + x1 + x2"`` of a blend, ``x2 = 1 - x1`` is no alias of ``x1`` and is kept. ``None``
+        drops nothing.
 
     Returns
     -------
