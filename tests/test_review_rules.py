@@ -320,11 +320,12 @@ def test_the_first_calls_are_asked_with_a_reason_and_the_second_only_once_the_fi
     ]
     assert all(call["why"].endswith(".") and set(call) == {"id", "tool", "input", "why"} for call in first)
     assert first[2]["why"].startswith("The fit of Shrinkage:"), "the heading of the table, as the reader wrote it"
-    far = {"residual_diagnostics": {"externally_studentized_residuals": [0.1] * 6 + [9.0] + [0.2] * 9}}
+    left = {"model_summary": {"df_residual": 9}}
+    far = left | {"residual_diagnostics": {"externally_studentized_residuals": [0.1] * 6 + [9.0] + [0.2] * 9}}
     again = rules.plan(runs, {"T3": {"outcome": "ok", "output": far}})
     assert [call["id"] for call in again] == ["T1", "T2", "T3", "T4"]
     assert "without row 7 of the table" in again[3]["why"]
-    near = {"residual_diagnostics": {"externally_studentized_residuals": [2.9] * 16}}
+    near = left | {"residual_diagnostics": {"externally_studentized_residuals": [2.9] * 16}}
     assert len(rules.plan(runs, {"T3": {"outcome": "ok", "output": near}})) == len(first), "no run is far enough out"
     assert len(rules.plan(runs, {"T3": {"outcome": "error", "output": None}})) == len(first), "a call that failed"
 
@@ -335,6 +336,9 @@ CENTRED = {
     "columns": columns(A="factor", B="factor", y="response"),
     "rows": [*CORNERS, *([0, 0, y] for y in (13.0, 13.2, 12.9))],
 }
+
+
+NOISE = (0.3, -0.8, 0.5, 1.1, -0.4, -1.2, 0.9, 0.2)
 
 
 def reviewed(table: dict[str, Any], report: str = "") -> dict[str, dict[str, Any]]:
@@ -380,17 +384,22 @@ def test_a_model_that_uses_every_run_leaves_nothing_to_test_an_effect_against() 
 
 @pytest.mark.slow
 def test_settings_that_fall_as_the_runs_go_on_are_cited_with_the_sign_the_tool_gave() -> None:
-    falling = {"columns": CENTRED["columns"], "rows": CORNERS[::-1], "in_run_order": True}
+    cube = [[a, b, c, 10.0 + a + noise] for (a, b, c), noise in zip(product((1, -1), repeat=3), NOISE, strict=True)]
+    falling = {"columns": columns(A="factor", B="factor", C="factor", y="response"), "rows": cube, "in_run_order": True}
     order = reviewed(falling)["randomization"]
-    assert (order["status"], order["evidence"][0]["value"]) == ("problem", -0.89)
-    assert order["reason"].endswith("The largest correlation of a factor with the run order is -0.89.")
+    assert (order["status"], order["evidence"][0]["value"]) == ("problem", -0.87)
+    assert order["reason"].endswith(
+        "The largest correlation of a factor with the run order is -0.87. "
+        "A random order of these runs follows their settings as closely less than once in 100."
+    )
 
 
 @pytest.mark.slow
 def test_a_table_sorted_by_its_factors_is_checked_for_a_drift_in_the_order_its_column_gives() -> None:
     ordered = {"columns": [*CENTRED["columns"], {"name": "Run order", "role": "order"}]}
     order = reviewed(ordered | {"rows": [[*row, 5 - at] for at, row in enumerate(CORNERS, 1)]})["randomization"]
-    assert (order["status"], order["evidence"][0]["value"]) == ("problem", -0.89), "as the rows in falling order"
+    assert (order["status"], order["evidence"][0]["value"]) == ("cannot_tell", -0.89), "as the rows in falling order"
+    assert "too few to tell that from a random order" in order["reason"], "one random order of 4 runs in 3 is listed"
 
 
 @pytest.mark.slow
@@ -413,16 +422,14 @@ def test_a_response_the_same_in_every_run_leaves_no_residual_to_judge() -> None:
 
 
 @pytest.mark.slow
-def test_the_spread_of_the_residuals_is_called_even_only_where_it_was_tested() -> None:
-    """Each corner run twice, and a term for each: the spread always tested as uneven, whatever the responses."""
+def test_residuals_with_few_degrees_of_freedom_are_not_called_sound() -> None:
+    """A 2^2 in duplicate leaves 4, and a spread that tests as the same whatever the responses."""
     corners = product((-1, 1), repeat=3)
     halves = (0.3, 0.9, 0.5, 1.2, 0.2, 0.7, 1.0, 0.4)
     twice = [[a, b, 10 + 2 * a + b + c * way] for (a, b, c), way in zip(corners, halves, strict=True)]
     residuals = reviewed({"columns": columns(A="factor", B="factor", y="response"), "rows": twice})["residuals"]
-    assert (residuals["status"], residuals["reason"]) == (
-        "ok",
-        "y: the residuals raise no doubt: close to normal.",
-    )
+    assert residuals["status"] == "cannot_tell"
+    assert "the model leaves 4 degrees of freedom for the noise, too few" in residuals["reason"]
 
 
 @pytest.mark.slow
@@ -434,7 +441,7 @@ def test_runs_in_duplicate_raise_no_doubt_of_the_spread_by_themselves() -> None:
     residuals = reviewed({"columns": columns(**dict.fromkeys("ABC", "factor"), y="response"), "rows": rows})[
         "residuals"
     ]
-    assert residuals["reason"] == "y: the residuals raise no doubt: close to normal, of even spread."
+    assert residuals["reason"] == "y: the residuals raise no doubt in the tests for normal noise and an even spread."
 
 
 @pytest.mark.slow
@@ -510,13 +517,12 @@ def test_the_checker_takes_every_number_as_the_rules_round_it(figures: int) -> N
 
 @pytest.mark.slow
 def test_a_review_by_rule_passes_the_checker_with_numbers_of_a_hundred_and_more() -> None:
-    """Two factors set almost alike: a variance inflation in the millions, a residual and effects in the hundreds."""
+    """Two factors set almost alike: a variance inflation in the millions."""
     alike = [[-1, -1.0002, 10.1], [1, 0.9997, 14.0], [-1, -0.9995, 11.9], [1, 1.0004, 16.1]]
     alike += [[0, 0.0003, 13.0], [0, -0.0004, 13.2], [-0.5, -0.4997, 12.2], [0.5, 0.5005, 13.9]]
     checks = reviewed({"columns": CENTRED["columns"], "rows": alike})
     cited = [abs(item["value"]) for check in checks.values() for item in check["evidence"]]
     assert max(cited) > 1e6, "the variance inflation of A and of B"
-    assert sum(100 <= value < 1e4 for value in cited) >= 2
     assert not [check["reason"] for check in checks.values() if "e+" in check["reason"]], "2330952, not 2.33095e+06"
 
 

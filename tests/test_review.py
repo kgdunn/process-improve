@@ -519,7 +519,8 @@ def test_the_stored_examples_hold_the_residual_diagnostics_the_tool_gives_now(ex
         if "residual_diagnostics" in (record["output"] or {}):
             now = execute_tool_call(record["tool"], record["input"])["residual_diagnostics"]
             for test in ("shapiro_wilk", "breusch_pagan"):
-                assert now[test] == pytest.approx(record["output"]["residual_diagnostics"][test]), record["id"]
+                stored = record["output"]["residual_diagnostics"][test]
+                assert {key: now[test][key] for key in stored} == pytest.approx(stored), record["id"]
             replayed += 1
     assert replayed
 
@@ -596,9 +597,10 @@ def test_a_hostile_key_is_an_index_and_nothing_else() -> None:
     assert (ast.unparse(tree), parts) == ("T1", [HOSTILE, 0])
 
 
-def test_a_crashed_call_is_left_out_of_the_script(review: dict, calls: list) -> None:
-    """A call that crashed gave no number, and would stop the script where it stopped the review."""
-    made = [*calls, dict(calls[0], id="T5", outcome="crashed", output={"error": "ZeroDivisionError"})]
+@pytest.mark.parametrize("outcome", ["crashed", "invalid"])
+def test_a_call_that_gave_no_number_is_left_out_of_the_script(review: dict, calls: list, outcome: str) -> None:
+    """One that crashed, or whose input was refused, would stop the script where it stopped."""
+    made = [*calls, dict(calls[0], id="T5", outcome=outcome, output={"error": "ZeroDivisionError"})]
     assert "T5 = " not in reproduce.script(review, made)
 
 

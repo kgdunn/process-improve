@@ -142,7 +142,7 @@ def stated(s: Stated) -> str:
 
 def computed(c: Computed) -> str:
     """Return a computed value with the tag of its tool call and its table."""
-    value = f"{c.value:g}" if isinstance(c.value, float) else e(c.value)
+    value = f"{c.value:.12g}" if isinstance(c.value, float) else e(c.value)
     tag = e(c.call) + (f" · {e(c.data)}" if c.data else "")
     return f'<span class="computed">{value}<a class="chip" href="#{e(c.call)}">{tag}</a></span>'
 
@@ -183,7 +183,7 @@ def tally(statuses: list[str]) -> str:
 
 def cell(value: float | str) -> str:
     """Return one cell of a table of runs."""
-    return f"{value:g}" if isinstance(value, float) else e(str(value))
+    return f"{value:.12g}" if isinstance(value, float) else e(str(value))
 
 
 def verdict(r: Review) -> str:
@@ -219,7 +219,7 @@ def datasets(r: Review) -> str:
     figures = []
     for d in r.reading.datasets:
         confirmed = "".join(
-            f"<li>The {e(a.statistic)} of {e(a.column)} in this table is {a.value:g}, as the document prints: "
+            f"<li>The {e(a.statistic)} of {e(a.column)} in this table is {a.value:.12g}, as the document prints: "
             f"{stated(a.stated)}</li>"
             for a in d.anchors
         )
