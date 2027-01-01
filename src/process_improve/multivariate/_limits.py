@@ -504,7 +504,7 @@ def detect_outliers(
     >>> for o in outliers:
     ...     print(f"{o['observation']}: {o['outlier_types']} (severity={o['severity']})")
     """
-    check_is_fitted(model, "spe_")
+    check_is_fitted(model, "spe_")  # pragma: no mutate - None checks the same fitted state
     if not (0.8 <= conf_level <= 0.999):
         raise ValueError(f"conf_level must be between 0.8 and 0.999, got {conf_level}.")
 
@@ -512,7 +512,7 @@ def detect_outliers(
     # Full-model SPE and cumulative T² (last column)
     spe_values = model.spe_.iloc[:, -1]
     t2_values = model.hotellings_t2_.iloc[:, -1]
-    spe, t2 = spe_values.to_numpy(dtype=float), t2_values.to_numpy(dtype=float)
+    spe, t2 = spe_values.to_numpy(), t2_values.to_numpy()
 
     spe_lim = model.spe_limit(conf_level=conf_level)
     t2_lim = model.hotellings_t2_limit(conf_level=conf_level, judged_rows=judged_rows)
@@ -525,13 +525,15 @@ def detect_outliers(
     kind: JudgedRows = "fitted" if getattr(model, "_row_weights", None) is None else "new"
     list_limit = model.hotellings_t2_limit(1 - alpha / n_rows, judged_rows=kind)
     # With A + 1 rows every T² is its largest possible value, and so is the limit: a tie, to rounding error
-    t2_flagged = np.flatnonzero(t2 > list_limit * (1 + 1e-9))
+    list_limit *= 1 + 1e-9
+    t2_flagged = np.flatnonzero(t2 > list_limit)  # pragma: no mutate - past that margin nothing ties
     spe_flagged = np.array([], dtype=int)
     # With every component there is, SPE is rounding error and says nothing about a row
-    judged = np.flatnonzero((spe > 0) & ~is_negligible(spe, model.scores_))
+    judged = np.flatnonzero(np.isfinite(spe) & ~is_negligible(spe, model.scores_))
     if judged.size:
         squared = spe[judged] ** 2
-        spe_flagged = judged[_upper_outliers(boxcox(squared / squared.mean(), _spe_exponent(model)), alpha)]
+        squared = squared / squared.mean()  # pragma: no mutate - for the rounding in boxcox: any unit gives one list
+        spe_flagged = judged[_upper_outliers(boxcox(squared, _spe_exponent(model)), alpha)]
 
     results = []
     for i in np.union1d(spe_flagged, t2_flagged):

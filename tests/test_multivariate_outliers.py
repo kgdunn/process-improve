@@ -147,6 +147,24 @@ def test_the_one_sided_test_is_the_two_sided_one_at_twice_the_level() -> None:
     assert _upper_outliers(-values, 0.025).size == 0  # the same values below the mean are no large ones
 
 
+def test_spe_is_judged_on_the_power_of_its_square_that_is_near_normal() -> None:
+    """By hand, for 9 rows, of which one can be an outlier: a t-test of the largest against the others."""
+    rng, listed = np.random.default_rng(5), []
+    for _ in range(150):
+        x = rng.normal(size=(9, 6)) + 30 * np.outer(rng.normal(size=9), [1, 1, 1, -1, -1, 1])
+        x[4] += rng.normal(size=6) * rng.uniform(0, 12)
+        x -= x.mean(axis=0)
+        model = PCA(n_components=1).fit(pd.DataFrame(x))
+        left = np.linalg.eigvalsh(x.T @ x)[:5]
+        power = 1 - 2 * left.sum() * (left**3).sum() / (3 * (left**2).sum() ** 2)
+        normal = np.sort(np.sign(power) * model.spe_.iloc[:, -1].to_numpy() ** (2 * power))
+        t = (normal[-1] - normal[:-1].mean()) / normal[:-1].std(ddof=1) / np.sqrt(1 + 1 / 8)
+        types = [each for o in model.detect_outliers(judged_rows="fitted") for each in o["outlier_types"]]
+        listed.append("spe" in types)
+        assert listed[-1] == (9 * stats.t.sf(t, 7) < 0.025)
+    assert 20 < sum(listed) < 130
+
+
 @pytest.mark.parametrize("n", [3, 4, 9, 30])
 def test_the_largest_value_is_judged_by_the_t_test_of_it_against_the_others(n: int) -> None:
     """It is an outlier just when that test's one-sided p-value, times the number of values, is below the level."""
