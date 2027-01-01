@@ -151,7 +151,9 @@ def find_line_intersection(m1: float, b1: float, m2: float, b2: float) -> tuple:
     stackoverflow.com/questions/20677795/how-do-i-compute-the-intersection-point-of-two-lines
 
     Returns a tuple: (x, y) where the two lines intersect, given slopes `m1` and
-    `m2`, and intercepts `b1` and `b2`.
+    `m2`, and intercepts `b1` and `b2`. When the lines are (near-)parallel, i.e.
+    ``|m1 - m2| < sqrt(eps)``, the lines have no single intersection and
+    ``(np.nan, np.nan)`` is returned.
     """
     # These lines are essentially parallel!
     if np.abs(m1 - m2) < np.sqrt(np.finfo(float).eps):
