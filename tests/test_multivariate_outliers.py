@@ -312,6 +312,12 @@ def test_an_spe_limit_of_zero_and_an_infinite_t2_limit_add_nothing_to_a_severity
     ratio = perfect.hotellings_t2_.iloc[3, -1] / perfect.hotellings_t2_limit(0.95, judged_rows="fitted")
     assert outlier["severity"] == round(ratio, 4)
 
+    # Five rows, and one of them far out: above the limit for fitted rows, and at a third of that for new rows
+    few = pd.DataFrame({"a": [0.0, 0.1, -0.1, 0.05, 90.0]})
+    model = PCA(n_components=1, algorithm="nipals").fit(few - few.mean())
+    (outlier,) = model.detect_outliers(judged_rows="new")
+    assert outlier["severity"] == pytest.approx(3.2 / (24 / 20 * stats.f.ppf(0.95, 1, 4)), abs=1e-3)
+
     wide = pd.DataFrame(np.random.default_rng(4).standard_normal((4, 6)))
     full = PCA(n_components=4).fit(wide - wide.mean())
     assert full.hotellings_t2_limit(0.95, judged_rows="new") == np.inf
