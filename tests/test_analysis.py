@@ -823,7 +823,8 @@ class TestResidualsOfAnExactFit:
         found = analyze_experiment(df, response_column="y", model=model, analysis_type="residual_diagnostics")
         assert found["model_summary"]["df_residual"] > 0
         rd = found["residual_diagnostics"]
-        assert rd["shapiro_wilk"] == rd["breusch_pagan"] == {"statistic": None, "p_value": None}
+        assert rd["shapiro_wilk"] == {"statistic": None, "p_value": None, "p_value_by_simulation": None}
+        assert rd["breusch_pagan"] == {"statistic": None, "p_value": None}
         assert rd["durbin_watson"] is None
         assert rd["externally_studentized_residuals"] == rd["cooks_distance"] == [None] * 8
         assert rd["note"].startswith("The model fits every run exactly")

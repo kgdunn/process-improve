@@ -94,7 +94,7 @@ The contract
        sample = region.sample(_REGION_SAMPLES, np.random.default_rng(_REGION_SEED))
 
    *A fixed draw of a reference distribution* exists in a few analyses,
-   such as Lenth's margins, the Breusch-Pagan p-value and the tests of
+   such as Lenth's margins, the p-values of the residuals' tests and the tests of
    an OMARS design. The seed is a number, or is made from the size of
    the problem, so the same data give the same p-value, critical value
    or error rate in every call. That value is an estimate from one draw:
