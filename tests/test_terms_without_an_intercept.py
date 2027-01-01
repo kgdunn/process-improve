@@ -60,6 +60,48 @@ def test_a_term_that_the_others_give_is_still_dropped(formula: str, dropped: str
     assert len(model.get_parameters(drop_intercept=False)) == given.model.rank
 
 
+def _two_pairs() -> pd.DataFrame:
+    """Return 12 runs with two blends of two parts, a factor of two labels and a column of zeros."""
+    rng = np.random.default_rng(5)
+    x1, z1, p = rng.uniform(size=12), rng.uniform(size=12), np.array(list("uv") * 6)
+    runs = pd.DataFrame({"x1": x1, "x2": 1 - x1, "z1": z1, "z2": 1 - z1, "P": p, "none": 0.0})
+    return runs.assign(y=10 * x1 + 4 * (1 - x1) + 2 * z1 + 3 * (p == "v"))
+
+
+@pytest.mark.parametrize(
+    ("formula", "dropped"),
+    [
+        ("y ~ 0 + x1 + x2 + P", ["x2"]),  # the two levels make the constant for the blend, or the blend for the levels
+        ("y ~ 0 + x1 + x2 + z1 + z2", ["z2"]),
+        ("y ~ 0 + x1 + x2 + z1 + z2 + P", ["x2", "z2"]),
+        ("y ~ 0 + x1 + x2 + none", []),  # a column of zeros is no constant
+        ("y ~ 0 + x1 + x2 + P + none", ["x2"]),
+    ],
+)
+def test_of_two_pairs_that_add_up_to_one_only_one_loses_a_column(formula: str, dropped: list[str]) -> None:
+    """Each pair made the constant for the other, so both lost a column, and the fit lost a term of the truth."""
+    runs = _two_pairs()
+    model, given = lm(formula, runs), smf.ols(formula, runs).fit()
+    left = set(given.params.index) - set(model.get_parameters(drop_intercept=False).index)
+    assert sorted(left) == dropped
+    assert model._OLS.fittedvalues.to_numpy() == pytest.approx(given.fittedvalues.to_numpy())
+    assert {name for name, aliases in model.aliasing.items() if aliases} == {
+        (name,) for pair in (("x1", "x2"), ("z1", "z2")) if set(pair) & set(dropped) for name in pair
+    }
+
+
+def test_a_threshold_below_one_is_a_correlation_without_an_intercept_too() -> None:
+    """Two positive columns point nearly the same way from zero, whatever their correlation: one was dropped."""
+    rng = np.random.default_rng(8)
+    runs = pd.DataFrame({"a": rng.normal(157, 9, 15), "c": rng.normal(11, 0.6, 15)})
+    runs["twice"], runs["less"] = 2 * runs["a"] + rng.normal(0, 1, 15), 300 - runs["a"] + rng.normal(0, 0.5, 15)
+    runs["y"] = rng.normal(size=15)
+    for formula, kept in (("a + c", ["a", "c"]), ("a + twice", ["a"]), ("a + less", ["a", "less"])):
+        model = lm(f"y ~ 0 + {formula}", runs, alias_threshold=0.95)
+        assert list(model.get_parameters(drop_intercept=False).index) == kept
+    assert list(lm("y ~ a + less", runs, alias_threshold=0.95).get_parameters().index) == ["a"]
+
+
 def test_two_columns_that_hardly_vary_are_no_aliases_without_an_intercept() -> None:
     """Their directions are close, so the limit for an exact alias must be far closer."""
     rng = np.random.default_rng(1)
