@@ -25,6 +25,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -35,6 +36,10 @@ import pandas as pd
 from anthropic import beta_tool
 
 from process_improve.experiments.benchmark import CASES
+
+#: The laboratories a session can work in: the benchmark's processes, written here, and the penicillin fermenter,
+#: which a simulator nobody here wrote runs (``scripts/doe_penicillin.py``).
+PENICILLIN = "penicillin"
 
 #: Dollars for a million tokens, by the name a response's usage counts them under.
 PRICES = {
@@ -89,15 +94,16 @@ CONDITIONS = {
 }
 
 
-def _load_lab() -> Any:  # noqa: ANN401 - a script, loaded as a module
-    """Load ``doe_lab.py``, which is a script and not part of the package."""
-    spec = importlib.util.spec_from_file_location("doe_lab", Path(__file__).with_name("doe_lab.py"))
+def _load(name: str) -> Any:  # noqa: ANN401 - a script, loaded as a module
+    """Load a script beside this one, which is a script and not part of the package."""
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(f"{name}.py"))
     module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+    sys.modules[name] = module  # dataclasses look their module up there
     spec.loader.exec_module(module)  # type: ignore[union-attr]
     return module
 
 
-doe_lab = _load_lab()
+doe_lab = _load("doe_lab")
 
 
 class Bench:
@@ -236,7 +242,9 @@ def main(argv: list[str] | None = None) -> int:
     """Run the session and print its summary."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--condition", required=True, choices=CONDITIONS)
-    parser.add_argument("--case", default="hardness (02), hypothesised", choices=[case.name for case in CASES])
+    parser.add_argument(
+        "--case", default="hardness (02), hypothesised", choices=[*(case.name for case in CASES), PENICILLIN]
+    )
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--model", default="claude-opus-5-6", choices=PRICES)
     parser.add_argument("--effort", default="medium", choices=("low", "medium", "high", "xhigh"))
@@ -247,8 +255,9 @@ def main(argv: list[str] | None = None) -> int:
     if not key:
         parser.error("DOE_STUDY_API_KEY is not set: on GitHub, it is a secret of the repository under that name")
     args.out.mkdir(parents=True)  # a folder that is there holds another session
-    case = next(case for case in CASES if case.name == args.case)
-    lab = doe_lab.Lab(case, args.seed, BUDGET, args.out / "lab.jsonl")
+    bench_lab = _load("doe_penicillin") if args.case == PENICILLIN else doe_lab
+    case = bench_lab.Case() if args.case == PENICILLIN else next(case for case in CASES if case.name == args.case)
+    lab = bench_lab.Lab(case, args.seed, BUDGET, args.out / "lab.jsonl")
     began = time.monotonic()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:  # the container's files are root's
         container = subprocess.run(  # noqa: S603
@@ -267,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
     summary = {
         "condition": args.condition, "seed": args.seed, "model": args.model, "effort": args.effort, **went,
         "minutes": round((time.monotonic() - began) / 60, 1), "rounds": bench.rounds,
-        **doe_lab.score(args.out / "lab.jsonl"),
+        **bench_lab.score(args.out / "lab.jsonl"),
     }  # fmt: skip
     (args.out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(summary, indent=2))
