@@ -34,8 +34,8 @@ class QueryConceptGraphInput(BaseModel):
 @tool_spec(
     name="query_concept_graph",
     description=(
-        "Query the textbook's graph of design-of-experiments terms in Cypher: 237 terms (concepts, "
-        "methods, design types, diagnostics, guidelines) and 490 links between them (USES, IS_A, "
+        "Query the textbook's graph of design-of-experiments terms in Cypher: 236 terms (concepts, "
+        "methods, design types, diagnostics, guidelines) and 488 links between them (USES, IS_A, "
         "REMEDIED_BY, CAUSES, REQUIRES, CONTRASTS_WITH, ...). Every term and link carries `evidence`, "
         "the line of the book it comes from, so an answer can cite its source. "
         "Use it for questions about how ideas connect: what remedies a symptom, what a method needs, "

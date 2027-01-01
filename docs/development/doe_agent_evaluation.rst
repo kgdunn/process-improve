@@ -133,6 +133,32 @@ What the sessions showed about the tools:
 - **No agent read anything it was told not to.** Each listed only the toolkit's
   skill file, and the instruction files the session loads by itself.
 
+A seventh pair, 1 January 2027, on hardness 02 with seed 21 and the tools as of commit ``2375771``:
+T took 44 runs and fell 0.040 sd short, B took 85 and fell 0.071 short. After its first 29 runs
+``recommend_next_step`` said to confirm settings 1.6 sd below the best, and the agent added 12 runs
+instead (the finding is in `issue 1981 <https://github.com/kgdunn/process-improve/issues/1981>`__).
+
+Over the seven pairs the agents took 37 runs with the tools and 78 without, and fell 0.17 and 0.09 sd
+short on average. Every agent without the tools wrote designed experiments of its own in Python, so
+these pairs compare the tools with no tools, and not designed experiments with none.
+
+Sessions on GitHub
+------------------
+
+``scripts/doe_study.py`` runs one session through the Claude API, and the workflow "DOE agent study"
+(``.github/workflows/doe-study.yml``), started by hand, runs them on GitHub. It adds a third condition
+to T (``tools``) and B (``python``): ``one-factor``, an agent told to change one factor at a time, as
+many laboratories do. The lab refuses a round of its runs in which two factors vary.
+
+Blindness does not rest on the brief there. The agent works in a container with no network, which
+holds neither the key nor this repository, and its copy of the package has the benchmark's true
+processes taken out. It hands the lab a file of runs, and the lab measures them outside the
+container. The agent, its model and its effort are not those of the sessions above, so the two sets
+are not to be pooled.
+
+Each session stops at a limit in dollars, and its ``summary.json`` says what it cost, the runs of each
+round and the shortfall. The workflow needs the repository's secret ``DOE_STUDY_API_KEY``.
+
 Running it again
 ----------------
 

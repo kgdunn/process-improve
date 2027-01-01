@@ -1877,7 +1877,7 @@ TOPIC_NAMES = """() => { const cy = window.conceptMap.cy, wide = cy.width(), hig
 @FONTS
 @pytest.mark.parametrize(
     ("context_options", "beside", "left_inside"),
-    [(PHONE, 2, 4), ({"viewport": {"width": 1280, "height": 560}}, 5, 4)],
+    [(PHONE, 2, 6), ({"viewport": {"width": 1280, "height": 560}}, 5, 4)],
     ids=["a phone", "a short window"],
 )
 def test_while_books_are_compared_a_small_topic_s_name_is_beside_it_where_there_is_room(
