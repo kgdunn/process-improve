@@ -219,7 +219,8 @@ def run_loss(coded: np.ndarray, kinds: Sequence[str], model: Model) -> dict[str,
         "model": model,
         "survives": worst < _ONE,
         "critical_runs": int((h >= _ONE).sum()),
-        "worst_d_ratio": round(max(0.0, 1 - worst) ** (1 / matrix.shape[1]), 4),
+        # The loss of a critical run leaves no estimate: 1 - h is then rounding error, and its p-th root is not small
+        "worst_d_ratio": round((1 - worst) ** (1 / matrix.shape[1]), 4) if worst < _ONE else 0.0,
         "leverage": [round(float(v), 4) for v in h],
     }
 
