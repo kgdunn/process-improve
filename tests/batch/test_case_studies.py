@@ -67,14 +67,18 @@ def sbr_reference(sbr_data) -> tuple[dict, BatchPLS]:
 def sbr_monitor_instantaneous(sbr_reference) -> BatchMonitor:
     """Per-sample limits from the normal batches, charting the per-interval (instantaneous) SPE."""
     normal, reference = sbr_reference
-    return BatchMonitor(reference, conf_level=SBR_CONF_LEVEL, spe_statistic="instantaneous").fit(normal)
+    return BatchMonitor(
+        reference, conf_level=SBR_CONF_LEVEL, spe_statistic="instantaneous", spe_judged_rows="fitted"
+    ).fit(normal)
 
 
 @pytest.fixture(scope="module")
 def sbr_monitor_cumulative(sbr_reference) -> BatchMonitor:
     """Fit the same limits, charting the SPE accumulated over every sample observed so far."""
     normal, reference = sbr_reference
-    return BatchMonitor(reference, conf_level=SBR_CONF_LEVEL, spe_statistic="cumulative").fit(normal)
+    return BatchMonitor(reference, conf_level=SBR_CONF_LEVEL, spe_statistic="cumulative", spe_judged_rows="fitted").fit(
+        normal
+    )
 
 
 def first_sustained_alarm(alarm: np.ndarray, run: int = ALARM_RUN) -> int | None:
@@ -128,11 +132,12 @@ class TestDuPont:
         model_c = dupont_script.fit_model_c(dupont_batches)
         table = dupont_script.verify_left_out(model_c, dupont_batches)
         assert sorted(table.index) == [37, 39, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55]
-        assert (table["SPE"] > model_c.spe_limit(conf_level=0.95)).all()
+        limit = model_c.spe_limit(conf_level=0.95, judged_rows="new")
+        assert limit == pytest.approx(27.0, abs=0.05)
+        assert (table["SPE"] > limit).all()
         above_t2 = set(table.index[table["T2"] > model_c.hotellings_t2_limit(conf_level=0.95)])
         assert above_t2 == {37, 50, 51, 52, 53, 54, 55}
-        smallest = (table["SPE"] / model_c.spe_limit(conf_level=0.95)).min()
-        assert smallest == pytest.approx(2.8, abs=0.05)  # "at least 2.8 times the limit"
+        assert (table["SPE"] / limit).min() == pytest.approx(2.5, abs=0.05)  # "at least 2.5 times the limit"
 
     def test_poor_quality_batches_are_inside_both_limits(self, dupont_script, dupont_batches) -> None:
         """Observability: dupont_batches 38, 40, 41, 42 leave no trace in the trajectories."""
@@ -151,11 +156,11 @@ class TestDuPont:
             """SPE of the judged batches, and its ratio to the 95% limit, from a model without them."""
             model = BatchPCA(n_components=3).fit({b: dupont_batches[b] for b in batch_ids if b not in judged})
             spe = np.array([model.predict_online(dupont_batches[b], upto_k=model.n_timesteps_).spe for b in judged])
-            return np.column_stack([spe, spe / model.spe_limit(conf_level=0.95)])
+            return np.column_stack([spe, spe / model.spe_limit(conf_level=0.95, judged_rows="new")])
 
         ratio = np.vstack([spe_left_out(kept, [b]) for b in kept])[:, 1]
-        assert (ratio > 1).sum() == 15  # "15 of the 40 training batches also exceed the limit"
-        assert ratio.max() == pytest.approx(1.4, abs=0.05)  # "by a factor of 1.4 at most"
+        assert (ratio > 1).sum() == 4  # "4 of the 40 training batches also exceed the limit"
+        assert ratio.max() == pytest.approx(1.25, abs=0.01)  # "by a factor of 1.25 at most"
         spe_poor = spe_left_out(kept, poor)[:, 0]
         spe_good = np.vstack([spe_left_out(good, [b]) for b in good])[:, 0]
         assert len(good) == 36

@@ -161,7 +161,7 @@ def test_the_pls_probe_reads_the_model_at_its_confidence_level_and_diagnoses_as_
 
     assert (probe.names, probe.y_names, probe.block_names) == (("Acetic", "H2S", "Lactic"), ("Taste",), ("X",))
     assert probe.t2_limit == model.hotellings_t2_limit(0.9, judged_rows="new")
-    assert probe.block_limits == (model.spe_limit(conf_level=0.9),)
+    assert probe.block_limits == (model.spe_limit(0.9, judged_rows="new"),)
     np.testing.assert_allclose(probe.centre, X.mean(), rtol=1e-12)
     np.testing.assert_allclose(probe.spread, X.std(), rtol=1e-12)
     np.testing.assert_allclose(probe.y_scale, y.std(), rtol=1e-12)
@@ -210,7 +210,7 @@ def test_a_target_is_met_by_the_most_typical_of_its_null_space(cheese: PLS) -> N
 def test_the_cheapest_inputs_beat_every_point_the_window_and_limits_allow(cheese: PLS) -> None:
     """Sweep each acceptable taste's null space, as the book's specification region does: none is cheaper."""
     rules = InversionRules(costs=CHEESE_COSTS, windows={"Taste": (20.0, 30.0)})
-    t2_limit, spe_limit = cheese.hotellings_t2_limit(0.95), cheese.spe_limit(conf_level=0.95)
+    t2_limit, spe_limit = (limit(0.95, judged_rows="new") for limit in (cheese.hotellings_t2_limit, cheese.spe_limit))
     steps = np.linspace(-3, 3, 241)[:, None]
     scaled = []
     for target in np.linspace(20, 30, 41):  # every point of each acceptable taste's null space, as invert builds it

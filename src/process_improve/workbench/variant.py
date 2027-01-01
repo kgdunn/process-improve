@@ -298,13 +298,18 @@ class Fit:
         """Return the T² and SPE limits at ``conf_level``.
 
         ``"T2"`` judges the rows the model was fitted to, by the beta law, and ``"T2 new rows"``
-        the rows it left out or never saw, by the F law (#978). ``"SPE"`` is NaN when the model
+        the rows it left out or never saw, by the F law (#978); ``"SPE"`` and ``"SPE new rows"``
+        do the same for the SPE (#1971). Both are NaN when the model
         :attr:`has no residual <has_residual>`: there is no SPE to judge.
         """
+        spe = {
+            name: float(self.model.spe_limit(conf_level, judged_rows=rows)) if self.has_residual else float("nan")
+            for name, rows in (("SPE", "fitted"), ("SPE new rows", "new"))
+        }
         return {
             "T2": float(self.model.hotellings_t2_limit(conf_level, judged_rows="fitted")),
             "T2 new rows": float(self.model.hotellings_t2_limit(conf_level, judged_rows="new")),
-            "SPE": float(self.model.spe_limit(conf_level=conf_level)) if self.has_residual else float("nan"),
+            **spe,
         }
 
     def explain_group(

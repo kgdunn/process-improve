@@ -146,10 +146,10 @@ def test_the_two_tools_that_judge_the_training_rows_use_one_t2_limit() -> None:
     """A row between the limits for fitted and for new rows was an outlier in one tool and not in the other.
 
     fit_pca judged its training rows by the limit for new rows, 7.43 with 25 rows and 2 components, where the
-    other tool used 5.49. The row moved here has a T2 between the two.
+    other tool used 5.49. The row moved here is an outlier in both.
     """
     rows = np.random.default_rng(4).standard_normal((25, 4))
-    rows[7] = [2.1, 2.1, -1.3, 0.5]
+    rows[7] = [4.0, 4.0, -2.6, 1.0]
     data = {"data": rows.tolist(), "n_components": 2}
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -157,12 +157,10 @@ def test_the_two_tools_that_judge_the_training_rows_use_one_t2_limit() -> None:
         detected = execute_tool_call("detect_multivariate_outliers", data)
 
     limit = _t2_limit_of_a_fitted_row(0.95, 2, 25)
-    for_new_rows = 2 * (25**2 - 1) / (25 * 23) * stats.f.ppf(0.95, 2, 23)
     for key in ("outlier_indices", "outlier_details", "t2_limit", "t2_limit_note", "spe_limit"):
         assert fitted[key] == detected[key]
     assert fitted["t2_limit"] == pytest.approx(limit, rel=1e-12)
     (record,) = [entry for entry in fitted["outlier_details"] if entry["observation"] == 7]
-    assert limit < record["hotellings_t2"] < for_new_rows
     assert "hotellings_t2" in record["outlier_types"]
     assert record["hotellings_t2_limit"] == fitted["t2_limit"]
 
@@ -182,16 +180,42 @@ def test_the_result_says_which_t2_limit_it_holds() -> None:
     assert "for the rows the model was fitted to" in _description("fit_pca")
 
 
-def test_fit_pca_says_that_an_outlier_can_lie_inside_both_limits() -> None:
-    """The ESD test flags rows too, so the limits alone do not say why a row is listed."""
-    inside = []
-    for seed in range(20):
-        rows = np.random.default_rng(seed).standard_normal((25, 5)).tolist()
-        for entry in execute_tool_call("fit_pca", {"data": rows, "n_components": 2})["outlier_details"]:
-            within = entry["spe"] <= entry["spe_limit"] and entry["hotellings_t2"] <= entry["hotellings_t2_limit"]
-            inside.append(within)
-    assert any(inside)
-    assert "generalized ESD test finds, which can lie inside both limits" in _description("fit_pca")
+def test_the_tools_that_list_outliers_say_that_a_row_beyond_a_limit_need_not_be_one() -> None:
+    """Of 200 clean rows some lie beyond each limit for one row, and none is listed (#1971)."""
+    rows = np.random.default_rng(1).standard_normal((200, 5)).tolist()
+    result = execute_tool_call("fit_pca", {"data": rows, "n_components": 2})
+    assert max(result["model_params"]["t2_values"]) > result["t2_limit"]
+    assert max(result["model_params"]["spe_values"]) > result["spe_limit"]
+    assert result["outlier_indices"] == []
+    for tool in ("fit_pca", "detect_multivariate_outliers"):
+        assert "beyond a limit is not by itself an outlier" in _description(tool)
+
+
+@pytest.mark.parametrize("kind", ["pca", "pls"])
+def test_the_predict_tools_judge_new_rows_by_the_spe_limit_for_new_rows(kind: str) -> None:
+    """They used the limit for the rows the model was fitted to, beyond which 7% to 36% of good new rows lay (#1971).
+
+    Parameters saved before the T2 of the training rows was kept in them still give that limit.
+    """
+    frame = pd.DataFrame(_X)
+    rows = frame.to_numpy().tolist()
+    if kind == "pca":
+        fitted = execute_tool_call("fit_pca", {"data": rows, "n_components": 2})
+        model = PCA(n_components=2).fit(MCUVScaler().fit_transform(frame))
+    else:
+        y = frame.sum(axis=1).to_numpy() + np.random.default_rng(0).normal(size=len(frame))
+        fitted = execute_tool_call("fit_pls", {"x_data": rows, "y_data": y.tolist(), "n_components": 2})
+        model = PLS(n_components=2).fit(frame, pd.DataFrame({"y": y}))
+    params = fitted["model_params"]
+
+    def limit() -> float:
+        return execute_tool_call(f"{kind}_predict", {"model_params": params, "new_data": rows[:2]})["spe_limit"]
+
+    assert limit() == pytest.approx(model.spe_limit(0.95, judged_rows="new"), rel=1e-9)
+    del params["t2_values"]
+    assert limit() == pytest.approx(model.spe_limit(0.95), rel=1e-9)
+    assert "95% limit" in _description(f"{kind}_predict")
+    assert "for new rows" in _description(f"{kind}_predict")
 
 
 # ---------------------------------------------------------------------------

@@ -27,7 +27,7 @@ from tqdm import tqdm
 
 from .._linalg import is_negligible, relative_tolerance, safe_inverse
 from .._random import check_random_state, sklearn_random_state
-from ..univariate.metrics import _check_probability, detect_outliers_esd
+from ..univariate.metrics import _check_probability
 from ._base import _LatentVariableModel, _LazyFrame
 from ._common import (
     Q2_MIN_INCREMENT,
@@ -88,7 +88,7 @@ from ._diagnostics import (
     target_projection as _target_projection,
 )
 from ._impute import impute_low_rank
-from ._limits import JudgedRows, judged_rows_note
+from ._limits import detect_outliers as _detect_outliers
 from ._nipals import quick_regress, scores_converged, ssq, terminate_check
 from ._optimal_inversion import Probe, finite_or
 from ._optimal_inversion import inversion_sensitivity as _inversion_sensitivity
@@ -634,7 +634,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
 
         return Probe(
             names=names, y_names=tuple(str(n) for n in self.beta_coefficients_.columns), groups={},
-            block_names=("X",), block_limits=(float(self.spe_limit(conf_level=conf_level)),),
+            block_names=("X",), block_limits=(float(self.spe_limit(conf_level, judged_rows="new")),),
             score_sd=_t2_score_sd(self.scaling_factor_for_scores_.to_numpy()),
             t2_limit=float(self.hotellings_t2_limit(conf_level, judged_rows="new")),  # an input is a new row
             y_scale=(
@@ -2691,7 +2691,8 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             - ``local_spe`` (pandas.Series): SPE of each held-out row in its fold model;
               the full-data model gives ``X_pv`` the same values. A limit fitted to these,
               ``spe_calculation(pv.local_spe, conf_level=0.95)``, is calibrated for new
-              rows; the full-data model's own limit is too tight for them.
+              rows; the full-data model's own limit is too tight for them, unless asked for
+              with ``judged_rows="new"``.
             - ``d_ratios`` (pandas.DataFrame): D ratio per fold and component.
             - ``cv_splits`` (list of (train, test) index arrays): the folds used.
             - ``global_model`` (PLS): the model fitted to all rows; apply it to ``X_pv``
@@ -2712,7 +2713,8 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
         --------
         >>> pv = PLS.pseudo_validation_set(X, y, n_components=2, random_state=0)
         >>> diagnostics = pv.global_model.diagnose(pv.X_pv)
-        >>> (diagnostics.spe > pv.global_model.spe_limit()).mean()   # out-of-sample SPE alarm rate
+        >>> limit = pv.global_model.spe_limit(judged_rows="new")
+        >>> (diagnostics.spe > limit).mean()   # out-of-sample SPE alarm rate
         """
         settings = _PseudoValidationSettings(n_components=n_components, cv=cv, scope=scope, random_state=random_state)
         return _pseudo_validation_set(cls, X, Y, settings, pls_kwargs)
@@ -2915,100 +2917,7 @@ class PLS(_LatentVariableModel, RegressorMixin, TransformerMixin, BaseEstimator)
             selected_components_distribution=distribution,
         )
 
-    def detect_outliers(self, conf_level: float = 0.95, *, judged_rows: JudgedRows | None = None) -> list[dict]:
-        """Detect outlier observations using SPE and Hotelling's T² diagnostics.
-
-        Same approach as ``PCA.detect_outliers``: combines statistical limits
-        with the robust generalized ESD test.
-
-        Parameters
-        ----------
-        conf_level : float, default 0.95
-            Confidence level in [0.8, 0.999].
-        judged_rows : {"fitted", "new"} or None, optional
-            Which rows the T² limit judges, as in :meth:`PCA.detect_outliers`:
-            ``"fitted"`` for the rows the model was fitted to, which this method
-            judges. ``None`` gives the ``"new"`` limit until 3.0 and the
-            ``"fitted"`` one from 3.0, with a :class:`FutureWarning`.
-
-        Returns
-        -------
-        outliers : list of dict
-            Sorted from most severe to least. Each dict contains
-            ``observation``, ``outlier_types``, ``spe``, ``hotellings_t2``,
-            ``spe_limit``, ``hotellings_t2_limit``, ``severity``, and, only when
-            ``judged_rows`` is ``None`` and the limit changes in 3.0,
-            ``hotellings_t2_limit_note``, the text of the warning.
-
-        Examples
-        --------
-        >>> pls = PLS(n_components=3).fit(X_scaled, Y_scaled)
-        >>> outliers = pls.detect_outliers(conf_level=0.95, judged_rows="fitted")
-        >>> for o in outliers:
-        ...     print(f"{o['observation']}: {o['outlier_types']}")
-        """
-        check_is_fitted(self, "spe_")
-        if not (0.8 <= conf_level <= 0.999):
-            raise ValueError(f"conf_level must be between 0.8 and 0.999, got {conf_level}.")
-
-        N = self.n_samples_
-
-        spe_values = self.spe_.iloc[:, -1]
-        t2_values = self.hotellings_t2_.iloc[:, -1]
-
-        spe_lim = self.spe_limit(conf_level=conf_level)
-        t2_lim = self.hotellings_t2_limit(conf_level=conf_level, judged_rows=judged_rows)
-        # What the warning said, for a caller that reads the records rather than the warnings.
-        note = judged_rows_note(conf_level, self.n_components_, N, judged_rows)
-
-        max_outliers = max(1, N // 5)
-        alpha = 1 - conf_level
-
-        spe_outlier_idx, _ = detect_outliers_esd(spe_values.to_numpy(), max_outliers_detected=max_outliers, alpha=alpha)
-        t2_outlier_idx, _ = detect_outliers_esd(t2_values.to_numpy(), max_outliers_detected=max_outliers, alpha=alpha)
-
-        spe_flagged = set(spe_outlier_idx) | {int(i) for i in np.flatnonzero(spe_values.to_numpy() > spe_lim)}
-        above_t2_limit = t2_values.to_numpy() > t2_lim  # pragma: no mutate - > and >= tie only at the limit itself
-        t2_flagged = set(t2_outlier_idx) | {int(i) for i in np.flatnonzero(above_t2_limit)}
-
-        all_flagged = spe_flagged | t2_flagged
-        results = []
-        for i in all_flagged:
-            types = []
-            if i in spe_flagged:
-                types.append("spe")
-            if i in t2_flagged:
-                types.append("hotellings_t2")
-
-            spe_val = float(spe_values.iloc[i])
-            t2_val = float(t2_values.iloc[i])
-            # A degenerate limit carries no information about how severe an
-            # observation is, so it must not contribute to the ranking. A
-            # perfect fit gives spe_lim == 0, which used to raise
-            # ZeroDivisionError outright, and a limit at machine-epsilon scale
-            # produced impressive-looking severities that were ratios of
-            # floating-point noise. The ratio itself is scale-invariant (value
-            # and limit share units), so the guard is only against a limit of
-            # zero. Deliberately NOT an absolute epsilon, which would make
-            # severity depend on the units of the data. The T2 limit is
-            # positive, and infinite when A == N, where its ratio is 0 by itself.
-            severity = max(spe_val / spe_lim if spe_lim > 0.0 else 0.0, t2_val / t2_lim)
-
-            results.append(
-                {
-                    "observation": spe_values.index[i],
-                    "outlier_types": types,
-                    "spe": spe_val,
-                    "hotellings_t2": t2_val,
-                    "spe_limit": spe_lim,
-                    "hotellings_t2_limit": t2_lim,
-                    "severity": round(severity, 4),
-                }
-                | ({} if note is None else {"hotellings_t2_limit_note": note})
-            )
-
-        results.sort(key=lambda d: d["severity"], reverse=True)
-        return results
+    detect_outliers = _model_method(_detect_outliers)
 
     def _resample_fit(
         self,

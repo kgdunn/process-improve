@@ -73,7 +73,7 @@ def test_the_upset_batches_fall_outside_the_limits_of_a_model_that_never_saw_the
     fit = Variant("PCA", 3, x_columns=X_COLUMNS, excluded=UPSET).fit(ldpe)
     limits, last = fit.limits(0.95), fit.rows().loc[54]
     assert last["T2"] > limits["T2 new rows"] > limits["T2"]  # a row left out is a new row (#978)
-    assert last["SPE"] > limits["SPE"]
+    assert last["SPE"] > limits["SPE new rows"] > limits["SPE"]
 
 
 def test_an_excluded_row_has_no_influence_on_the_model() -> None:

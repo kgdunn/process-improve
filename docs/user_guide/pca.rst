@@ -267,15 +267,20 @@ across observations.
 Outlier Detection
 -----------------
 
-The ``detect_outliers()`` method combines two complementary approaches:
+A 95% limit has about 5% of the rows of clean data above it, so a row above a limit
+is not by itself an outlier. ``detect_outliers()`` judges the rows the model was fitted
+to all together: at ``conf_level=0.95`` its list is empty about 95% of the time when
+there is no outlier and the noise is close to normal, whatever the number of rows. Only
+large values count:
 
-1. **Statistical limits** - SPE and T² limits at a specified confidence level
-2. **Generalized ESD test** - the Extreme Studentized Deviate test on the SPE
-   and T² values, using their mean and standard deviation, for up to one fifth
-   of the observations
+1. **Hotelling's T²** against its limit for fitted rows, at a level that allows for the
+   number of rows.
+2. **SPE** by the generalized ESD (Extreme Studentized Deviate) test on its large side,
+   for up to one fifth of the observations. The test sets the largest aside one at a
+   time, so an outlier does not hide behind the spread it causes itself.
 
 Results are returned as a list of dicts sorted by severity (most severe
-first):
+first), each with the two limits for one row at the same level:
 
 .. code-block:: python
 

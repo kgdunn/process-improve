@@ -55,7 +55,7 @@ from ._common import (
     user_stacklevel,
 )
 from ._diagnostics import _t2_score_sd
-from ._limits import JudgedRows, spe_calculation
+from ._limits import JudgedRows, spe_calculation, spe_limit_for
 from ._limits import ellipse_coordinates as _ellipse_coordinates
 from ._limits import hotellings_t2_limit as _hotellings_t2_limit
 from ._nipals import internal_pls_nipals_fit_one_pc, nan_to_zeros, regress_a_space_on_b_row
@@ -546,7 +546,15 @@ class TPLS(RegressorMixin, BaseEstimator):
             names=names, y_names=tuple(n for g in self.quality_names for n in self.quality_names[g]),
             groups={g: tuple(self.material_names[g]) for g in self.material_names},
             block_names=tuple(f"{b}/{g}" for b, g in residual_blocks),
-            block_limits=tuple(float(self.spe_limit[b][g](conf_level)) for b, g in residual_blocks),
+            block_limits=tuple(
+                spe_limit_for(
+                    "new",
+                    typing.cast("pd.DataFrame", self.spe[b][g]).iloc[:, -1],  # a Series in D only
+                    self.hotellings_t2.iloc[:, -1],
+                    conf_level,
+                )
+                for b, g in residual_blocks
+            ),
             score_sd=_t2_score_sd(self.scaling_factor_for_scores.to_numpy()),
             t2_limit=float(self.hotellings_t2_limit(conf_level, judged_rows="new")),  # an input is a new row
             y_scale=np.concatenate([finite_or(self.preproc_["Y"][g]["scale"], 1.0) for g in self.quality_names]),

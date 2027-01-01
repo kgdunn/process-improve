@@ -69,7 +69,7 @@ Under each question is the chapter of the free textbook that explains the method
 | **How sure is this prediction?**<br>[Projection to latent structures](https://learnche.org/pid/latent-variable-modelling/projection-to-latent-structures/index) | `pls.prediction_interval(new)` |
 | **Which recipe hits my target?**<br>[Using a PLS model backwards](https://learnche.org/pid/latent-variable-modelling/projection-to-latent-structures/pls-model-inversion-and-the-orthogonal-space) | `model.invert(y_desired=20.9)` |
 | **Is the process in control?**<br>[Shewhart charts](https://learnche.org/pid/process-monitoring/shewhart-charts) | `cc = ControlChart(variant="xbar.no.subgroup"); cc.calculate_limits(y); cc.idx_outside_3S` |
-| **Did this batch stay on track?**<br>[Batch process monitoring](https://learnche.org/pid/product-development-product-improvement/batch-process-monitoring) | `BatchMonitor(model).fit(good).monitor(batch)` |
+| **Did this batch stay on track?**<br>[Batch process monitoring](https://learnche.org/pid/product-development-product-improvement/batch-process-monitoring) | `BatchMonitor(model, spe_judged_rows="new").fit(good).monitor(batch)` |
 
 ## Designed experiments in one call
 
