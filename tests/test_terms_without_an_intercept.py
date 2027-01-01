@@ -124,7 +124,7 @@ def test_the_analysis_of_variance_of_a_design_with_an_empty_cell() -> None:
     Each row is the comparison of two fits: the terms that do not contain the term, without it and with it.
     """
     runs = _with_an_empty_cell()
-    with pytest.warns(UserWarning, match="rank"):
+    with pytest.warns(RuntimeWarning, match="7 terms but rank 6"):
         found = analyze_experiment(runs, response_column="y", model="A*P+B", analysis_type="anova")
     rows = {row["source"]: row for row in found["anova_table"]}
     full = smf.ols("y ~ A*P + B", runs).fit()
