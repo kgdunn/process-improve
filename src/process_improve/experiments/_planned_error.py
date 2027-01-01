@@ -15,10 +15,20 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from process_improve.experiments._analyses.split_plot import combined_df
+from process_improve._linalg import safe_inverse
 
 #: Below this, a quantity that is of order 1 by its scale is rounding error: a stratum with no degrees of freedom left.
 _ROUNDING = 1e-8
+
+
+def combined_df(nus: np.ndarray) -> float:
+    """Return the denominator df of an F test from those of its independent directions (Fai and Cornelius, 1996)."""
+    if len(nus) == 1 or np.allclose(nus, nus[0], rtol=1e-8):
+        return float(np.mean(nus))
+    if np.any(nus <= 2):
+        return 2.0
+    expected = float(np.sum(nus / (nus - 2.0)))
+    return 2.0 * expected / (expected - len(nus))
 
 
 class SharedRuns:
@@ -38,7 +48,7 @@ class SharedRuns:
         # The run variance first: its groups are the runs themselves
         members = [np.eye(n_runs), *(np.eye(int(codes.max()) + 1)[codes] for codes, _ in shared)]
         covariance = members[0] + sum(ratio * z @ z.T for z, (_, ratio) in zip(members[1:], shared, strict=True))
-        weight = np.linalg.inv(covariance)
+        weight = safe_inverse(covariance, what="the covariance of the runs")
         self._weighted = [z.T @ weight for z in members]
         self._across = [[left @ z for z in members] for left in self._weighted]
         # tr(V_i V^-1 V_j V^-1) for each two variances: twice their expected information with no model taken out
@@ -53,7 +63,7 @@ class SharedRuns:
         ``tr(V_i O V_j O) - 2 tr(V_i V^-1 V_j O)``, which needs no product of two matrices of the size of the runs.
         """
         reached = [weighted @ columns for weighted in self._weighted]
-        covariance = np.linalg.inv(columns.T @ reached[0])
+        covariance = safe_inverse(columns.T @ reached[0], what="X'V^-1 X")
         slopes = [each @ covariance for each in reached]
         squares = [each.T @ slope for each, slope in zip(reached, slopes, strict=True)]
         lost = np.array(

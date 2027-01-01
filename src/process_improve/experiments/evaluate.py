@@ -219,7 +219,7 @@ class _EvalContext:
     def column_df(self, matrix: np.ndarray) -> np.ndarray:
         """Return the degrees of freedom of the error that tests each coefficient of a model with this matrix."""
         n, p = matrix.shape
-        if self.shared_runs is None or self.sigma_known or n <= p or np.linalg.matrix_rank(matrix) < p:
+        if self.shared_runs is None or self.sigma_known or n <= p or is_singular(self.information(matrix)):
             return np.full(p, self.error_df(n - p), dtype=float)
         error = PlannedError(self.shared_runs, matrix)
         return np.array([error.df(row[None])[0] for row in np.eye(p)])

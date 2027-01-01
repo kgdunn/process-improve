@@ -69,6 +69,7 @@ from patsy import (
 from patsy.builtins import C, Sum
 from scipy import optimize, stats
 
+from process_improve.experiments._planned_error import combined_df
 from process_improve.regression._variance_components import fit_variance_components
 
 from ._shared import is_block_term
@@ -89,16 +90,6 @@ _KR_ZERO, _KR_TWO_DF = 1e-10, 1e-2
 #: shadows a name in a formula, and ``C`` is a common factor name in designed experiments.
 _CODER, _SUM = "_pi_C", "_pi_Sum"
 _SUM_CODED = re.compile(rf"{_CODER}\((\w+), {_SUM}\)")
-
-
-def combined_df(nus: np.ndarray) -> float:
-    """Return the denominator df of an F test from those of its independent directions (Fai and Cornelius, 1996)."""
-    if len(nus) == 1 or np.allclose(nus, nus[0], rtol=1e-8):
-        return float(np.mean(nus))
-    if np.any(nus <= 2):
-        return 2.0
-    expected = float(np.sum(nus / (nus - 2.0)))
-    return 2.0 * expected / (expected - len(nus))
 
 
 class _WaldTests:
