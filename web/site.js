@@ -99,6 +99,7 @@ function footer() {
   foot.className = "foot site-foot";
   const nav = document.createElement("nav");
   nav.className = "foot__nav";
+  nav.lang = "en"; // also on a page in another language (fr/, it/, zh/)
   nav.setAttribute("aria-label", "Factorial's pages");
   const here = location.href.replace(/[?#].*$/, "").replace(/index\.html$/, "");
   SITE_LINKS.forEach((group, i) => {
