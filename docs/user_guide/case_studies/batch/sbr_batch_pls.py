@@ -339,7 +339,10 @@ def online_monitoring(trajectories: dict, quality: pd.DataFrame) -> tuple[BatchM
     """
     normal = normal_batches(trajectories)
     reference = BatchPLS(n_components=2).fit(normal, quality.loc[list(normal)])
-    monitor = BatchMonitor(reference, conf_level=MONITOR_CONF_LEVEL, spe_statistic="instantaneous").fit(normal)
+    # The page also counts the normal batches above these limits, and they are the ones the model was fitted to.
+    monitor = BatchMonitor(
+        reference, conf_level=MONITOR_CONF_LEVEL, spe_statistic="instantaneous", spe_judged_rows="fitted"
+    ).fit(normal)
     print(f"reference model on {len(normal)} batches; T2 limit {monitor.t2_limit_over_time_[0]:.2f} at every sample")
     alarms: dict[int, dict[str, int | None]] = {}
     for batch_id in FAULT_BATCHES:

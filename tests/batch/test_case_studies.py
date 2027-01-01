@@ -67,14 +67,18 @@ def sbr_reference(sbr_data) -> tuple[dict, BatchPLS]:
 def sbr_monitor_instantaneous(sbr_reference) -> BatchMonitor:
     """Per-sample limits from the normal batches, charting the per-interval (instantaneous) SPE."""
     normal, reference = sbr_reference
-    return BatchMonitor(reference, conf_level=SBR_CONF_LEVEL, spe_statistic="instantaneous").fit(normal)
+    return BatchMonitor(
+        reference, conf_level=SBR_CONF_LEVEL, spe_statistic="instantaneous", spe_judged_rows="fitted"
+    ).fit(normal)
 
 
 @pytest.fixture(scope="module")
 def sbr_monitor_cumulative(sbr_reference) -> BatchMonitor:
     """Fit the same limits, charting the SPE accumulated over every sample observed so far."""
     normal, reference = sbr_reference
-    return BatchMonitor(reference, conf_level=SBR_CONF_LEVEL, spe_statistic="cumulative").fit(normal)
+    return BatchMonitor(reference, conf_level=SBR_CONF_LEVEL, spe_statistic="cumulative", spe_judged_rows="fitted").fit(
+        normal
+    )
 
 
 def first_sustained_alarm(alarm: np.ndarray, run: int = ALARM_RUN) -> int | None:
