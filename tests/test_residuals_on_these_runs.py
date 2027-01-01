@@ -24,7 +24,8 @@ def _with_interactions(centres: int) -> np.ndarray:
 def test_the_statistic_is_scipy_s(n: int) -> None:
     values = np.random.default_rng(n).normal(size=(5, n)) ** 3
     by_scipy = [stats.shapiro(row).statistic for row in values]
-    np.testing.assert_allclose(1 - _not_normal(values, np.empty((n, 0))), by_scipy, rtol=1e-12)
+    # To the digits of scipy 1.15, whose normal quantiles hold nine; those of later releases agree to fifteen
+    np.testing.assert_allclose(1 - _not_normal(values, np.empty((n, 0))), by_scipy, rtol=1e-8)
     assert _shapiro_weights(n) @ _shapiro_weights(n) == pytest.approx(1, rel=1e-3)
 
 
