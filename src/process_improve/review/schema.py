@@ -6,8 +6,9 @@ Every statement in a review is one of three kinds, and the structure says which:
     Computed  a number a tool produced: the value and the id of the tool call
     judged    the reviewer's opinion: the plain text fields (reason, detail, consequence, action)
 
-So a number can only enter a review through ``Computed``, and ``check_review`` refuses a
-``Computed`` whose value is not in the output of the call it names.
+A number that a tool gave enters a review through ``Computed``, and ``check_review`` refuses a
+``Computed`` whose value is not in the output of the call it names. It reads no numbers in the
+plain text fields.
 
 Usage
 -----
@@ -32,11 +33,14 @@ import re
 import statistics
 import unicodedata
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
+
+from .readings import rounds_to
 
 #: The questions every review answers, in this order. One Check per id, always.
 CHECKS = {
@@ -192,12 +196,17 @@ class Check(Part):
 
 
 class Claim(Part):
-    """One number or result the document reports, and what the tools gave for it."""
+    """One number or result the document reports, and what the tools gave for it.
+
+    ``printed`` is the number itself, copied from the quotation with its sign, its limit and its percent sign:
+    ``6.60``, ``-3.2``, ``< 0.001``, ``94.5 %``. The checker compares it with the tool's.
+    """
 
     id: Id
     quantity: Name
     kind: Kind = "other"
     stated: Stated
+    printed: str | None = Field(default=None, min_length=1, max_length=40)
     recomputed: Computed | None = None
     status: ClaimStatus
     cause: Cause | None = None
@@ -418,8 +427,98 @@ def _computed_problems(review: Review, trace: dict[str, dict]) -> list[str]:
     return problems
 
 
-def _claim_problems(review: Review) -> list[str]:
-    """Return each claim whose status, cause and value do not go together."""
+def _tool_number(item: Computed, trace: dict[str, dict]) -> float | None:
+    """Return the number a computed value is of, with every digit the tool gave; None for a text, or a wrong value."""
+    if isinstance(item.value, str) or item.call not in trace or _value_problem(item, trace[item.call]["output"]):
+        return None
+    found = trace[item.call]["output"]
+    for k in item.key or places(item.value, found)[0]:
+        found = found[k]
+    return float(found)
+
+
+#: The kinds whose whole numbers are exact: 5300 may be a sum of squares of 5312, and 100 runs are not 96.
+_EXACT_KINDS = {"degrees_of_freedom", "design_property", "power", "other"}
+_RAISED = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-")
+_ONE_NUMBER = re.compile(
+    r"(?P<limit>[<>]=?)?\s*(?P<size>[-+]?\s?(?:\d{1,3}(?:[ ,]\d{3})+|\d*)(?:[.,]\d+)?)"
+    r"(?:(?:\s*[x×*·⋅]\s*10\s*\^\s*|(?<=\d)[eE])[({]?\s*(?P<power>[-+]?\d+)\s*[)}]?)?\s*(?P<percent>%)?"  # noqa: RUF001
+)
+_FALL = re.compile(
+    r"\b(?:low|fall|fell|drop|reduc|decreas|declin|less|down|minus|negativ|loss|lose|lost)", re.IGNORECASE
+)
+
+
+@dataclass(frozen=True)
+class _Printed:
+    """A number as a document prints it: its figures, with a point for the decimals, and what stands around them."""
+
+    figures: str
+    power: int = 0  # the power of ten it is multiplied by
+    limit: str = ""  # "<" or ">" where it is a limit
+
+    def rounds(self, got: float, *, exact: bool) -> bool:
+        """Whether ``got`` is this number, rounded; not ``exact``, the zeros that end a whole number may be rounding."""
+        got /= 10.0**self.power
+        if not exact:
+            return rounds_to(got, self.figures)
+        decimals = len(self.figures.partition(".")[2])
+        return abs(got - float(self.figures)) <= 0.5000001 * 10.0**-decimals
+
+    def holds(self, got: float) -> bool:
+        """Whether ``got`` is on the right side of the limit, and its rounding error past it."""
+        beyond = got / 10.0**self.power - float(self.figures)
+        return beyond <= 1e-9 if self.limit == "<" else beyond >= -1e-9
+
+
+def _readings_of(printed: str) -> list[_Printed]:
+    """Return the ways to read a number that was copied from a document; none where it is not one number in figures.
+
+    ``1,234`` is two numbers in two languages. A fraction, a word and a Roman numeral are not read.
+    """
+    raised = re.sub(r"(?<=\d)[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+", lambda found: "^" + found.group().translate(_RAISED), printed)
+    text = unicodedata.normalize("NFKC", raised).replace("−", "-").replace("≤", "<").replace("≥", ">")  # noqa: RUF001
+    text = re.sub(r"^([<>]=?\s*)?10\s*\^", r"\g<1>1x10^", text.strip())  # a power of ten alone
+    found = _ONE_NUMBER.fullmatch(text)
+    if not found or not re.search(r"\d", found["size"]):
+        return []
+    size = found["size"].replace(" ", "")
+    ways = dict.fromkeys([size.replace(",", ""), size.replace(",", ".")] if "," in size else [size])
+    return [_Printed(way, int(found["power"] or 0), (found["limit"] or "")[:1]) for way in ways if way.count(".") <= 1]
+
+
+def _comparison_problem(claim: Claim, got: float) -> str | None:
+    """Return why a claim's status is not what its two numbers say, or None when it is, or cannot be compared.
+
+    Whether a number is reproduced is a calculation, and not the reviewer's word. The two statuses leave a gap between
+    them, for a whole number that ends in zeros: 5300 is 5312 rounded to three figures, or is not it.
+    """
+    quoted, printed = claim.stated.text, claim.printed
+    if printed is None:
+        return f"give `printed`: the number recomputed, copied from {quoted!r}" if re.search(r"\d", quoted) else None
+    if _words(printed) not in _words(quoted):
+        return f"`printed` is {printed!r}, which is not in the quotation {quoted!r}: copy it from there"
+    # A tool gives a percentage as a fraction or as itself, and a document may print its sign in a heading.
+    values = {got, 100 * got} if re.search(r"%|per\s?cent", quoted, re.IGNORECASE) else {got}
+    ways = [(way, value) for way in _readings_of(printed) for value in values]
+    said = f"'{claim.status}', but the tool gives {got:.6g}, and the document prints {printed}"
+    if claim.status == "reproduced":
+        # A size may be told without its sign: a fall of 3.2.
+        sized = [(way, abs(value) if way.figures[0] not in "+-" else value) for way, value in ways]
+        exact = claim.kind in _EXACT_KINDS
+        if not ways or any(way.holds(size) if way.limit else way.rounds(size, exact=exact) for way, size in sized):
+            return None
+        return (
+            f"{said}. Copy the right number into `printed`, or run the tool in the document's units, or call it "
+            "'differs' with its cause"
+        )
+    a_fall = _FALL.search(quoted) and not any(way.figures[0] in "+-" for way, _ in ways)
+    same_number = any(not way.limit and way.rounds(value, exact=True) for way, value in ways)
+    return f"{said}: it is 'reproduced'" if same_number and not a_fall else None
+
+
+def _claim_problems(review: Review, trace: dict[str, dict]) -> list[str]:
+    """Return each claim whose status, cause and values do not go together."""
     problems = []
     confirmed = {d.id for d in review.reading.datasets if d.anchors or d.origin == "rebuilt"}
     for c in review.claims:
@@ -427,6 +526,9 @@ def _claim_problems(review: Review) -> list[str]:
             problems.append(f"claim {c.id}: a cause goes with every status but 'reproduced', and only with those")
         if c.status != "not_checked" and c.recomputed is None:
             problems.append(f"claim {c.id}: '{c.status}' needs the recomputed value")
+        got = _tool_number(c.recomputed, trace) if c.recomputed else None
+        if got is not None and c.status != "not_checked" and (problem := _comparison_problem(c, got)):
+            problems.append(f"claim {c.id}: {problem}")
         # The reading gate. A number that differs is the document's error only once the table is known to be
         # read right: without an anchor, a misread table and a wrong document look the same.
         if c.cause == "source_error" and c.recomputed and c.recomputed.data not in confirmed:
@@ -487,7 +589,7 @@ def check_review(review: Review, trace: dict[str, dict], document: str | None = 
         problems.append("checks: give each of the fixed checks once, in the fixed order")
     for dataset in review.reading.datasets:
         problems += anchor_problems(dataset)
-    problems += _computed_problems(review, trace) + _claim_problems(review) + _citation_problems(review, trace)
+    problems += _computed_problems(review, trace) + _claim_problems(review, trace) + _citation_problems(review, trace)
     order = [list(RATINGS).index(f.severity) for f in review.findings]
     if order != sorted(order):
         problems.append("findings: put the most serious first")

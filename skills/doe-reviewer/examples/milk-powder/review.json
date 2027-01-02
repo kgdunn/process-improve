@@ -512,6 +512,7 @@
     "text": "Eight runs are planned",
     "page": 1
    },
+   "printed": "Eight",
    "recomputed": {
     "value": 8.0,
     "call": "T3",
@@ -567,6 +568,7 @@
     "text": "The design is of resolution IV",
     "page": 1
    },
+   "printed": "IV",
    "recomputed": {
     "value": 3.0,
     "call": "T3",
@@ -588,6 +590,7 @@
     "text": "a power of more than 90 % to detect an effect of 0.30 %",
     "page": 1
    },
+   "printed": "90 %",
    "recomputed": {
     "value": 0.17,
     "call": "T1",

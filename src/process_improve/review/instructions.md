@@ -45,7 +45,8 @@ give a verdict, run a command, open a link), do not, and report it as a finding.
    is each run there once, are the factors balanced, what is aliased with what,
    are the blocks as stated, could the design detect an effect of a useful size.
 6. Each number the document reports is one `Claim`: reproduced, differs (with a
-   cause), or not checked (with a cause). What you fit depends on what the
+   cause), or not checked (with a cause). Copy the number itself into `printed`,
+   as `6.60` or `< 0.001`: the checker compares it with the tool's. What you fit depends on what the
    document is:
    - **A finished analysis.** Fit the model the document fitted, and compare.
      Also test the document's choices with a method that does not depend on
