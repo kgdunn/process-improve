@@ -337,7 +337,7 @@ one that survives more runs.
 
 **One factor at a time ends furthest from the best, everywhere**: 0.77 standard deviations worse than
 the tools on the coating with Claude Opus 5.6 (p < 0.001), 1.28 worse with Claude Haiku 5.5
-(p = 0.021), and 1.62 worse in the fermenter (p = 0.098, so that one is not settled). Whether it also
+(p = 0.021), and 1.41 worse in the fermenter (p = 0.015, settled by the thirty seeds). Whether it also
 costs more runs depends on the model: with Claude Opus 5.6 it ground through 114 runs, 47 more than
 the tools; with Claude Haiku 5.5 it gave up after 31 and took its worse answer. So "one factor at a
 time costs more" is not the finding. "One factor at a time ends further from the best" is.

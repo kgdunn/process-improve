@@ -93,7 +93,9 @@ CALLS: dict[str, tuple[str, Callable[[float], Any]]] = {
     "product_means": (
         "conf_level",
         lambda c: product_means(
-            pd.DataFrame({"product": ["p"] * 3, "attribute": ["sweet"] * 3, "score": [4.0, 5.0, 6.0]}),
+            pd.DataFrame(
+                {"panelist_id": list("abc"), "product": ["p"] * 3, "attribute": ["sweet"] * 3, "score": [4.0, 5.0, 6.0]}
+            ),
             conf_level=c,
         ),
     ),
