@@ -12,6 +12,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
 from process_improve.experiments import analyze_functional_experiment
 from tests.web._support import coded, edit_workbook, held_of, javascript, run_sheet, sheets_of, source
@@ -55,7 +56,8 @@ def test_the_maps_predict_the_curve_and_its_spread_as_the_library_does(api, held
     assert replicates.std(axis=0, ddof=1) == pytest.approx(bands["standard_error"].iloc[0], rel=1e-3)
     assert reply["runs"] == len(sheet)
     assert reply["components"][0]["kept"]
-    assert reply["t"] > reply["widening"] > 1
+    assert reply["critical"] == pytest.approx(bands["critical_value"].iloc[0])
+    assert reply["critical"] > reply["t"] > 1
 
 
 def test_a_run_without_its_curve_yet_and_a_confirmation_run_are_left_out(api, held):
@@ -157,3 +159,36 @@ def test_at_the_0_01_level_the_99_percent_band_rests_on_1000_replicates_as_the_l
     bands = fit.predict(point, n_bootstrap=1000, random_state=0, level=0.99)
     assert drawn["simultaneous"][1] == pytest.approx(bands["simultaneous_high"].iloc[0].tolist(), rel=1e-4)
     assert drawn["critical"] == pytest.approx(bands["critical_value"].iloc[0], rel=1e-4)
+
+
+def test_the_curves_of_runs_made_in_whole_plots_keep_the_plots(api):
+    """The plots were dropped, so a factor set 6 times was judged as if it had been set for each of the 18 runs."""
+    factors = [
+        {"name": "T", "low": 150, "high": 200, "units": "degC"},
+        {"name": "P", "low": 1, "high": 3, "units": "bar"},
+    ]
+    asked = {"design_type": "d_optimal", "factors": factors, "budget": 18, "hard_to_change": ["T"]}
+    held = held_of(api.ok("api_make_design", {**asked, "model_type": "interactions"}))
+    request = {**with_curves(held), "model": "main_effects"}
+    reply = api.ok("api_functional", request)
+    sheet = run_sheet(held)
+    plots = sheet["Whole plot"]
+    between = plots.nunique() - 2  # an average and T are estimated between the plots
+    assert reply["t"] == pytest.approx(stats.t.ppf(0.975, between))
+    assert reply["critical"] > reply["t"]
+    design = coded(sheet, held["spec"]["factors"]).assign(WholePlot=plots)
+    fit = analyze_functional_experiment(design, pd.DataFrame(request["curves"], columns=TIME), model=reply["formula"])
+    bands = fit.predict(pd.DataFrame([{"T": 0.5, "P": 0.0}]), n_bootstrap=200, random_state=0)
+    assert reply["critical"] == pytest.approx(bands["critical_value"].iloc[0])
+
+
+def test_the_curves_of_runs_in_rows_that_cross_columns_say_what_their_bands_leave_out(api):
+    low_high = {"T": (150, 200), "P": (1, 3), "F": (10, 20)}
+    factors = [{"name": name, "low": low, "high": high, "units": ""} for name, (low, high) in low_high.items()]
+    cells = [(row, column) for row in range(4) for column in range(4)]
+    runs = [[low_high["T"][r % 2], low_high["P"][c % 2], low_high["F"][(r // 2 + c // 2) % 2]] for r, c in cells]
+    plots = {"plot_rows": [r + 1 for r, _ in cells], "plot_columns": [c + 1 for _, c in cells]}
+    held = held_of(api.ok("api_make_design", {"design_type": "given", "factors": factors, "runs": runs, **plots}))
+    assert "Plot row" in held["columns"]
+    reply = api.ok("api_functional", {**with_curves(held), "model": "main_effects"})
+    assert any("plot rows that cross plot columns" in note for note in reply["notes"])

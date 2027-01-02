@@ -69,6 +69,12 @@ These summarize the information matrix :math:`X^\top X` for the fitted model.
 - ``a_optimality`` - :math:`\operatorname{trace}((X^\top X)^{-1})`, the sum of the
   coefficient variances (**lower** is better).  Reported alongside an
   ``a_efficiency`` score for parity with ``d_efficiency``.
+
+  The D-, A- and E-efficiencies are 100 for a design whose model columns are orthogonal with
+  entries of size 1. No design for a model with squares reaches that, none for a mixture in
+  proportions comes near it (a good one can score 4), and runs outside -1 to +1 change what it can
+  be. So they compare designs of the same model and coding, and do not grade one; for a mixture, and
+  for runs outside, a note says so. The G-efficiency keeps its meaning for every model.
 - ``e_optimality`` - the smallest eigenvalue of :math:`X^\top X`, the
   worst-estimated direction in parameter space (**higher** is better).
 - ``vif`` - variance inflation factor per term; how much each coefficient
@@ -355,14 +361,16 @@ power. A factor that uses up the whole plots has no error to be tested against, 
 ``None``, with a note. ``analyze_experiment`` with ``whole_plot`` fits the variances by REML, which
 with few whole plots often puts the one between them at zero. With four whole plots it then finds an
 effect less often than the F test, in 15 of 100 experiments against 19 in one example; with six
-or more the two agree.
+or more the two agree. In a small strip-plot design the REML test can also find an effect more
+often: in 41 of 100 experiments against 36, with 4 rows, 4 columns and a variance ratio of 0.25.
 
 The tests estimate sigma from the runs, on the residual degrees of freedom. When the
 analysis will be given sigma instead, from past records (``analyze_experiment``'s
 ``sigma``), pass ``sigma_known=True``: the test of each coefficient then reads the normal
 distribution, not the t, and a saturated design has a power too. A term of several columns is
 still tested whole on the residual, as the ANOVA tests it. The result records the choice under
-``power_sigma_known``, so a stored result says which test its powers are of.
+``power_sigma_known``, and under ``effect_power_sigma_known`` for the terms tested whole, where it is
+always ``False``: so a stored result says which test its powers are of.
 ``compare_designs`` and the ``"power_curve"`` plot take the same ``sigma_known``.
 
 ``replicates_for_power`` turns the question round: how many copies of the design does each
@@ -544,8 +552,9 @@ design region.  The sampling is fully controllable and seeded:
 
 The region **average** (I) is stable across seeds, but the region **maximum**
 (G) of a quadratic model is sensitive to the sample: the worst point can lie away
-from the corners, and a denser sample then finds higher worst-case values.  To tighten and reproduce the
-G estimate, raise ``n_samples`` and fix ``random_state``:
+from the corners, and a denser sample then finds higher worst-case values.  In a face-centred composite
+design of five factors the default sample finds a maximum 4 to 9% low. ``max_search="optimize"`` climbs
+from the sample's largest points to the maximum; a larger ``n_samples`` only tightens the estimate:
 
 .. code-block:: python
 

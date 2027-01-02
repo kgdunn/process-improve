@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import itertools
 import warnings
+from fractions import Fraction
 
 import numpy as np
 import pandas as pd
@@ -16,6 +17,7 @@ from patsy import build_design_matrices, dmatrix
 from scipy import stats
 
 from process_improve.experiments import Factor, evaluate_all, evaluate_design, generate_design
+from process_improve.experiments.design_measures import run_loss
 from process_improve.experiments.factor import DesignResult
 from process_improve.experiments.region import DesignRegion
 
@@ -456,7 +458,7 @@ class TestBlocks:
         blocked = evaluate_design(runs, model=formula, **asked)
         assert blocked["degrees_of_freedom"]["residual"] == left_out["degrees_of_freedom"]["residual"] - 1
         assert blocked["d_efficiency"] is not None
-        assert "notes" not in blocked  # neither rank deficient nor a component left out
+        assert set(blocked["notes"]) == {"d_efficiency"}  # neither rank deficient nor a component left out
 
     @pytest.mark.parametrize("response", ["Block", "RunOrder"])
     def test_a_response_named_block_or_run_order_is_not_in_the_model(self, response: str) -> None:
@@ -478,3 +480,66 @@ def test_power_is_for_an_anticipated_coefficient() -> None:
     # Coefficient 1 in a 2^3: c_jj = 1/8, so the noncentrality is 8; 4 residual df.
     expected = 1 - stats.ncf.cdf(stats.f.ppf(0.95, 1, 4), 1, 4, 8.0)
     assert power == pytest.approx(expected)
+
+
+# --------------------------------------------------------------------------- what the numbers are, and say they are
+_MIXTURE = pd.DataFrame(np.vstack([np.eye(3), (1 - np.eye(3)) / 2]), columns=["a", "b", "c"])
+_TWO_LEVEL = pd.DataFrame({"A": [-1.0, 1, -1, 1], "B": [-1.0, -1, 1, 1]})
+
+
+@pytest.mark.parametrize(
+    ("design", "model", "why"),
+    [
+        (_MIXTURE, "scheffe_quadratic", "a mixture in proportions"),
+        (_MIXTURE, "a + b + c + a:b + a:c + b:c - 1", "a mixture in proportions"),  # the same model, written out
+        (_MIXTURE, "a + b", "a mixture in proportions"),  # with c the slack
+        (pd.DataFrame({"A": [-2.0, 2, 0, 0], "B": [0.0, 0, -2, 2]}), "main_effects", "runs outside -1 to +1"),
+        (_TWO_LEVEL, "main_effects", None),
+        (_TWO_LEVEL.assign(Flow=[10, 20, 10, 20]), "A + B", None),  # no column of the model holds it
+        (_TWO_LEVEL.assign(Supplier=[1, 2, 2, 1]), "A + B + C(Supplier)", None),  # labels that are numbers
+    ],
+)
+def test_an_efficiency_whose_100_is_not_the_best_there_can_be_says_so(design, model, why) -> None:
+    """Four axial runs at 2 scored a D-efficiency of 159, and a good mixture design 4, with no word about either."""
+    found = evaluate_design(design, model=model, metric=["d_efficiency", "a_optimality", "e_optimality"])
+    notes = found.get("notes", {})
+    for metric in ("d_efficiency", "a_optimality", "e_optimality"):
+        assert (why in notes[metric]) if why else (metric not in notes)
+
+
+def test_the_determinant_keeps_its_digits_when_columns_are_nearly_collinear() -> None:
+    """Rounding gave the determinant of X'X the wrong sign for some of these designs, and no D-efficiency at all."""
+    rng, compared = np.random.default_rng(4), 0
+    for _ in range(40):
+        a, noise = rng.normal(size=(2, 12))
+        design = pd.DataFrame({"A": a * 1e-3, "B": (a + 3e-8 * noise) * 1e4})
+        found = evaluate_design(design, model="main_effects", metric=["d_efficiency", "information_matrix"])
+        if found["information_matrix"]["rank"] < 3 or found["d_efficiency"] is None:
+            continue  # too close for double precision: no efficiency at all
+        x = np.column_stack([np.ones(12), design])
+        exact = [[Fraction(float(value)) for value in row] for row in x]
+        (p, q, r), (_, s, t), (*_, u) = [[sum(row[i] * row[j] for row in exact) for j in range(3)] for i in range(3)]
+        expected = float(p * (s * u - t * t) - q * (q * u - r * t) + r * (q * t - r * s))
+        assert found["information_matrix"]["determinant"] == pytest.approx(expected, rel=1e-6)
+        compared += 1
+    assert compared > 5
+
+
+def test_the_power_of_a_whole_term_says_that_its_test_reads_no_known_sigma() -> None:
+    design = pd.DataFrame(list(itertools.product((-1.0, 1.0), "xyz")) * 2, columns=["A", "B"])
+    asked = {"model": "main_effects", "metric": "power", "effect_size": 1.0}
+    known = evaluate_design(design, sigma_known=True, **asked)
+    assert (known["power_sigma_known"], known["effect_power_sigma_known"]) == (True, False)
+    assert known["effect_power"] == evaluate_design(design, **asked)["effect_power"]
+
+
+def test_the_run_loss_ratio_is_that_of_the_d_criterion_and_not_of_the_efficiency() -> None:
+    """A user who checked the ratio against ``evaluate_design`` found N / (N - 1) between them."""
+    runs = np.vstack([list(itertools.product((-1.0, 1.0), repeat=3)), np.zeros((3, 3))])
+    found = run_loss(runs, ["numeric"] * 3, "main_effects")
+    worst = int(np.argmax(found["leverage"]))
+    whole, less = (
+        evaluate_design(pd.DataFrame(each, columns=list("ABC")), model="main_effects")["d_efficiency"]
+        for each in (runs, np.delete(runs, worst, axis=0))
+    )
+    assert less / whole == pytest.approx(found["worst_d_ratio"] * 11 / 10, abs=1e-4)

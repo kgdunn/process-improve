@@ -761,7 +761,7 @@ export function runLossLine(design, model) {
   if (design.survives_run_loss === null || design.survives_run_loss === undefined) return "";
   const what = MODELS[model] ?? "its model";
   if (design.survives_run_loss) {
-    return `If any one run is lost, the design still estimates ${what}; the worst loss leaves ${percentWords(design.worst_d_ratio)} of its D-efficiency.`;
+    return `If any one run is lost, the design still estimates ${what}; the worst loss leaves ${percentWords(design.worst_d_ratio)} of its D-criterion.`;
   }
   const n = design.critical_runs;
   const without = `without ${n === 1 ? "it" : "any one of them"} the design no longer estimates ${what}`;

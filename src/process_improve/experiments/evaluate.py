@@ -238,6 +238,15 @@ class _EvalContext:
         """Return ``X'X``, or ``X' V^-1 X`` when the runs share random effects (:func:`_random_effects_information`)."""
         return X.T @ X if not self.random_effects else _random_effects_information(X, self.random_effects)
 
+    def log_determinant(self) -> float:
+        """Return the natural log of the determinant of the information matrix, of a model the design can fit.
+
+        With ``X = QR`` it is that of ``R' (Q' V^-1 Q) R``, a product free of the units of the columns. The determinant
+        of ``X'X`` itself loses half of the digits, and for nearly collinear columns rounding can turn its sign.
+        """
+        q, r = np.linalg.qr(self.X)
+        return float(2 * np.log(np.abs(np.diag(r))).sum() + np.linalg.slogdet(self.information(q))[1])
+
     @property
     def patsy_data(self) -> dict[str, Any] | pd.DataFrame:
         """The design as patsy reads it: each categorical column carries its contrast."""
@@ -728,13 +737,30 @@ def _compute_d_efficiency(ctx: _EvalContext) -> dict[str, Any]:
     """D-efficiency: 100 * det(X'X)^(1/p) / N."""
     if ctx.is_singular:
         return {"d_efficiency": None, "note": ctx.no_fit_note}
-    sign, logdet = np.linalg.slogdet(ctx.XtX)
-    # X'X of full rank is positive definite, but it is in the factors' own units here: with columns of very
-    # different lengths that are also nearly collinear, rounding can turn the sign of its determinant.
-    if sign <= 0:
-        return {"d_efficiency": None, "note": "X'X has non-positive determinant."}
-    d_eff = 100.0 * np.exp(logdet / ctx.p) / ctx.N
-    return {"d_efficiency": float(d_eff)}
+    d_eff = 100.0 * np.exp(ctx.log_determinant() / ctx.p) / ctx.N
+    return {"d_efficiency": float(d_eff)} | _scale_note(ctx)
+
+
+#: How far past 1 a coded setting is outside the cube, and not rounding.
+_OUTSIDE = 1e-6
+
+
+def _scale_note(ctx: _EvalContext) -> dict[str, str]:
+    """Return the note on a D-, A- or E-efficiency of a mixture, or of runs outside the coded cube."""
+    numeric = ctx.design_df[ctx.factor_names].select_dtypes("number")
+    region = ctx.region.kind if isinstance(ctx.region, DesignRegion) else ""
+    blend = numeric.shape[1] > 1 and bool((numeric >= 0).all(axis=None) and np.allclose(numeric.sum(axis=1), 1))
+    infos = ctx.design_info.factor_infos.items()
+    as_numbers = {name for factor, info in infos if info.type == "numerical" for name in _names_in(factor.code)}
+    coded = numeric[[name for name in numeric if name in as_numbers]]
+    if ctx.is_scheffe or ctx.blending_terms or region.startswith("mixture") or blend:
+        reason = "a mixture in proportions cannot come near it"
+    elif (coded.abs() > 1 + _OUTSIDE).any(axis=None):
+        reason = "runs outside -1 to +1 change the most it can be"
+    else:
+        return {}
+    said = f"This efficiency is 100 for model columns that are orthogonal, with entries of size 1, and {reason}: "
+    return {"note": said + "compare designs of the same model and coding by it, and do not grade one design."}
 
 
 def _prediction_variance_at_points(X_points: np.ndarray, XtX_inv: np.ndarray) -> np.ndarray:
@@ -931,17 +957,16 @@ def _model_degree(design_info: DesignInfo, names: set[str]) -> int | None:
     return max(known, default=0) if len(known) == len(degrees) else None
 
 
+def _names_in(code: str) -> set[str]:
+    """Return every name and quoted text in the code of a formula's factor."""
+    parts = list(ast.walk(ast.parse(code, mode="eval")))
+    quoted = {part.value for part in parts if isinstance(part, ast.Constant) and isinstance(part.value, str)}
+    return quoted | {part.id for part in parts if isinstance(part, ast.Name)}
+
+
 def _model_names(design_info: DesignInfo) -> set[str]:
     """Return every name and quoted text in the model's formula: a factor that is not among them is in no column."""
-    found: set[str] = set()
-    for term in design_info.terms:
-        for factor in term.factors:
-            for part in ast.walk(ast.parse(factor.code, mode="eval")):
-                if isinstance(part, ast.Name):
-                    found.add(part.id)
-                elif isinstance(part, ast.Constant) and isinstance(part.value, str):
-                    found.add(part.value)
-    return found
+    return {name for term in design_info.terms for factor in term.factors for name in _names_in(factor.code)}
 
 
 def _polytope_moment_matrix(ctx: _EvalContext, region: DesignRegion) -> tuple[np.ndarray | None, str | None]:
@@ -1363,7 +1388,7 @@ def _compute_a_optimality(ctx: _EvalContext) -> dict[str, Any]:
     return {
         "a_optimality": trace,
         "a_efficiency": float(a_eff) if a_eff is not None else None,
-    }
+    } | _scale_note(ctx)
 
 
 def _compute_e_optimality(ctx: _EvalContext) -> dict[str, Any]:
@@ -1383,7 +1408,7 @@ def _compute_e_optimality(ctx: _EvalContext) -> dict[str, Any]:
     return {
         "e_optimality": min_eig,
         "e_efficiency": 100.0 * min_eig / ctx.N if ctx.N > 0 else None,
-    }
+    } | _scale_note(ctx)
 
 
 #: The largest natural log whose exponential is a finite float.
@@ -1406,8 +1431,8 @@ def _compute_information_matrix(ctx: _EvalContext) -> dict[str, Any]:
     ``max_abs_estimate_correlation``, and the number of pairs of terms whose estimates are
     correlated at all, ``n_correlated_pairs``.
     """
-    sign, logdet = np.linalg.slogdet(ctx.XtX)
-    estimable = sign > 0 and not ctx.is_singular
+    estimable = not ctx.is_singular
+    logdet = ctx.log_determinant() if estimable else -np.inf
     eigenvalues = np.linalg.eigvalsh(ctx.XtX)
     off_diagonal = ctx.XtX - np.diag(np.diag(ctx.XtX))
     scale = max(float(np.abs(ctx.XtX).max()), 1.0)
@@ -2071,7 +2096,7 @@ def _compute_power(ctx: _EvalContext) -> dict[str, Any]:
     at ``effect_size``: ``effect_power`` (or ``effect_power_curves``), keyed by term. That is
     the ANOVA's test, on the residual degrees of freedom whether sigma is known or not (a
     known sigma changes only the test of each coefficient), so a model with none tests no
-    term whole.
+    term whole. ``effect_power_sigma_known`` says so beside it, and is always False.
     """
     if ctx.is_singular:
         return {
@@ -2126,6 +2151,8 @@ def _compute_power(ctx: _EvalContext) -> dict[str, Any]:
                 for term in whole
             }
     result["power_sigma_known"] = bool(ctx.sigma_known)  # which test the powers are of: the normal, or the t
+    if whole:
+        result["effect_power_sigma_known"] = False  # the ANOVA's F test, whose error is always the residual's
     result.update(_power_note(ctx, {name: column_df[i] for i, name in terms} | term_df))
     if not ctx.is_scheffe:
         result.update(_power_alias_exposure(ctx, [name for _, name in terms]))
@@ -3839,7 +3866,8 @@ def evaluate_design(  # noqa: PLR0913
         How the region maximum of the prediction variance (in ``g_efficiency``) is found.
         ``"sample"`` (default) takes the largest value over the sample and the boundary
         points, so it falls short of the maximum, by more with more factors and fewer samples, and
-        the G-efficiency reads high. ``"optimize"`` then climbs from the best of those points by a
+        the G-efficiency reads high: in a composite design of five factors, whose maximum is at the middle of a
+        face of the cube, by 4 to 9%. ``"optimize"`` then climbs from the best of those points by a
         compass search inside the cube or the ball, so a maximum between the vertices is found
         rather than missed: the variance of a design's projection often peaks inside a face or an
         edge. Over a :class:`DesignRegion` it is the sample's maximum, and a note says so. The
