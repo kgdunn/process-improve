@@ -159,6 +159,42 @@ are not to be pooled.
 Each session stops at a limit in dollars, and its ``summary.json`` says what it cost, the runs of each
 round and the shortfall. The workflow needs the repository's secret ``DOE_STUDY_API_KEY``.
 
+The three processes a session can work in
+-----------------------------------------
+
+The benchmark's own cases (``--case "hardness (02), hypothesised"`` and the rest) are polynomials
+written in this repository, so an agent's score in them rests on a process its own authors chose. Two
+cases answer that, each a simulator written by people with no part in this study, each installed for
+the one command that needs it:
+
+``--case penicillin``
+    ``scripts/doe_penicillin.py``: a 230-hour fed-batch fermentation of a 100 m3 vessel, run by
+    `Penicillium <https://github.com/francesco-sartori/Penicillium>`__, a Python implementation of
+    IndPenSim validated against a published 100-batch data set. Eight factors; the response is the
+    penicillin harvested. A batch takes about a second, so the reference settings came from some 2000
+    batches: far more than a session's 150, but not so many that the reference is beyond question.
+
+``--case crystalliser``
+    ``scripts/doe_crystalliser.py``: a batch cooling crystallisation of potassium sulphate in a 5 m3
+    vessel, run by the population-balance model of `PC-Gym <https://github.com/MaximilianB2/pc-gym>`__,
+    published by Bhonsale et al. (*Ind. Eng. Chem. Res.* 2023). Seven factors: how much seed is charged
+    and how coarse it is, the temperatures the batch starts and ends at, how long the cooling takes, the
+    shape of the cooling curve, and how far above saturation the charge sits when it is seeded.
+
+The crystalliser was added for two reasons. The first is its response: **kilograms of dried crystal per
+hour of vessel time**. Crystal alone would be maximised by cooling as hard as the vessel allows, but
+hard cooling nucleates a cloud of fine crystals, and a fine cake filters slowly (its resistance rises
+as the square of the reciprocal of crystal size), so the vessel stands idle waiting for the filter.
+The best batch is therefore neither the fastest nor the one that makes the most crystal, and four of
+the seven factors have their best value inside their range rather than at an end of it. The second is
+cost: a batch takes about 30 ms, so ``scripts/doe_crystalliser_reference.py`` searches some 100,000 of
+them. The shortfall it measures is against settings an agent could not have found in 150 runs, not
+against a budget it was never given, which is the standing caveat on the penicillin case.
+
+The process model and its parameters are PC-Gym's. The vessel, the filter and the turnaround that turn
+its crystal into an hourly rate are this repository's, and every constant they use is named at the top
+of ``scripts/doe_crystalliser.py``.
+
 What the sessions on GitHub found
 ---------------------------------
 
