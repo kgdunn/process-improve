@@ -15,7 +15,7 @@ from scipy import stats
 
 from process_improve.experiments import analyze_experiment, compare_designs, evaluate_design
 from process_improve.experiments._analyses.split_plot import fit_crossed_reml, fit_reml
-from process_improve.experiments._planned_error import PlannedError, SharedRuns
+from process_improve.experiments._planned_error import PlannedError, SharedRuns, combined_df
 from process_improve.experiments.visualization.plots.registry import create_plot
 
 
@@ -124,6 +124,22 @@ def test_the_screening_study_counts_a_test_with_no_error_as_not_estimable() -> N
     linear = [found["hypotheses"][0] for found in (few, more)]
     assert [each["n_not_estimable"] for each in linear] == [1, 0]
     assert linear[1]["min_power"] == pytest.approx([_power(1, 1 / 6 + 1 / 24, 4)])
+    # The interaction of two factors that are both set once for each of four whole plots, beside those inside them
+    runs = pd.DataFrame(list(product((-1, 1), repeat=3)), columns=["W", "V", "A"])
+    runs["WholePlot"] = 2 * runs["W"] + runs["V"]
+    interaction = evaluate_design(runs, model="main_effects", **asked)["screening_power"]["hypotheses"][2]
+    assert (interaction["n_tests"], interaction["n_not_estimable"], interaction["status"]) == (3, 1, "estimable")
+
+
+def test_a_test_of_terms_from_two_strata_is_on_the_fewer_degrees_of_freedom() -> None:
+    """One direction on 2 and one on 10: the mean of an F distribution does not exist on 2, and the two are combined."""
+    runs = _split_plot()
+    planned = _planned(_matrix(runs, "W", "A", "B"), {"WholePlot": (runs["WholePlot"].to_numpy(), 1.0)})
+    assert planned.df(np.eye(4)[[1, 2]]) == pytest.approx([2.0])
+    assert planned.df(np.eye(4)[[2, 3]]) == pytest.approx([10.0])
+    assert combined_df(np.array([1.5, 10.0])) == 2.0
+    # The F distribution with the mean of the average of t squared on 6 and on 12: (6 / 4 + 12 / 10) / 2 = m / (m - 2)
+    assert combined_df(np.array([6.0, 12.0])) == pytest.approx(2 * 1.35 / 0.35)
 
 
 def test_a_screening_study_needs_no_fit_of_the_model_asked_for() -> None:
