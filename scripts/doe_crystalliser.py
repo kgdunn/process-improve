@@ -38,18 +38,24 @@ from typing import Any
 
 #: Each factor: what it is, its low and high, and its unit.
 FACTORS: dict[str, tuple[str, float, float, str]] = {
-    "seed_mass": ("Seed crystals charged with the batch", 0.5, 30.0, "g/L"),
+    "seed_mass": ("Seed crystals charged with the batch", 0.5, 100.0, "g/L"),
     "seed_size": ("Mean size of those seed crystals", 20.0, 300.0, "um"),
-    "start_temperature": ("Temperature the charge is seeded at", 35.0, 55.0, "C"),
-    "end_temperature": ("Temperature the batch is cooled to", 10.0, 30.0, "C"),
-    "batch_minutes": ("Minutes taken to cool from the one to the other", 40.0, 300.0, "min"),
+    "start_temperature": ("Temperature the charge is seeded at", 35.0, 70.0, "C"),
+    "end_temperature": ("Temperature the batch is cooled to", 5.0, 30.0, "C"),
+    "batch_minutes": ("Minutes the recipe asks the whole batch to take, the hold below included", 20.0, 300.0, "min"),
+    "hold_fraction": (
+        "Fraction of those minutes the batch sits at its start temperature before any cooling begins",
+        0.0,
+        0.7,
+        "",
+    ),
     "cooling_shape": (
         (
-            "Shape of the cooling curve: 1 cools at a steady rate, above 1 starts slow and ends fast, below 1 "
-            "the other way about"
+            "Shape of the cooling that follows the hold: 1 cools at a steady rate, above 1 starts slow and ends "
+            "fast, below 1 the other way about"
         ),
-        0.3,
-        3.0,
+        0.4,
+        2.5,
         "",
     ),
     "supersaturation": ("How far above saturation the charge sits when it is seeded", 0.0, 6.0, "g/L"),
@@ -63,6 +69,9 @@ TURNAROUND_MINUTES = 45.0
 #: Cake filtration: this many kg of crystal of this mean size takes this many minutes to filter. Resistance rises
 #: as the square of the reciprocal of crystal size (Kozeny-Carman), which is why fines are expensive.
 FILTER_KG, FILTER_SIZE_UM, FILTER_MINUTES = 200.0, 15.0, 90.0
+#: The most the jacket of a 5 m3 vessel can cool the batch [C/min]. A recipe may ask for more; it will not get it,
+#: and the batch then takes longer than the recipe says and is charged for the time it really took.
+MAX_COOLING = 0.8
 #: How much the nucleation and growth constants differ between feedstock lots: the run-to-run noise of the study.
 KINETICS_SPREAD = 0.22
 #: Crystal density [g/cm3] and volume shape factor, PC-Gym's own, used to turn a seed mass into a crystal count.
@@ -93,13 +102,38 @@ def _model(nucleation: float, growth: float) -> Any:  # noqa: ANN401 - PC-Gym's 
     return model
 
 
+def _profile(hot: float, cold: float, minutes: float, hold: float, shape: float) -> tuple[Any, Any]:
+    """Return the minutes and the temperatures the vessel really holds, given the recipe asked for.
+
+    The recipe sits at ``hot`` for the first ``hold`` of its ``minutes``, then follows a curve down to ``cold``
+    over what is left, steady at ``shape`` 1 and starting slow above it. The jacket can only carry so much heat
+    away, so the vessel follows that curve until the curve falls faster than ``MAX_COOLING``; from there it cools
+    as fast as it can, and the batch takes longer than the recipe asked. That is why a recipe cannot win by
+    asking for a crash cool: it is charged for the time the vessel really takes.
+    """
+    import numpy as np  # noqa: PLC0415 - kept beside the solver it is used with
+
+    # The vessel is no colder than the recipe asks and no colder than its jacket can make it, so it holds
+    # whichever of the two is the warmer, and never goes below the temperature the batch ends at.
+    step = minutes / PROFILE_STEPS
+    clock = np.arange(PROFILE_STEPS + 1) * step
+    cooling = np.clip((clock - hold * minutes) / max(minutes * (1 - hold), 1e-9), 0.0, 1.0)
+    asked = hot - (hot - cold) * cooling**shape
+    real = np.maximum(asked, hot - MAX_COOLING * clock)
+    if real[-1] <= cold + 1e-9:  # the jacket kept up: the batch ends when the recipe says
+        return clock, np.maximum(real, cold)
+    over = math.ceil((real[-1] - cold) / (MAX_COOLING * step))  # it did not: cool on at the most it can manage
+    tail = real[-1] - MAX_COOLING * step * np.arange(1, over + 1)
+    return np.arange(PROFILE_STEPS + 1 + over) * step, np.maximum(np.concatenate([real, tail]), cold)
+
+
 def crystallise(seed: int, settings: dict[str, float]) -> float:
     """Return the dried crystal one batch makes per hour of vessel time [kg/h], or nan if the batch failed.
 
     The solver and the simulator are imported here: the study's other cases do not need them installed.
     """
     hot, cold = settings["start_temperature"], settings["end_temperature"]
-    minutes, shape = settings["batch_minutes"], settings["cooling_shape"]
+    minutes, shape, hold = settings["batch_minutes"], settings["cooling_shape"], settings["hold_fraction"]
     if cold >= hot:  # a batch that does not cool makes nothing, and needs no solver to say so
         return math.nan
 
@@ -112,9 +146,11 @@ def crystallise(seed: int, settings: dict[str, float]) -> float:
     count = settings["seed_mass"] * 1e-3 / (SHAPE_FACTOR * CRYSTAL_DENSITY * size_cm**3)  # seed crystals per cm3
     charge = (_solubility(hot) + settings["supersaturation"]) / 1e3  # g/cm3
     start = [count * settings["seed_size"] ** power for power in range(4)] + [charge]
+    clock, curve = _profile(hot, cold, minutes, hold, shape)
+    took = float(clock[-1])
 
     def rate(elapsed: float, state: list[float]) -> list[float]:
-        temperature = hot - (hot - cold) * (elapsed / minutes) ** shape
+        temperature = float(np.interp(elapsed, clock, curve))
         # The published model takes the square root of the square of the supersaturation, so an undersaturated
         # solution would appear to grow crystals. Below saturation nothing happens, which is what it does.
         if state[4] * 1e3 <= _solubility(temperature):
@@ -122,7 +158,7 @@ def crystallise(seed: int, settings: dict[str, float]) -> float:
         return list(model([*state, 0.0, 0.0], [temperature]))[:5]
 
     try:
-        solved = solve_ivp(rate, (0.0, minutes), start, max_step=minutes / PROFILE_STEPS, rtol=1e-7, atol=1e-13)
+        solved = solve_ivp(rate, (0.0, took), start, max_step=took / PROFILE_STEPS, rtol=1e-7, atol=1e-13)
     except Exception:  # noqa: BLE001 - every way a batch can fail is the same to the experimenter
         return math.nan
     if not solved.success:
@@ -133,7 +169,7 @@ def crystallise(seed: int, settings: dict[str, float]) -> float:
     mean_size_um = first / zeroth
     made_kg = (charge - left) * VESSEL_LITRES  # g/cm3 of a litre is a kg
     filtering = FILTER_MINUTES * (made_kg / FILTER_KG) * (FILTER_SIZE_UM / mean_size_um) ** 2
-    return 60.0 * made_kg / (minutes + filtering + TURNAROUND_MINUTES)
+    return 60.0 * made_kg / (took + filtering + TURNAROUND_MINUTES)
 
 
 @dataclass(frozen=True)
@@ -182,8 +218,9 @@ class Lab:
         return {
             "process": "Batch cooling crystallisation of potassium sulphate in a 5 m3 vessel. You charge a "
             "solution at the temperature you choose, seed it with crystals of the mass and size you choose, and "
-            "cool it to the temperature you choose on the curve you choose. The batch is then filtered and the "
-            "vessel turned around, both of which take time the rate below is charged for.",
+            "hold it there as long as you choose, then cool it to the temperature you choose on the curve you "
+            "choose. The batch is then filtered and the vessel turned around, both of which take time the rate "
+            "below is charged for.",
             "factors": [
                 {"name": f.name, "low": f.low, "high": f.high, "units": f.units, "description": f.description}
                 for f in self.case.factors
@@ -191,8 +228,10 @@ class Lab:
             "response": RESPONSE,
             "goal": "maximize",
             "note": "Fine crystals filter slowly, so the batch that makes the most crystal is not the batch that "
-            "makes the most per hour. A batch occasionally fails and has no result; it is charged all the same. "
-            "Batches vary: two at the same settings differ by a few percent.",
+            f"makes the most per hour. The jacket cools no faster than {MAX_COOLING} C a minute, so a recipe that asks "
+            "for more simply takes longer than it asks for, and is charged for the time it really took. A batch "
+            "occasionally fails and has no result; it is charged all the same. Batches vary: two at the same "
+            "settings differ by a few percent.",
             "budget": self.budget,
             "runs_used": len(self.runs),
         }

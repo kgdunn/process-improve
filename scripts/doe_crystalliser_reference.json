@@ -1,0 +1,16 @@
+{
+ "rate": 126.21,
+ "settings": {
+  "seed_mass": 27.5378,
+  "seed_size": 300.0,
+  "start_temperature": 45.3656,
+  "end_temperature": 5.0,
+  "batch_minutes": 46.9368,
+  "hold_fraction": 0.7,
+  "cooling_shape": 2.5,
+  "supersaturation": 6.0
+ },
+ "how": "4096-point Sobol search, 8 batches each, then Nelder-Mead from its 16 best points, 12 batches each; the winner judged over the 200 batches a session's answer is judged over. this script",
+ "batches_at_most": 131968,
+ "searched_seconds": 1117
+}

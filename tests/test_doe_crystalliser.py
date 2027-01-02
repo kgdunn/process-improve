@@ -96,11 +96,15 @@ def test_a_batch_that_fails_has_no_result_and_is_charged(cry: ModuleType, lab) -
     assert made["runs_used"] == 1
 
 
+#: Larger than the high end of every factor, so a test of the range check does not break when a range is widened.
+OUTSIDE_ANY_RANGE = 1e6
+
+
 @pytest.mark.parametrize(
     ("runs", "says"),
     [
         ([{"seed_mass": 10.0}], "a number for every factor"),
-        ([{"seed_mass": 99.0}], "inside its range"),
+        ([{"seed_mass": OUTSIDE_ANY_RANGE}], "inside its range"),
         ([{"cooling_shape": math.nan}], "inside its range"),
         ([{}] * 6, "budget"),
     ],
@@ -127,7 +131,8 @@ def test_the_score_is_the_answer_s_own_rate_against_the_best_settings_found(cry:
 
 
 def test_an_answer_outside_the_ranges_is_judged_and_said_to_be_outside(cry: ModuleType, lab, best: dict) -> None:
-    lab.answer({"settings": middle(cry, seed_mass=99.0), "predicted": 1.0, "summary": ""})
+    assert all(high < OUTSIDE_ANY_RANGE for _w, _low, high, _u in cry.FACTORS.values())
+    lab.answer({"settings": middle(cry, seed_mass=OUTSIDE_ANY_RANGE), "predicted": 1.0, "summary": ""})
     assert cry.score(lab.log)["inside_ranges"] is False
 
 
@@ -159,6 +164,30 @@ def test_a_batch_that_does_not_cool_makes_nothing(cry: ModuleType) -> None:
     assert lowest["start_temperature"] > cry.FACTORS["end_temperature"][2], "every batch inside the ranges cools"
 
 
+def test_the_vessel_cools_no_faster_than_its_jacket_can(cry: ModuleType) -> None:
+    """A recipe may ask for a crash cool; it will not get one, and it is charged for the time the vessel took."""
+    asked, drop = 20.0, 55.0 - 10.0
+    clock, curve = cry._profile(55.0, 10.0, asked, 0.0, 1.0)
+    assert curve[-1] == pytest.approx(10.0), "the batch still reaches the temperature it was asked to reach"
+    assert clock[-1] == pytest.approx(drop / cry.MAX_COOLING, rel=0.02), "but it takes the jacket's own time"
+    assert clock[-1] > asked, "which is longer than the recipe asked for"
+    steps = [(curve[i] - curve[i + 1]) / (clock[i + 1] - clock[i]) for i in range(len(clock) - 1)]
+    assert max(steps) <= cry.MAX_COOLING + 1e-6, "and never faster than the jacket, anywhere in the batch"
+
+
+def test_a_recipe_the_jacket_can_keep_up_with_runs_in_the_time_it_asks_for(cry: ModuleType) -> None:
+    clock, curve = cry._profile(55.0, 10.0, 300.0, 0.0, 1.0)
+    assert clock[-1] == pytest.approx(300.0)
+    assert curve[-1] == pytest.approx(10.0)
+
+
+def test_the_hold_keeps_the_batch_at_its_start_temperature_before_any_cooling(cry: ModuleType) -> None:
+    clock, curve = cry._profile(50.0, 20.0, 200.0, 0.5, 1.0)
+    held = [c for t, c in zip(clock, curve, strict=True) if t < 100.0]
+    assert all(c == pytest.approx(50.0) for c in held), "nothing happens for the first half"
+    assert curve[-1] == pytest.approx(20.0)
+
+
 @pytest.mark.slow
 @pytest.mark.dataset
 def test_a_real_batch_runs_and_gives_a_rate_in_kilograms_an_hour(cry: ModuleType) -> None:
@@ -176,8 +205,8 @@ def test_cooling_the_same_charge_faster_makes_finer_crystals_and_so_a_lower_rate
     pytest.importorskip("pcgym")
     pytest.importorskip("scipy")
     settings = middle(cry, start_temperature=52.0, end_temperature=13.0, cooling_shape=2.0, seed_mass=6.0)
-    gentle = [cry.crystallise(s, {**settings, "batch_minutes": 120.0}) for s in range(40, 48)]
-    crashed = [cry.crystallise(s, {**settings, "batch_minutes": 40.0, "cooling_shape": 0.3}) for s in range(40, 48)]
+    gentle = [cry.crystallise(s, {**settings, "batch_minutes": 90.0, "hold_fraction": 0.4}) for s in range(40, 48)]
+    crashed = [cry.crystallise(s, {**settings, "batch_minutes": 300.0, "cooling_shape": 0.4}) for s in range(40, 48)]
     assert min(gentle) > max(crashed), "every gentle batch beat every crashed one"
 
 

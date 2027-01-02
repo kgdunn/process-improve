@@ -177,23 +177,35 @@ the one command that needs it:
 ``--case crystalliser``
     ``scripts/doe_crystalliser.py``: a batch cooling crystallisation of potassium sulphate in a 5 m3
     vessel, run by the population-balance model of `PC-Gym <https://github.com/MaximilianB2/pc-gym>`__,
-    published by Bhonsale et al. (*Ind. Eng. Chem. Res.* 2023). Seven factors: how much seed is charged
-    and how coarse it is, the temperatures the batch starts and ends at, how long the cooling takes, the
-    shape of the cooling curve, and how far above saturation the charge sits when it is seeded.
+    published by Bhonsale et al. (*Ind. Eng. Chem. Res.* 2023). Eight factors: how much seed is charged
+    and how coarse it is, the temperatures the batch starts and ends at, how long the recipe asks the
+    batch to take, how long it sits hot before any cooling begins, the shape of the cooling that
+    follows, and how far above saturation the charge sits when it is seeded.
 
 The crystalliser was added for two reasons. The first is its response: **kilograms of dried crystal per
 hour of vessel time**. Crystal alone would be maximised by cooling as hard as the vessel allows, but
 hard cooling nucleates a cloud of fine crystals, and a fine cake filters slowly (its resistance rises
-as the square of the reciprocal of crystal size), so the vessel stands idle waiting for the filter.
-The best batch is therefore neither the fastest nor the one that makes the most crystal, and four of
-the seven factors have their best value inside their range rather than at an end of it. The second is
-cost: a batch takes about 30 ms, so ``scripts/doe_crystalliser_reference.py`` searches some 100,000 of
-them. The shortfall it measures is against settings an agent could not have found in 150 runs, not
-against a budget it was never given, which is the standing caveat on the penicillin case.
+as the square of the reciprocal of crystal size), so the vessel stands idle waiting for the filter. The
+jacket is the other half of that: it carries away only so much heat a minute, so a recipe that asks for
+a crash cool does not get one, and the batch is charged for the time the vessel really took. The second
+reason is cost: a batch takes about 30 ms, so ``scripts/doe_crystalliser_reference.py`` searches some
+130,000 of them. The shortfall it measures is against settings an agent could not have found in 150
+runs, not against a budget it was never given, which is the standing caveat on the penicillin case.
 
-The process model and its parameters are PC-Gym's. The vessel, the filter and the turnaround that turn
-its crystal into an hourly rate are this repository's, and every constant they use is named at the top
-of ``scripts/doe_crystalliser.py``.
+The best settings it found make 126.2 kg/h against 46.8 kg/h in the middle of every range, a gain of 28
+run-to-run standard deviations. Two of the eight factors have their best value inside their range: the
+seed charge, at 28 g/L of the 0.5 to 100 allowed, and the temperature the batch is seeded at, 45 C of
+35 to 70. Both are genuine optima, with the rate falling away on either side. The other six sit at a
+limit: colder, coarser seed, more supersaturation and a longer hold are better as far as the ranges
+allow. The batch time reads as though it were interior, at 47 minutes of the 20 to 300 allowed, but it
+is not: the jacket needs 50.5 minutes for that batch's 40 C drop, so every recipe asking for less than
+that runs the same batch. The case is therefore not a gentle interior hill. What it asks of an agent is
+to find two interior optima, to work out which limits are worth pushing to, and to discover that asking
+for a faster batch than 50 minutes buys nothing.
+
+The process model and its parameters are PC-Gym's. The vessel, the jacket, the filter and the
+turnaround that turn its crystal into an hourly rate are this repository's, and every constant they use
+is named at the top of ``scripts/doe_crystalliser.py``.
 
 What the sessions on GitHub found
 ---------------------------------
