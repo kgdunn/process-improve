@@ -877,6 +877,18 @@ class TestResidualsInRunOrder:
         assert diag["run_order"]["serially_dependent"] is False
         assert "note" not in diag
 
+    def test_the_p_value_in_run_order_is_that_of_pure_noise_on_these_runs(self) -> None:
+        """Residuals of a small design are not independent, so twice 1/sqrt(N) is not a test at 5%."""
+        rng = np.random.default_rng(3)
+        df = _standard_order_runs("random")
+        found = _residual_diagnostics(df)["run_order"]
+        made = df.sort_values("RunOrder")[["A", "B", "C"]].to_numpy(dtype=float)
+        x = np.column_stack([np.ones(16), made])
+        e = rng.standard_normal((20_000, 16)) @ (np.eye(16) - x @ np.linalg.pinv(x))
+        r1 = np.abs(np.sum(e[:, 1:] * e[:, :-1], axis=1)) / np.sum(e**2, axis=1)
+        assert found["p_value"] == pytest.approx(np.mean(r1 >= abs(found["lag1_autocorrelation"])), abs=0.04)
+        assert _residual_diagnostics(_standard_order_runs("drift"))["run_order"]["p_value"] < 0.01
+
     def test_without_a_run_order_the_rows_order_is_kept_quietly(self) -> None:
         """No RunOrder column: durbin_watson as before, nothing checked in run order, and no note on every fit."""
         df = _standard_order_runs("drift")
@@ -886,6 +898,7 @@ class TestResidualsInRunOrder:
             "known": False,
             "lag1_autocorrelation": None,
             "std_error": None,
+            "p_value": None,
             "durbin_watson": None,
             "serially_dependent": None,
             "positions": None,
@@ -906,7 +919,7 @@ class TestResidualsInRunOrder:
 
     def test_residuals_without_spread_have_no_autocorrelation(self) -> None:
         """Residuals that are all the same leave r1 as 0/0: reported as None, with no note."""
-        found, note = _in_run_order(np.zeros(4), [2, 1, 4, 3])
+        found, note = _in_run_order(np.zeros(4), [2, 1, 4, 3], np.ones((4, 1)))
         assert found["known"] is True
         assert found["lag1_autocorrelation"] is None
         assert note is None

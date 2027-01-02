@@ -235,6 +235,11 @@ class Printed:
         return self.column.key
 
 
+#: A number as a document prints it. Neither part of a power is one: 10^-3 is not 10, and not -3. A star or a dagger
+#: raised after a number is a mark on it, as in 0.03^*.
+NUMBER = re.compile(r"(?<![\w.^])(?<!\^[-+−])[-+−]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?!\w|\^(?![*†‡])|\.\d)")  # noqa: RUF001
+
+
 def number(printed: str) -> float:
     """Return a printed number, with a hyphen or a typeset minus sign."""
     return float(printed.replace("−", "-").replace(" ", ""))  # noqa: RUF001

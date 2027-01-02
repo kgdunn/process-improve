@@ -266,7 +266,7 @@ def test_the_term_for_curvature_is_not_named_as_the_largest_effect() -> None:
     """The fit without a run is compared by its largest effect: a factor's, not that of the square for them all."""
     runs, rng = centred(factorial(4), 1), np.random.default_rng(12)
     results = 50 + 0.5 * np.array(runs)[:, 1] + rng.standard_normal(len(runs))
-    results[2] += 12
+    results[2] += 30
     reason = reviewed(table_of(runs, results, "IBCD"))["by_id"]["outliers"]["reason"]
     assert "Without row 3 the largest effect, of " in reason
     assert "I(" not in reason, "and a factor named I is no function of the formula"
@@ -798,8 +798,16 @@ def test_a_centre_run_far_off_is_named_by_its_row_at_the_grade_its_chance_gives(
 
 
 # --------------------------------------------------------------------------- lines drawn for the size of the design
+PAIRS = [
+    [pair[0] * (at == one) + pair[1] * (at == two) for at in range(3)]
+    for one, two in ((0, 1), (0, 2), (1, 2))
+    for pair in product((-1.0, 1.0), repeat=2)
+]  # a Box-Behnken design of three factors, without its centre runs
 SMALL = {
     "2^3": factorial(3),
+    "2^2 twice": factorial(2) * 2,
+    "central composite of 2": centred(factorial(2) + axial(2), 3),
+    "Box-Behnken of 3": centred(PAIRS, 3),
     "2^(4-1)": factorial(3, (0, 1, 2)),
     "2^(7-4)": factorial(3, (0, 1), (0, 2), (1, 2), (0, 1, 2)),
     "2^4": factorial(4),
@@ -807,7 +815,10 @@ SMALL = {
 }
 
 
-@pytest.mark.parametrize("name", SMALL)
+@pytest.mark.parametrize(
+    "name",
+    [pytest.param(name, marks=pytest.mark.slow) if name == "central composite of 2" else name for name in SMALL],
+)
 def test_a_random_order_is_called_one_at_least_19_times_in_20(name: str) -> None:
     """Of random orders of a 2^3, a fixed line on the correlation called 53% not random, and of a 2^(7-4) 97%."""
     runs, rng, draws = np.array(SMALL[name]), np.random.default_rng(3), 400
@@ -835,6 +846,13 @@ def test_a_random_order_is_called_one_at_least_19_times_in_20(name: str) -> None
         # Axial runs listed last, or first, hide the order of the others
         (centred(factorial(3) + axial(3), 3), "problem"),
         ([[0.0] * 3] * 3 + axial(3) + factorial(3), "problem"),
+        # Plans of several parts, each listed: no factor follows the order of all the runs, and they passed as random
+        (SMALL["central composite of 2"], "problem"),
+        (SMALL["Box-Behnken of 3"], "problem"),
+        (factorial(4) * 2, "problem"),
+        (factorial(3) * 2, "problem"),
+        (SMALL["2^2 twice"], "concern"),  # in 1 random order of 40
+        (factorial(4)[:8] + factorial(4)[:7:-1] + factorial(4)[1::2] + factorial(4)[::2], "ok"),
     ],
 )
 def test_runs_listed_in_standard_order_are_found_wherever_chance_does_not_list_them(runs: list, status: str) -> None:
@@ -844,9 +862,20 @@ def test_runs_listed_in_standard_order_are_found_wherever_chance_does_not_list_t
 
 
 def test_the_chance_of_a_listed_order_is_the_count_of_listed_orders() -> None:
-    chance, factor, one_way = rules._by_chance(rules.read(table_of(factorial(2))))
+    chance, factor, one_way, _ = rules._by_chance(rules.read(table_of(factorial(2))))
     assert (factor, one_way) == ("A", True)
     assert chance == pytest.approx(8 / 24, abs=0.03)
+
+
+def test_a_plan_of_several_parts_is_found_as_often_as_its_orders_are_counted() -> None:
+    """Of the 8! orders of a 2^2 and four axial runs: three parts in any order, and 8 of 24 orders of the corners."""
+    runs = np.array(factorial(2) + axial(2))
+    orders = np.random.default_rng(5).random((60_000, 8)).argsort(axis=1)
+    listed = rules._listed_in_parts(runs, orders)
+    assert listed.mean() == pytest.approx(6 * 8 * 2 * 2 / 40320, rel=0.15)
+    twice = np.array(factorial(1) * 2)  # -1, 1, -1, 1: 16 of the 24 orders have a pair and then the other pair
+    assert rules._listed_in_parts(twice, orders[:, :4].argsort(axis=1)).mean() == pytest.approx(16 / 24, abs=0.01)
+    assert not rules._listed_in_parts(np.array(factorial(3)), np.arange(8)[None]).any(), "a plan of one part is no such"
 
 
 def in_pairs(pairs: list[tuple[float, float]]) -> dict[str, Any]:
@@ -860,10 +889,10 @@ def test_blocks_of_two_runs_are_listed_only_when_every_block_goes_the_same_way()
     """Two runs are in order one way or the other, so each block by itself was always called listed."""
     rng = np.random.default_rng(4)
     made = in_pairs([(-1.0, 1.0) if rng.random() < 0.5 else (1.0, -1.0) for _ in range(40)])
-    chance, _, one_way = rules._by_chance(rules.read(made))
+    chance, _, one_way, _ = rules._by_chance(rules.read(made))
     assert not one_way
     assert chance > 0.05
-    chance, _, one_way = rules._by_chance(rules.read(in_pairs([(-1.0, 1.0)] * 40)))
+    chance, _, one_way, _ = rules._by_chance(rules.read(in_pairs([(-1.0, 1.0)] * 40)))
     assert one_way
     assert chance < 0.01
 
@@ -935,6 +964,53 @@ def test_two_runs_that_the_model_cannot_tell_apart_are_both_named() -> None:
     assert answer is not None
     assert answer.status == "problem"
     assert "Row 2 or row 4 of the table is out of line with the others, and the model cannot say" in answer.reason
+
+
+def test_the_runs_suspected_are_weighed_by_what_is_left_without_each() -> None:
+    """Box and Tiao's odds that a run is the one wrong, from a fit without it: the largest residual need not be its."""
+    rng = np.random.default_rng(6)
+    runs = np.array(centred(factorial(3, (0, 1, 2)), 3))
+    results = runs @ [3.0, 2.0, 0.0, 1.0] + rng.standard_normal(11)
+    results[2] += 6
+    x = np.column_stack([np.ones(11), runs])
+    table = pd.DataFrame(runs, columns=list("ABCD")).assign(y=results)
+    fit = analyze_experiment(table, response_column="y", model="main_effects", analysis_type="residual_diagnostics")
+    leverage = np.diag(x @ np.linalg.pinv(x))
+    left = np.array([sm.OLS(np.delete(results, at), np.delete(x, at, axis=0)).fit().ssr for at in range(11)])
+    odds = (1 - leverage) ** -0.5 * left ** (-5 / 2)
+    odds /= odds.sum()
+    found = rules._furthest(fit | {"model_summary": {"df_residual": 6}}).tied
+    assert found[:2] == (2, 5)  # a run and its mirror image, which the model cannot tell apart
+    np.testing.assert_allclose(odds[list(found)], np.sort(odds)[::-1][: len(found)])
+    assert odds[list(found)].sum() >= 0.95 > odds[list(found[:-2])].sum()
+
+
+def test_at_most_three_rows_are_named_of_the_many_that_may_be_wrong() -> None:
+    assert rules._which_row([4]) == ("Row 4", "")
+    assert rules._which_row([4, 7, 1])[0] == "Row 4 or row 7 or row 1"
+    which, unsure = rules._which_row([4, 7, 1, 9, 2])
+    assert which == "One row"
+    assert unsure == ", and the model cannot say which: rows 4, 7 and 1 are the likeliest of 5"
+
+
+@pytest.mark.slow
+def test_a_run_that_is_wrong_is_among_the_rows_suspected() -> None:
+    """With three centre runs beside a 2^(4-1), another was named in 2 of 10 tables, for an error of ten sigma."""
+    rng, runs, draws = np.random.default_rng(8), np.array(centred(factorial(3, (0, 1, 2)), 3)), 200
+    called = missed = 0
+    for _ in range(draws):
+        wrong = int(rng.integers(8))
+        results = runs @ rng.normal(0, 2, 4) + rng.standard_normal(11)
+        results[wrong] += 10
+        table = pd.DataFrame(runs, columns=list("ABCD")).assign(y=results)
+        fit = analyze_experiment(
+            table, response_column="y", model="main_effects", analysis_type=["effects", "residual_diagnostics"]
+        )
+        found = rules._furthest(fit)
+        called += found.status != "ok"
+        missed += found.status != "ok" and wrong not in found.tied
+    assert called > draws / 3
+    assert missed <= 0.05 * called + 3 * np.sqrt(0.05 * 0.95 * called)
 
 
 @pytest.mark.slow

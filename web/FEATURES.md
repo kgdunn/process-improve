@@ -1582,7 +1582,7 @@ What a careful reader, or an organization, asks before using a tool.
     an undo and the project file; where another reading of the file gives other row ids they are
     dropped, and the page says so. The app does not link to it yet ([#1227](https://github.com/kgdunn/process-improve/issues/1227)).
 - **[Second opinion](second-opinion/).** A second opinion on a designed experiment: its
-  design, its power, every number it prints and each conclusion. Send in a report of your
+  design, its power, the numbers it prints and its conclusions. Send in a report of your
   own, open one of three stored examples, or run the reviewer skill on your own computer. A
   report is read by the reviewer, a skill of process-improve that a language model runs, and
   the page says so. A table of runs is reviewed by fixed rules on your device, with no
@@ -1607,8 +1607,10 @@ What a careful reader, or an organization, asks before using a tool.
     of fit, the residuals, and a run far out of line, which is fitted again without that run.
     The lines that the order of the runs, the residuals and a run out of line are judged by depend on
     the size of the design: each is the chance that a sound table of these runs and this model looks as
-    bad. The order made is compared with 4000 random orders of the same runs. The largest residual is
-    judged by its t distribution, for all the runs of all the responses at once. Where the runs are too
+    bad. The order made is compared with 4000 random orders of the same runs, and so is a plan listed one
+    part after another, such as a Box-Behnken design or a factorial made twice. The largest residual is
+    judged by its t distribution, for all the runs of all the responses at once. Where the model cannot say
+    which run is the wrong one, the review says so and names the three likeliest at most. Where the runs are too
     few to tell, as when the model leaves fewer than 5 degrees of freedom, the review says so and does not
     say that all is well. A two-level design with as many terms as runs has its effects judged against one
     another by Lenth's method, when they are more than three.
@@ -1627,8 +1629,9 @@ What a careful reader, or an organization, asks before using a tool.
     duplicate do not raise a doubt by themselves. Where the runs cannot show whether the spread is
     even, as with every setting made twice and a term for each, the review does not call it even.
     Each calculation is a row of the table that says why it is made. A report on the same runs
-    is optional: each effect, coefficient, standard error, t ratio and p-value it prints in a
-    table, and each number of the fit in a sentence, is compared with what the tools compute. A
+    is optional: each effect, coefficient, standard error, t ratio and p-value of a table that the
+    rules can read is compared with what the tools compute. A number in a sentence counts only where it
+    agrees with the fit. A
     table that lists some terms of the model is compared with a fit of those terms, as a report
     of a reduced model prints. The review counts three kinds apart. Numbers that are the fit's.
     Numbers that are the fit's by one reading of their whole column. The column's own heading
@@ -1678,10 +1681,11 @@ What a careful reader, or an organization, asks before using a tool.
     calculations so far until the review ends. One tab makes a review: a copy of the tab leaves
     it to the first. If Python stops in the browser, it is started again and asked once more; the
     review stops when it keeps failing. A tool that draws a chart installs what it draws with
-    the first time it is called, and the status line says so. A review that its check refuses is
+    the first time it is called, and the status line says so. The check compares each number the review quotes with the one the tools gave, so the reviewer
+    cannot call a number reproduced that is not. A review that its check refuses is
     corrected part by part, not written again whole, and the status line names the part. The
     review is drawn when it passes its check, with its verdict, a button that opens the runs in Factorial, the Python code that
-    reproduces every number, and the record of the calls to keep. The button names each factor whose units had
+    reproduces every computed number, and the record of the calls to keep. The button names each factor whose units had
     to be worked out, or are not known, from what the review recorded. A document with no designed
     experiment in it, a production schedule for one, gets a short review headed "No designed
     experiment to review": no tool is run, and the table of calculations says so. The review's headline is drawn in
@@ -1694,7 +1698,7 @@ What a careful reader, or an organization, asks before using a tool.
     said so in the headline, in ochre. An address has one review a
     day. One that ended with no review is given back, twice a day at most, and always when the
     language model never answered: the page then says
-    that you can ask for a new code and send the report again. Nothing of the report is kept. A box, "Keep
+    that you can ask for a new code and send the report again. The site keeps nothing of the report. A box, "Keep
     me up to date", is not ticked until you tick it: we then keep your email address, and nothing else, to
     tell you when Second opinion changes; a backup keeps it 30 days after you come off the list. An address that has had its review of the day is told so when it asks for its code, under the
     address, and is mailed no code. Between the two lists and the form, a shaded box folded to one line says how many reviews were

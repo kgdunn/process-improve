@@ -61,6 +61,7 @@ from process_improve.experiments.designs_mixture_process import (
 )
 
 from . import calls, readings
+from .readings import NUMBER
 from .schema import CHECKS, same
 
 #: Where each rule draws its lines: at or past the first number a concern, at or past the second a problem.
@@ -80,6 +81,7 @@ ORDERS = 4000  # the random orders of the runs that the order made is compared w
 MOST_RESPONSES = 5
 MOST_CLAIMS = 120
 MOST_REDUCED = 5  # the tables of a report whose own model is fitted
+NAMED_MOST = 3  # the rows named where a model cannot say which run is out of line
 QUOTED_MOST = 300  # a quotation's longest length in a review
 #: The names the tools keep for themselves: the block of a run, and its place in the order the runs were made.
 KEPT_NAMES = {"Block", "RunOrder"}
@@ -762,8 +764,38 @@ def _listed(groups: list[np.ndarray]) -> bool:
     )
 
 
-def _by_chance(runs: Runs) -> tuple[float, str, bool]:
+def _plan_parts(settings: np.ndarray, orders: np.ndarray) -> tuple[np.ndarray, int]:
+    """Return the part of the plan that each run is of, for each order of the runs, and the number of the parts.
+
+    The runs that have the same factors at their middle are a part: the corners of a central composite design, its
+    axial runs on one factor, or the four runs of a Box-Behnken design on two factors. A plan made twice has each
+    part twice, and a run is of the second when its settings were run before. ``orders`` holds the runs in the
+    order made, one order to a row.
+    """
+    shape = np.unique(np.isclose(settings, 0), axis=0, return_inverse=True)[1].reshape(-1)
+    setting = np.unique(settings.round(9), axis=0, return_inverse=True)[1].reshape(-1)[orders]
+    earlier = np.zeros_like(orders)
+    for one in range(setting.max() + 1):
+        here = setting == one
+        earlier += np.where(here, np.cumsum(here, axis=1) - 1, 0)
+    found = earlier * (shape.max() + 1) + shape[orders]
+    return found, len(np.unique(found[0]))
+
+
+def _listed_in_parts(settings: np.ndarray, orders: np.ndarray) -> np.ndarray:
+    """Return whether each order of the runs lists a plan of several parts, one part after another, by its settings."""
+    parts, count = _plan_parts(settings, orders)
+    together = np.sum(np.diff(parts, axis=1) != 0, axis=1) == count - 1  # no part is left and taken up again
+    for at in np.flatnonzero(together):
+        groups = np.split(settings[orders[at]], np.flatnonzero(np.diff(parts[at])) + 1)
+        together[at] = all(_listed([group]) for group in groups)
+    return together if count > 1 else np.zeros(len(orders), dtype=bool)
+
+
+def _by_chance(runs: Runs) -> tuple[float, str, bool, bool]:
     """Return how often a random order follows the settings as closely, which factor does, and if it goes one way.
+
+    The last is whether the runs are instead listed part by part, and no one factor follows them.
 
     A factor of a small design follows a random order closely more often than not: in 8 runs the largest correlation of
     three factors with the order is 0.5 or more in half of all random orders. So the order made is compared with random
@@ -806,7 +838,12 @@ def _by_chance(runs: Runs) -> tuple[float, str, bool]:
     elif 0 < cube.sum() < len(cube) and _listed(in_order(made, cube)):
         alone = chance_listed(cube)  # of a few such runs a random order is often listed, and that says nothing
         chance = min(chance, alone) if alone <= LIMITS["run_order"][0] else chance
-    return chance, runs.names[factor], factor in one_way
+    # shortcut: the parts of a plan are looked for in a table with no blocks; look in each block when that is met
+    if len(np.unique(blocks)) == 1 and _listed_in_parts(settings, made.argsort()[None])[0]:
+        by_part = float((1 + _listed_in_parts(settings, orders.argsort(axis=1)).sum()) / (1 + ORDERS))
+        if by_part <= LIMITS["run_order"][0] and by_part < chance:
+            return by_part, runs.names[factor], False, True
+    return chance, runs.names[factor], factor in one_way, False
 
 
 def _rows_of(runs: Runs, response: str) -> list[int]:
@@ -1055,7 +1092,7 @@ def _order(runs: Runs, trend: dict[str, Any], call: str) -> Answer:
         return Answer(
             "cannot_tell", "With a factor that is not a number, no rule compares the settings with the run order."
         )
-    chance, factor, one_way = _by_chance(runs)
+    chance, factor, one_way, in_parts = _by_chance(runs)
     name, status = runs.heading(factor), _level(chance, LIMITS["run_order"], under=True)
     if one_way and status == "ok":
         status = "cannot_tell"
@@ -1068,7 +1105,10 @@ def _order(runs: Runs, trend: dict[str, Any], call: str) -> Answer:
         f"a drift over the runs would look like an effect of {name}.",
     }[status]
     cited: tuple[dict[str, Any], ...] = ()
-    if matrix:  # the tool leaves it out where the factors and their interactions are more than 100 terms
+    if in_parts:
+        words = "The runs are listed by their settings, one part of the plan after another, as in a table in standard "
+        words += "order: that is the order of a plan, and not one drawn at random."
+    elif matrix:  # the tool leaves it out where the factors and their interactions are more than 100 terms
         row, order = terms.index(factor), terms.index("RunOrder")
         found = _said(matrix[row][order])
         closest = f"The closest is {name}, with a correlation of {found}."
@@ -1279,13 +1319,14 @@ def _residuals(name: str, fit: Fit, call: str, responses: int = 1) -> Answer | N
     if "shapiro_wilk" in checks and (checks["shapiro_wilk"] or {}).get("statistic") is None:
         said = "The model fits every run exactly, so its residuals say nothing of the noise."
         return Answer("cannot_tell", f"{name}: {said}")
-    here, serial = "residual_diagnostics", checks.get("run_order") or {}
+    here = "residual_diagnostics"
     doubts, cited = [], []
     # The p-value of a test on these runs: the published one of Shapiro and Wilk is for independent values, and the
     # residuals of a small design are not.
     tests = {
         "shapiro_wilk": ("p_value_by_simulation", "they are not close to normal"),
         "breusch_pagan": ("p_value", "their spread changes with the factors"),
+        "run_order": ("p_value", "they depend on one another in run order"),
     }
     given = {test: (checks.get(test) or {}).get(key) for test, (key, _) in tests.items()}
     made = {test: float(p_value) for test, p_value in given.items() if isinstance(p_value, int | float)}
@@ -1294,16 +1335,17 @@ def _residuals(name: str, fit: Fit, call: str, responses: int = 1) -> Answer | N
         if p_value < P_VALUE / (len(made) * responses):
             doubts.append(tests[test][1])
             cited.append(_cited(p_value, call, here, test, tests[test][0]))
-    if serial.get("serially_dependent") is True:
-        doubts.append("they depend on one another in run order")
-        cited.append(_cited(serial["lag1_autocorrelation"], call, here, "run_order", "lag1_autocorrelation"))
     if doubts:
         return Answer(
             "concern", f"{name}: the residuals raise {len(doubts)} doubt(s): {', and '.join(doubts)}.", tuple(cited)
         )
     # A test the runs cannot give, as of the spread with every setting run twice and a term for each, says nothing.
-    subjects = {"shapiro_wilk": "normal noise", "breusch_pagan": "an even spread"}
-    passed = [subjects[test] for test in made] + (["independence in run order"] if serial.get("known") else [])
+    subjects = {
+        "shapiro_wilk": "normal noise",
+        "breusch_pagan": "an even spread",
+        "run_order": "independence in run order",
+    }
+    passed = [subjects[test] for test in made]
     if _few(fit) or not passed:
         few = _few(fit) or "no test can be made on these runs"
         return Answer("cannot_tell", f"{name}: {few} to tell by its residuals whether the noise is normal or even.")
@@ -1345,9 +1387,25 @@ class Furthest:
     status: str
     at: int  # the run with the largest externally studentized residual
     chance: float  # that one of the runs of a sound table has a residual as large, for one of its responses
-    tied: tuple[
-        int, ...
-    ] = ()  # the runs with a residual of that size: in some designs two runs have it, whatever they gave
+    tied: tuple[int, ...] = ()  # the runs of which one is out of line, in 95 of 100 cases: see ``_suspects``
+
+
+def _suspects(judged: list[tuple[float, int]], leverage: list[float], freedom: int) -> tuple[int, ...]:
+    """Return the runs that hold 95% of the chance to be the one out of line, if one is; the likeliest first.
+
+    In a small design a wrong result moves the residuals of other runs too, and the largest can be another run's: with
+    the four factors of a 2^(4-1) and three centre runs, in 2 of 10 tables with a run wrong by ten times the noise.
+    The chance of a run is that of Box and Tiao (1968, Biometrika 55, 119-129) with the shift of the run unknown: it
+    rises as the sum of squares that is left without the run falls, and as its leverage rises.
+    """
+    sizes = np.array([value for value, _ in judged])
+    log_odds = (freedom - 1) / 2 * np.log1p(sizes**2 / (freedom - 1))
+    if leverage:
+        log_odds -= 0.5 * np.log(1 - np.array([leverage[at] for _, at in judged]))
+    chances = np.exp(log_odds - log_odds.max()).round(9)  # two runs of one size in the order of the table
+    order = np.argsort(-chances, kind="stable")
+    enough = int(np.searchsorted(np.cumsum(chances[order]) / chances.sum(), 0.95))
+    return tuple(judged[place][1] for place in order if chances[place] >= chances[order[enough]])
 
 
 def _furthest(fit: Fit, responses: int = 1) -> Furthest | None:
@@ -1367,8 +1425,18 @@ def _furthest(fit: Fit, responses: int = 1) -> Furthest | None:
     size, at = worst
     judged = _judged(fit, "externally_studentized_residuals")
     chance = 2 * len(judged) * responses * float(stats.t.sf(size, freedom - 1))
-    tied = tuple(run for value, run in judged if math.isclose(abs(value), size, rel_tol=1e-6))
+    finite = [(value, run) for value, run in judged if abs(value) < math.inf]
+    tied = _suspects(finite, fit["residual_diagnostics"].get("leverage") or [], freedom)
     return Furthest(_level(chance, LIMITS["out_of_line"], under=True), at, min(chance, 1.0), tied)
+
+
+def _which_row(rows: list[int]) -> tuple[str, str]:
+    """Name the row that is out of line, and say when the model cannot tell which of several it is."""
+    if len(rows) <= NAMED_MOST:
+        each = " or row ".join(map(str, rows))
+        return f"Row {each}", ", and the model cannot say which of them" if len(rows) > 1 else ""
+    likeliest = _and([str(row) for row in rows[:NAMED_MOST]])
+    return "One row", f", and the model cannot say which: rows {likeliest} are the likeliest of {len(rows)}"
 
 
 def _outliers(
@@ -1401,14 +1469,13 @@ def _outliers(
     far, where = max(_judged(fit, "cooks_distance"), default=(0.0, None))
     rows = _rows_of(runs, response)
     row = rows[found.at]
-    which = " or row ".join(str(rows[at]) for at in found.tied)
-    each = ", and the model cannot say which of them" if len(found.tied) > 1 else ""
+    which, unsure = _which_row([rows[at] for at in found.tied])
     status = "cannot_tell" if found.status == "ok" and _few(fit) else found.status
     words = {
         "ok": "No run is out of line",
         "cannot_tell": f"{_few(fit)} to tell one run from the others",
-        "concern": f"Row {which} of the table stands apart from the others{each}",
-        "problem": f"Row {which} of the table is out of line with the others{each}",
+        "concern": f"{which} of the table stands apart from the others{unsure}",
+        "problem": f"{which} of the table is out of line with the others{unsure}",
     }[status]
     words = f"{runs.heading(response)}: {words}. The largest externally studentized residual is {_said(residual)}"
     cited = [_cited(residual, call, here, "externally_studentized_residuals", found.at)]
@@ -1516,9 +1583,6 @@ def _fit_checks(
 
 
 # --------------------------------------------------------------------------- a document's numbers
-#: A number as a document prints it. Neither part of a power is one: 10^-3 is not 10, and not -3. A star or a dagger
-#: raised after a number is a mark on it, as in 0.03^*.
-NUMBER = re.compile(r"(?<![\w.^])(?<!\^[-+−])[-+−]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?!\w|\^(?![*†‡])|\.\d)")  # noqa: RUF001
 SENTENCE = re.compile(r"[^.!?\n]*(?:\.\d[^.!?\n]*)*[.!?]?")
 #: The words a document uses for each statistic of a fit, and the kind of number it is.
 STATISTICS = {
@@ -1742,7 +1806,7 @@ def _against(numbers: list[readings.Printed], call: str, fit: Fit, runs: Runs, r
         printed = numbers[at]
         statistic = "Effect" if printed.key == "effects" else printed.key.replace("_", " ").capitalize()
         claim: dict[str, Any] = {"quantity": f"{statistic} of {printed.row} on {runs.heading(response)}"[:120]}
-        claim |= {"kind": STATISTICS[printed.key][1], "stated": {"text": printed.line[:QUOTED_MOST]}}
+        claim |= {"kind": STATISTICS[printed.key][1], "stated": {"text": _quoted(printed.line, printed.cell)}}
         given_as = {"call": call, "key": place, "data": "D1"}
         note = notes[at]
         exact = readings.number(printed.cell)

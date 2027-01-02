@@ -162,6 +162,55 @@ def test_a_checked_number_carries_its_recomputed_value(review: dict, calls: list
     assert any("'reproduced' needs the recomputed value" in p for p in problems(review, calls))
 
 
+@pytest.mark.parametrize(
+    ("printed", "status", "refused"),
+    [
+        ("an effect of 6.00", "reproduced", False),
+        ("an effect of 6.60", "reproduced", True),  # the false word that passed
+        ("an effect of 6.00", "differs", True),  # and the other one
+        ("an effect of 6.60", "differs", False),
+        ("an effect of 5.9", "reproduced", True),  # 6.0 to the decimals printed
+        ("six newton", "reproduced", False),
+        ("a fall of -6.0", "reproduced", True),  # a sign that is printed counts
+        ("below 6.5", "reproduced", False),
+        ("below 5.5", "reproduced", True),
+        ("more than 5 N", "reproduced", False),
+        ("more than 7 N", "reproduced", True),
+        ("more than 5 N", "differs", False),  # a limit that holds is no proof of the number
+        ("600 %", "reproduced", False),
+        ("6 %", "reproduced", False),
+        ("6,0 N", "reproduced", False),
+        ("6.0 × 10^0 N", "reproduced", False),  # noqa: RUF001
+        ("0.6 x 10¹ N", "reproduced", True),  # a raised figure of a text copied without its power
+        ("| Temperature | 6.00 | 0.4 |", "reproduced", False),
+        ("| Temperature | 6.60 | 6.00 |", "differs", False),  # a row does not say which number the claim is of
+        ("Temperature", "reproduced", False),  # no number: nothing to compare
+    ],
+)
+def test_the_checker_compares_the_number_quoted_with_the_tools(
+    review: dict, calls: list, printed: str, status: str, refused: bool
+) -> None:
+    """Whether a number is reproduced is a calculation: the reviewer's word for it passed when it was false."""
+    claim = next(c for c in review["claims"] if (c["recomputed"] or {}).get("value") == 6.0)
+    claim |= {"stated": {"text": printed}, "status": status, "cause": "unexplained" if status == "differs" else None}
+    said = [
+        p for p in problems(review, calls) if p.startswith(f"claim {claim['id']}: '{status}', but the tool gives 6,")
+    ]
+    assert bool(said) == refused
+
+
+def test_the_number_compared_is_the_tools_and_not_the_reviews_rounding(review: dict, calls: list) -> None:
+    """A review may round what the tool gave: 20 for 20.4 is its value, and the document's 20.0 is still not 20.4."""
+    claim = review["claims"][0]
+    calls = [*copy.deepcopy(calls), copy.deepcopy(calls[0]) | {"id": "T99", "output": {"mean": 20.4, "name": "A"}}]
+    for text, refused in (("a mean of 20.0", True), ("a mean of 20.4", False), ("a mean of 20", False)):
+        claim |= {"stated": {"text": text}, "recomputed": {"value": 20, "call": "T99"}, "status": "reproduced"}
+        claim["cause"] = None
+        assert any("but the tool gives 20.4" in p for p in problems(review, calls)) == refused
+    claim |= {"recomputed": {"value": "A", "call": "T99"}}  # a text has no number to compare
+    assert not any("but the tool gives" in p for p in problems(review, calls))
+
+
 def test_the_findings_come_most_serious_first(review: dict, calls: list) -> None:
     """The verdict is the first finding's, so the order is checked."""
     review["findings"].reverse()

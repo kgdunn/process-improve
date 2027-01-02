@@ -114,8 +114,9 @@ Have an assistant review a report
 
 ``process_improve.review`` is a second opinion on a document about a designed experiment: a plan, a
 set of results or a finished analysis. An assistant reads the document and judges it; the tools
-compute every number, and each call is recorded. The review has a fixed structure, a checker refuses
-one that holds a number no tool call gave, and the page drawn from it ends with the Python code that
+compute, and each call is recorded. The review has a fixed structure. A checker refuses one with a
+computed number that no tool call gave, or with a number of the document called reproduced that the tools'
+number does not round to. The page drawn from it ends with the Python code that
 reproduces it and a link that opens its runs in `Factorial <https://factori.al/>`_.
 
 The instructions for the assistant ship with the library, so they match the version installed. No
@@ -169,8 +170,8 @@ conclusion follow) are marked as not checked.
      "in_run_order": true
    }
 
-With a report as the fourth argument, each number of its tables of effects is compared with what the
-tools give, and a table that lists some terms of the model with a fit of those terms. The
+With a report as the fourth argument, each number that the rules can read in its tables of effects is compared
+with what the tools give, and a table that lists some terms of the model with a fit of those terms. The
 review counts three kinds of number apart: those that are the fit's; those that are the fit's by one reading of their
 whole column, such as effects under the heading "Coefficient", which it names, and leaves to you when the column's own
 heading does not say so; and those that are wrong, because they are out of line with their column or their row. A

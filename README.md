@@ -299,7 +299,7 @@ for the other install routes (local folder, claude.ai upload) and for the MCP se
 exposes the same tool registry without the workflow guidance.
 
 A second skill, `doe-reviewer`, gives a second opinion on a report of a designed experiment: it
-checks the design and the analysis, reproduces the reported numbers, and returns a structured
+checks the design and the analysis, recomputes the reported numbers that its data allow, and returns a structured
 review that ends with the Python code that reproduces it. Its code and its instructions are in the
 library (`process_improve.review`), so any assistant that can run a command can use it:
 `python -m process_improve.review instructions` prints what the assistant needs. A table of runs

@@ -6,8 +6,9 @@ Every statement in a review is one of three kinds, and the structure says which:
     Computed  a number a tool produced: the value and the id of the tool call
     judged    the reviewer's opinion: the plain text fields (reason, detail, consequence, action)
 
-So a number can only enter a review through ``Computed``, and ``check_review`` refuses a
-``Computed`` whose value is not in the output of the call it names.
+A number that a tool gave enters a review through ``Computed``, and ``check_review`` refuses a
+``Computed`` whose value is not in the output of the call it names. It reads no numbers in the
+plain text fields.
 
 Usage
 -----
@@ -37,6 +38,8 @@ from pathlib import Path
 from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
+
+from .readings import NUMBER, number, rounds_to
 
 #: The questions every review answers, in this order. One Check per id, always.
 CHECKS = {
@@ -418,8 +421,89 @@ def _computed_problems(review: Review, trace: dict[str, dict]) -> list[str]:
     return problems
 
 
-def _claim_problems(review: Review) -> list[str]:
-    """Return each claim whose status, cause and value do not go together."""
+def _tool_number(item: Computed, trace: dict[str, dict]) -> float | None:
+    """Return the number a computed value is of, with every digit the tool gave; None for a text, or a wrong value."""
+    if isinstance(item.value, str) or item.call not in trace or _value_problem(item, trace[item.call]["output"]):
+        return None
+    found = trace[item.call]["output"]
+    for k in item.key or places(item.value, found)[0]:
+        found = found[k]
+    return float(found)
+
+
+#: The words and signs before a number that make it a limit: the number of a tool must be on that side of it.
+_BELOW = re.compile(r"(?:[<≤]|\b(?:below|under|(?:less|smaller|lower|no more) than|at most|up to))\s*$", re.IGNORECASE)
+_ABOVE = re.compile(
+    r"(?:[>≥]|\b(?:above|over|(?:more|greater|larger|higher|no less) than|at least))\s*$", re.IGNORECASE
+)
+_PERCENT = re.compile(r"\s*(?:%|per\s?cent\b)", re.IGNORECASE)
+_POWER_OF_TEN = re.compile(r"(?<=\d)\s*[×x*·]\s*10(?:\s*\^\s*|(?=[-+]))([-+]?\d+)")  # noqa: RUF001
+_WORDS_FOR_NUMBERS = dict(
+    zero=0, one=1, two=2, three=3, four=4, five=5, six=6, seven=7, eight=8, nine=9, ten=10, eleven=11, twelve=12,
+    thirteen=13, fourteen=14, fifteen=15, sixteen=16, seventeen=17, eighteen=18, nineteen=19, twenty=20,
+)  # fmt: skip
+
+
+def _numbers_of(text: str) -> list[tuple[str, int, str]]:
+    """Return each number a quotation prints, what it is a multiple of (1, or 100 for a percentage), and what is before.
+
+    A comma is read both ways, as it parts thousands in one language and decimals in another.
+    """
+    text = unicodedata.normalize("NFKC", text).replace("−", "-")  # noqa: RUF001
+    text = _POWER_OF_TEN.sub(r"e\1", text)
+    for word, value in _WORDS_FOR_NUMBERS.items():
+        text = re.sub(rf"\b{word}\b", str(value), text, flags=re.IGNORECASE)
+    commas = re.compile(r"(?<=\d),(?=\d)")
+    found: dict[tuple[str, int, str], None] = {}
+    for read in dict.fromkeys([text, commas.sub("", text), commas.sub(".", text)]):
+        for at in NUMBER.finditer(read):
+            found[at.group(), 100 if _PERCENT.match(read, at.end()) else 1, read[: at.start()]] = None
+    return list(found)
+
+
+def _prints(text: str, got: float) -> bool:
+    """Whether a quotation prints the number ``got``, as rounded there, as its size, or as a limit it keeps to."""
+    for printed, scale, before in _numbers_of(text):
+        # A percentage may be of a fraction or a percentage itself: a tool gives 0.945 or 94.5 for 94.5%.
+        for value in {got, got * scale}:
+            sized = abs(value) if printed[0] not in "+-" else value
+            kept = (_BELOW.search(before) and sized <= number(printed)) or (
+                _ABOVE.search(before) and sized >= number(printed)
+            )
+            if kept or rounds_to(sized, printed):
+                return True
+    return False
+
+
+def _comparison_problem(claim: Claim, got: float) -> str | None:
+    """Return why a claim's status is not what its two numbers say, or None when it is, or when no number is quoted.
+
+    The status is the reviewer's word and the numbers are not. A quotation of several numbers, as a row of a table,
+    does not say which of them the claim is of: it reproduces a number when one of them is that number, and it
+    may differ whatever they are.
+    """
+    text = claim.stated.text
+    numbers = _numbers_of(text)
+    if not numbers or claim.status == "not_checked":
+        return None
+    if claim.status == "reproduced":
+        if _prints(text, got):
+            return None
+        return (
+            f"claim {claim.id}: 'reproduced', but the tool gives {got:.6g}, which no number of the quotation {text!r} "
+            "rounds to. Quote the number itself; or the claim 'differs', with its cause"
+        )
+    ((printed, scale, before), *more) = numbers
+    if more or _BELOW.search(before) or _ABOVE.search(before):
+        return None
+    if any(rounds_to(value, printed) for value in {got, got * scale}):
+        said = f"but the tool gives {got:.6g}, which is the document's {printed}: 'reproduced'"
+        return f"claim {claim.id}: 'differs', {said}"
+    return None
+
+
+def _claim_problems(review: Review, trace: dict[str, dict]) -> list[str]:
+    """Return each claim whose status, cause and values do not go together."""
     problems = []
     confirmed = {d.id for d in review.reading.datasets if d.anchors or d.origin == "rebuilt"}
     for c in review.claims:
@@ -427,6 +511,9 @@ def _claim_problems(review: Review) -> list[str]:
             problems.append(f"claim {c.id}: a cause goes with every status but 'reproduced', and only with those")
         if c.status != "not_checked" and c.recomputed is None:
             problems.append(f"claim {c.id}: '{c.status}' needs the recomputed value")
+        got = _tool_number(c.recomputed, trace) if c.recomputed else None
+        if got is not None and (problem := _comparison_problem(c, got)):
+            problems.append(problem)
         # The reading gate. A number that differs is the document's error only once the table is known to be
         # read right: without an anchor, a misread table and a wrong document look the same.
         if c.cause == "source_error" and c.recomputed and c.recomputed.data not in confirmed:
@@ -487,7 +574,7 @@ def check_review(review: Review, trace: dict[str, dict], document: str | None = 
         problems.append("checks: give each of the fixed checks once, in the fixed order")
     for dataset in review.reading.datasets:
         problems += anchor_problems(dataset)
-    problems += _computed_problems(review, trace) + _claim_problems(review) + _citation_problems(review, trace)
+    problems += _computed_problems(review, trace) + _claim_problems(review, trace) + _citation_problems(review, trace)
     order = [list(RATINGS).index(f.severity) for f in review.findings]
     if order != sorted(order):
         problems.append("findings: put the most serious first")
