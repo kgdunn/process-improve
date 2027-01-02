@@ -974,6 +974,16 @@ def test_lenth_s_method_is_not_asked_about_three_effects() -> None:
     assert "Lenth" not in str(review["checks"])
 
 
+def test_effects_of_zero_leave_lenth_s_method_no_noise_so_the_finding_stays() -> None:
+    """Results typed without noise: every effect but one is zero, and the method has nothing to judge that one by."""
+    runs = np.array(SMALL["2^(7-4)"])
+    review = reviewed(table_of(runs.tolist(), 50 + 8 * runs[:, 1]))
+    error = review["by_id"]["error_estimate"]
+    assert error["status"] == "problem"
+    assert "Lenth" not in error["reason"]
+    assert "No estimate of the noise" in titles(review)
+
+
 @pytest.mark.slow
 def test_pure_noise_in_a_saturated_design_has_an_effect_that_stands_out_once_in_20() -> None:
     """By the margin for one effect, one stood out in a quarter of the tables of a 2^(5-1)."""
