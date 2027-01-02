@@ -226,16 +226,21 @@ def converse(client: Any, bench: Bench, calls: Path, *, model: str, effort: str,
         messages=[{"role": "user", "content": brief}],
         max_iterations=MAX_TURNS,
     )
-    spent, turns, ended = 0.0, 0, "turns"
+    spent, turns, ended, why = 0.0, 0, "turns", None
     for message in runner:
         turns += 1
         spent += dollars(model, message.usage)
         ended = message.stop_reason
+        if ended == "refusal":  # a safety classifier declined the request: its category says which
+            told = getattr(message, "stop_details", None)
+            why = {"category": getattr(told, "category", None), "explanation": getattr(told, "explanation", None)}
+            break
         if spent >= cap and ended == "tool_use":
             ended = "dollars"
             runner.close()
             break
-    return {"ended": "answered" if bench.answered else ended, "turns": turns, "dollars": round(spent, 4)}
+    went = {"ended": "answered" if bench.answered else ended, "turns": turns, "dollars": round(spent, 4)}
+    return {**went, "refusal": why} if why else went
 
 
 def main(argv: list[str] | None = None) -> int:
