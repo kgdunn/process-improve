@@ -151,7 +151,7 @@ _PANEL_PROCESSING = AnalysisRecipe(
             order=1,
             directive=(
                 "Run sensory_panel_check on the validated panel (no covariates are needed). Read the "
-                "scorecard (discrimination, agreement, scale_shift, scale_spread, drift), the flagged "
+                "scorecard (discrimination, agreement, scale_shift, scale_spread, drift, repeatability), the flagged "
                 "panelists and their reasons, and the Mixed Assessor Model results: each panelist's scaling "
                 "coefficient beta per attribute, and the MAM versus classical product-effect F-tests. Read "
                 "scorecard_notes as well: a null discrimination (no replicates, for example) or drift (fewer "

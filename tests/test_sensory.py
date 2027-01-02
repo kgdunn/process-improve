@@ -13,6 +13,7 @@ import re
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
 from process_improve import sensory
 from process_improve.recipes import get_recipe
@@ -625,6 +626,78 @@ def test_scale_shift_and_spread_are_of_all_the_scores_together():
     without_high = panel[~((panel["panelist_id"] == "P1") & (panel["attribute"] == "high"))]
     shift = panel_scorecard(without_high).table["scale_shift"]
     assert shift["P1"] == pytest.approx(2.0 - (3 * 2 + 2 * 8) / 5)
+
+
+def test_repeatability_is_the_error_of_each_panelist_s_own_analysis_of_variance():
+    """The root of its error mean square, in each attribute and pooled; nothing showed a noisy panelist."""
+    rng = np.random.default_rng(3)
+    noise = {"P0": 0.2, "P1": 0.2, "P2": 1.5, "P3": 0.2, "P4": 0.2}
+    grid = pd.MultiIndex.from_product([noise, range(6), ["sweet", "sour"], range(3)])
+    panel = grid.to_frame(index=False, name=["panelist_id", "product", "attribute", "replicate"]).assign(session=1)
+    panel["score"] = 2.0 * panel["product"] + panel["panelist_id"].map(noise) * rng.normal(size=len(panel))
+    panel = panel.drop(index=[0, 7])  # two scores missed: the products then have unequal numbers of repeats
+    card = panel_scorecard(panel)
+    for (pid, attribute), own in panel.groupby(["panelist_id", "attribute"]):
+        groups = [each["score"].to_numpy() for _, each in own.groupby("product")]
+        squares = sum(float(np.sum((group - group.mean()) ** 2)) for group in groups)
+        assert card.repeatability.loc[pid, attribute] == pytest.approx(np.sqrt(squares / (len(own) - 6)))
+    own = panel[panel["panelist_id"] == "P2"]
+    squares = (own["score"] - own.groupby(["attribute", "product"])["score"].transform("mean")) ** 2
+    assert card.table.loc["P2", "repeatability"] == pytest.approx(np.sqrt(squares.sum() / (len(own) - 12)))
+    assert card.table["repeatability"].idxmax() == "P2"
+
+
+def test_repeatability_needs_a_product_scored_twice():
+    card = panel_scorecard(_random_panel(np.random.default_rng(1), replicates=1, attributes=3, informed=1.0))
+    assert card.table["repeatability"].isna().all()
+    assert card.repeatability.isna().all(axis=None)
+    assert card.notes["repeatability"].endswith(
+        "it needs a product that the panelist scored more than once in an attribute."
+    )
+
+
+def _high_scorer_missed_a_product() -> pd.DataFrame:
+    """Return 6 panelists and 3 products that do not differ; P5 scores 6 higher, and missed product B."""
+    rng = np.random.default_rng(2)
+    rows = [
+        {
+            "panelist_id": f"P{who}",
+            "product": product,
+            "attribute": "sweet",
+            "replicate": k,
+            "session": 1,
+            "score": score,
+        }
+        for who in range(6)
+        for product in "ABC"
+        for k, score in enumerate(3.0 + 6.0 * (who == 5) + rng.normal(0, 0.1, 2))
+        if not (who == 5 and product == "B")
+    ]
+    return pd.DataFrame(rows)
+
+
+def test_a_product_is_not_marked_down_because_a_high_scorer_missed_it():
+    """Its plain mean is 1 lower than the others, and the product map and every relation read that as a difference."""
+    panel = _high_scorer_missed_a_product()
+    plain = panel.groupby("product")["score"].mean()
+    assert plain["A"] - plain["B"] > 0.9
+    table = sensory_analysis.aggregate_to_product(panel)["sweet"]
+    np.testing.assert_allclose(table, 4.0, atol=0.15)
+    means = product_means(panel).set_index("product")
+    np.testing.assert_allclose(means["mean"], table, rtol=1e-12)
+    own = panel[panel["product"] == "A"].groupby("panelist_id")["score"].mean()
+    half = stats.t.ppf(0.975, 5) * own.std(ddof=1) / np.sqrt(6)
+    assert means.loc["A", "ci_high"] - means.loc["A", "mean"] == pytest.approx(half)
+
+
+def test_products_scored_by_separate_groups_keep_their_plain_means_with_a_warning():
+    panel = _high_scorer_missed_a_product()
+    panel = panel[(panel["panelist_id"] < "P3") == (panel["product"] == "A")]
+    with pytest.warns(
+        UserWarning, match=r"Separate groups of panelists scored the products in the attribute\(s\) \['sweet'\]"
+    ):
+        table = sensory_analysis.aggregate_to_product(panel)["sweet"]
+    np.testing.assert_allclose(table, panel.groupby("product")["score"].mean())
 
 
 def test_scorecard_a_panelist_who_never_varies_has_no_agreement_or_discrimination():
@@ -2113,3 +2186,17 @@ def test_permutation_column_null_is_still_exported():
 
     assert callable(permutation_column_null)
     assert "permutation_column_null" in sensory.__all__
+
+
+def test_a_product_or_an_attribute_without_a_score_has_no_mean_and_stops_nothing():
+    """Its mean is NaN in ``product_means``, and it is left out of the table of means; both raised a KeyError."""
+    who, product, attribute = np.indices((4, 3, 2)).reshape(3, -1)
+    panel = pd.DataFrame({"panelist_id": who, "product": product, "attribute": np.array(["A", "B"])[attribute]})
+    panel["score"] = np.random.default_rng(1).normal(5, 1, 24)
+    for lost in (panel["product"] == 2, panel["attribute"] == "B"):
+        holed = panel.assign(score=panel["score"].mask(lost))
+        found = sensory.product_means(holed)
+        gone = (found["product"] == "2") if lost.sum() == 8 else (found["attribute"] == "B")
+        assert found.loc[gone, "mean"].isna().all()
+        assert found.loc[~gone, "mean"].notna().all()
+        assert sensory.aggregate_to_product(holed).notna().all().all()

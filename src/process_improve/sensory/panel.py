@@ -2,13 +2,19 @@
 
 Panel-anomaly scorecard for descriptive panel data.
 
-Before any product conclusion is drawn, each panelist is scored on four axes:
+Before any product conclusion is drawn, each panelist is scored on five axes:
 
 * **discrimination** - does the panelist separate the products (the fraction of
   the variance of the panelist's scores that is between products, adjusted for
   degrees of freedom and averaged over the attributes: near 0 for a panelist who
   cannot tell the products apart, 1 for one who repeats every score exactly). It
   needs products scored more than once;
+* **repeatability** - does the panelist give a product the same score again (the
+  standard deviation of the scores that the panelist repeated, within products and
+  attributes, in the units of the scale: 0 for one who repeats every score exactly,
+  lower is better). Beside it, discrimination also depends on how far apart the
+  panelist puts the products, so a noisy panelist who spreads them widely and a
+  precise one who does not can have the same discrimination. It needs products scored more than once;
 * **agreement** - does the panelist rank the products like the rest of the
   panel (correlation of the panelist's product means with those of the other
   panelists, over all the attributes, each attribute centred on its own mean;
@@ -74,6 +80,7 @@ _MIN_SESSIONS_FOR_DRIFT = 3
 _NEEDS = {
     "agreement": "three products or more that others scored too, or two in several attributes, and scores that vary",
     "discrimination": "an attribute in which the panelist scored a product more than once, and scores that vary",
+    "repeatability": "a product that the panelist scored more than once in an attribute",
     "drift": "three sessions or more, session labels that give an order, and session means that vary",
 }
 
@@ -87,8 +94,8 @@ class PanelScorecard:
     table : pandas.DataFrame
         One row per panelist, indexed by ``panelist_id``, with the columns
         ``discrimination``, ``agreement``, ``scale_shift``, ``scale_spread``,
-        and ``drift``. ``scale_shift`` is the mean of all the panelist's scores
-        less the mean of all the panel's, and ``scale_spread`` the standard
+        ``drift`` and ``repeatability`` (pooled over the attributes). ``scale_shift``
+        is the mean of all the panelist's scores less the mean of all the panel's, and ``scale_spread`` the standard
         deviation of all the panelist's scores divided by that of all the
         panel's, over every attribute together. A ``scale_spread`` near 1 does
         not show that the panelist uses the scale like the panel.
@@ -100,12 +107,32 @@ class PanelScorecard:
         Maps each column that is NaN for some panelist to a sentence that names
         the panelists and says what the column needs. Under ``agreement`` it also
         says when the panel has no consensus on the products to disagree with.
+    repeatability : pandas.DataFrame
+        The standard deviation of each panelist's repeated scores in each attribute: one
+        row per panelist and one column per attribute, NaN where nothing was repeated. It is the
+        root of the error mean square of the panelist's own one-way analysis of variance.
     """
 
     table: pd.DataFrame
     flagged: list[str]
     reasons: dict[str, list[str]] = field(default_factory=dict)
     notes: dict[str, str] = field(default_factory=dict)
+    repeatability: pd.DataFrame = field(default_factory=pd.DataFrame)
+
+
+def _repeats(panel: pd.DataFrame) -> pd.DataFrame:
+    """Return the sum of squares of each panelist's scores about their product means, and its degrees of freedom.
+
+    One row per panelist and attribute; the degrees of freedom are 0 where no product was scored twice.
+    """
+    cells = panel.dropna(subset=["score"]).groupby(["panelist_id", "attribute", "product"], observed=True)["score"]
+    each = pd.DataFrame({"squares": cells.var(ddof=0) * cells.size(), "df": cells.size() - 1})
+    return each.groupby(["panelist_id", "attribute"], observed=True).sum()
+
+
+def _spread(repeats: pd.DataFrame) -> pd.Series:
+    """Return the standard deviation that each sum of squares gives, NaN on no degrees of freedom."""
+    return np.sqrt(repeats["squares"] / repeats["df"].where(repeats["df"] > 0))
 
 
 def _adjusted_eta_squared(scores: pd.Series, groups: pd.Series) -> float:
@@ -318,6 +345,12 @@ def panel_scorecard(panel: pd.DataFrame) -> PanelScorecard:
 
     table = pd.DataFrame.from_dict(records, orient="index")
     table.index.name = "panelist_id"
+    repeats = _repeats(panel)
+    repeatability = _spread(repeats).unstack("attribute")  # noqa: PD010 - one value for each pair, and NaN kept
+    repeatability.index = repeatability.index.astype(str)
+    repeatability.columns.name = None
+    pooled = _spread(repeats.groupby(level="panelist_id", observed=True).sum())
+    table["repeatability"] = pooled.rename(index=str).reindex(table.index)
     notes = {}
     for column, needs in _NEEDS.items():
         missing = list(table.index[table[column].isna()])
@@ -335,8 +368,9 @@ def panel_scorecard(panel: pd.DataFrame) -> PanelScorecard:
     # --- Flagging ------------------------------------------------------
     # Flag only the two axes that threaten product validity: a panelist who
     # disagrees with the panel, or who does not separate the products. Scale
-    # use and drift are reported in the table as diagnostics, not auto-flagged,
-    # because naturally variable scale use should not by itself drop a panelist.
+    # use, drift and repeatability are reported in the table as diagnostics, not
+    # auto-flagged: naturally variable scale use should not by itself drop a
+    # panelist, and discrimination falls when the repeats scatter.
     reasons: dict[str, list[str]] = {}
     low_agree = _low_tail_outliers(table["agreement"])
     low_discrim = _low_tail_outliers(table["discrimination"])
@@ -352,7 +386,13 @@ def panel_scorecard(panel: pd.DataFrame) -> PanelScorecard:
         if why:
             reasons[str(pid)] = why
 
-    return PanelScorecard(table=table, flagged=sorted(reasons), reasons=reasons, notes=notes)
+    return PanelScorecard(
+        table=table,
+        flagged=sorted(reasons),
+        reasons=reasons,
+        notes=notes,
+        repeatability=repeatability.reindex(table.index),
+    )
 
 
 def apply_correction(panel: pd.DataFrame, drop: list[str]) -> pd.DataFrame:

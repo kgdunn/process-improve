@@ -166,6 +166,13 @@ attributes and two replicates one value scatters widely, and about one guesser i
 passes the flag level. It needs replicates: with one score for each product, the products cannot be told from the
 noise.
 
+Repeatability is the standard deviation of the scores that a panelist repeated, within
+products, in the units of the scale: lower is better. ``result.panel.table`` holds it
+pooled over the attributes, and ``result.panel.repeatability`` one value for each panelist
+and attribute. Read it beside discrimination, which also depends on how far apart a
+panelist puts the products: it tells a noisy panelist from a precise one. No panelist is
+flagged for it.
+
 Drift is the correlation of a panelist's mean score with the order of the sessions.
 It needs three sessions or more, since two always lie on a line, and labels that give
 an order: numbers, dates, an ordered categorical, or text that differs in one whole
@@ -198,7 +205,8 @@ The observational relate output is:
   described in the next section.
 
 The result also carries supporting context: ``result.product_means`` (each
-product-by-attribute mean with a confidence interval) and ``result.pca`` (a PCA
+product-by-attribute mean with a confidence interval over the panelists, each panelist
+counted once, so a product is not marked down because a high scorer missed it) and ``result.pca`` (a PCA
 sensory map of the products over the attributes, with each attribute centred
 over the products first; the attributes are not scaled, so one in which the products
 differ more weighs more).
@@ -416,12 +424,28 @@ panelist who skipped a sample, a missing cell), and the interaction terms test
 whether one factor's effect depends on another, for example whether aging shifts
 some formulations more than others.
 
+Each effect is tested against **how much the panelists disagree on it**: the
+formulations against the formulation-by-panelist interaction, the conditions against
+the condition-by-panelist interaction. The panelists stand for the people who could
+have scored, so a difference between products counts when it is large beside the
+differences between people about it. This is the classical test of sensory analysis, and the one that
+:func:`~process_improve.sensory.mixed_assessor_model` reports as
+``p_product_classical``. Repeated scores are averaged first. They show how well a
+panelist repeats, and are no more panelists: a test against the repeats calls
+identical products different far more often than it states, in 1 panel of 3 for
+8 panelists who disagree and score 4 products 3 times. The ``error`` column names the
+row that each test is made against.
+
 The row of a factor is its main effect: its levels are compared on their averages
 over the levels of the other factors, with an interaction in the model or without
-one. When a combination of the levels has no score at all, the interaction and the
-main effects it touches have no single value. Those rows are ``NaN``, with the
-reason in the ``note`` column; ``interactions=False`` can still test the main
-effects.
+one. When a combination of the levels has no score at all, the main effects it touches have
+no single value: those rows are ``NaN``, with the reason in the ``note`` column, and
+``interactions=False`` can still test them. The interaction is tested on the degrees of
+freedom that are left, and its ``note`` says how many.
+
+When scores are missing, each row is also adjusted for the panelists' disagreement on the
+other factors. Where the design leaves an effect no disagreement of its own, as in a
+Latin square, its error is all the disagreements pooled, and ``error`` says so.
 
 .. code-block:: python
 
@@ -445,7 +469,7 @@ effects.
 Set ``within="condition"`` to run the post-hoc tests as *simple effects*
 separately within each aging condition, which is the right follow-up once the
 ``formulation`` x ``condition`` interaction is significant; leave it ``None`` to
-compare the primary factor pooled over the others.
+compare the primary factor on averages over the levels of the others.
 
 Two post-hoc procedures, two questions
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -454,16 +478,16 @@ Both procedures control the family-wise error rate (the chance of *any* false
 claim across the whole family of comparisons), but over different families:
 
 - **Tukey HSD** compares **every pair** of treatments. Its critical difference
-  uses the blocked-model error mean square :math:`\text{MSE}` and the
-  studentized-range distribution :math:`q`, so the panelist-block variance is
-  removed from the yardstick:
+  uses the studentized-range distribution :math:`q` and the error of the factor in the
+  analysis of variance, the mean square :math:`\text{MSE}` of the panelists'
+  disagreement on the treatments:
 
   .. math::
 
      |\bar{y}_i - \bar{y}_j| \;>\; q_{\alpha,\,g,\,\nu}\,\sqrt{\text{MSE}/n}
 
-  where :math:`g` is the number of treatments and :math:`\nu` the error degrees
-  of freedom. The compact-letter display in ``result.letters`` summarizes it:
+  where :math:`g` is the number of treatments, :math:`n` the number of scores behind each
+  mean and :math:`\nu` the error degrees of freedom. The compact-letter display in ``result.letters`` summarizes it:
   treatments that share a letter are not separable, or could not be compared: see
   the ``NaN`` rows of ``result.tukey``.
 
@@ -474,19 +498,16 @@ claim across the whole family of comparisons), but over different families:
   treatment is not marked down because the panelists who score high did not score
   it. ``result.means`` lists both, as ``mean`` and ``adjusted_mean``. Two treatments
   that were scored by separate groups of panelists cannot be compared, and their row
-  is ``NaN``.
+  is ``NaN``. When no panelist scored two of the treatments, the attribute has no row, and
+  a warning names it.
 
 - **Dunnett** compares **each treatment to one control**. Because those
   comparisons all share the control mean they are correlated, so the critical
   value comes from the multivariate-*t* distribution rather than the studentized
-  range. On one error term, guarding fewer comparisons makes Dunnett more
+  range. Guarding fewer comparisons makes Dunnett more
   powerful than Tukey for the treatment-vs-control question, but it cannot compare
-  two treatments to each other. It does not remove the panelist block: ``meandiff``
-  in ``result.dunnett`` is the difference of the plain means, not of the adjusted
-  means that Tukey compares, so the two can differ, in sign too, when a panelist
-  missed a treatment. The variance between the panelists also stays in its error, so
-  where the panelists sit at different levels it can miss a difference that Tukey
-  finds.
+  two treatments to each other. It compares the means that Tukey compares, on the same
+  error.
 
 A rule of thumb: use **Dunnett** when there is a genuine reference you are
 benchmarking against (a Control formulation, or REF for the aging axis), and
