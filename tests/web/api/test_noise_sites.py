@@ -65,7 +65,7 @@ DIRECT = {
         "_diagnostics": (1, "the fit's no_noise: no run is judged by it"),
         "_FittedModel": (2, "its mse, which _noise_judged takes out"),
         "_group_power": (1, "no result is read: the power of a design"),
-        "functional": (2, "bootstrap bands of the runs' own curves, not a fitted noise"),
+        "functional": (1, "bootstrap bands of the runs' own curves, not a fitted noise"),
     },
     "sf": {
         "_grouped_anova": (1, "exact, which takes every test out"),
