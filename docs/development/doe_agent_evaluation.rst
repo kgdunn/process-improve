@@ -218,8 +218,9 @@ is named at the top of ``scripts/doe_crystalliser.py``.
 What the sessions on GitHub found
 ---------------------------------
 
-Ninety-eight sessions ran on 1 and 2 January 2027 at ``medium`` effort, for $10.51: ten seeds in every
-box but one. Ninety-one answered; six were declined (below) and one ran out of turns. The coating case
+A hundred and fifty-eight sessions ran on 1 and 2 January 2027 at ``medium`` effort, for $11.55: ten
+seeds in every coating box and thirty in every fermenter box. A hundred and fifty-one answered; six
+were declined (below) and one ran out of turns. The coating case
 is ``hardness (02), hypothesised``, whose process is written in this repository; the penicillin case
 is not. Shortfall is how far the agent's settings fall below the best known, in the run-to-run noise's
 own standard deviations, so 0 is the best and lower is better. Each entry is the mean over the box's
@@ -265,7 +266,7 @@ sessions, then its standard deviation.
      - 1.41 +- 1.34
      - $0.011
 
-.. list-table:: The penicillin fermenter, Claude Haiku 5.5, ten seeds a box (eleven with the tools)
+.. list-table:: The penicillin fermenter, Claude Haiku 5.5, thirty seeds a box (thirty-one with the tools)
    :header-rows: 1
 
    * - Condition
@@ -274,20 +275,20 @@ sessions, then its standard deviation.
      - Of the 2514 kg to be had
      - Shortfall
    * - Tools
-     - 90 +- 27
-     - 4432 kg
-     - 81%
-     - 1.25 +- 1.54
+     - 102 +- 29
+     - 4393 kg
+     - 79%
+     - 1.51 +- 1.79
    * - Python
-     - 118 +- 16
-     - 4224 kg
-     - 73%
-     - 1.28 +- 0.63
+     - 115 +- 19
+     - 4221 kg
+     - 72%
+     - 1.31 +- 0.87
    * - One factor at a time
-     - 30 +- 6
-     - 3861 kg
-     - 58%
-     - 2.94 +- 2.28
+     - 29 +- 5
+     - 3816 kg
+     - 56%
+     - 2.93 +- 2.21
 
 Claude Fable 5.2 ran one session of one box (the coating, with the tools): 63 runs, 0.01 short, $0.67.
 One number, and not a row.
@@ -317,16 +318,22 @@ seeds both conditions ran, with a 95% confidence interval and a paired t-test:
      - 0.20 less
      - 0.143
    * - Penicillin, Claude Haiku 5.5
-     - 27 fewer (23%)
-     - 2 more to 55 fewer
-     - 0.066
-     - 0.03 more
-     - 0.964
+     - 13 fewer (12%)
+     - 2 to 25 fewer
+     - 0.028
+     - 0.21 more
+     - 0.596
 
-**The tools buy runs, not accuracy.** The saving in runs holds on the coating for both models, and on
-the fermenter the interval still takes in no saving at all. In quality the three boxes agree on
-nothing: the tools' shortfall is smaller twice and larger once, and no difference reaches p = 0.05.
-What the tools did in every box was reach that same quality with fewer runs.
+**The tools buy runs, not accuracy.** The saving in runs holds in all three boxes. In quality the three
+agree on nothing: the tools' shortfall is smaller twice and larger once, and no difference reaches
+p = 0.05. What the tools did in every box was reach that same quality with fewer runs.
+
+**Tripling the seeds halved the saving they appeared to buy.** At ten seeds the fermenter's saving
+read 23% and did not reach significance; at thirty it reads 12% and does, with an interval of 2 to 25
+runs. The first estimate was not wrong so much as loose, and the loose end that moved was the
+flattering one. A study of an agent is no different from a study of a process in this: the effect an
+under-powered experiment reports is the one that happened to look largest, so the honest number is the
+one that survives more runs.
 
 **One factor at a time ends furthest from the best, everywhere**: 0.77 standard deviations worse than
 the tools on the coating with Claude Opus 5.6 (p < 0.001), 1.28 worse with Claude Haiku 5.5
@@ -340,9 +347,9 @@ time costs more" is not the finding. "One factor at a time ends further from the
 cost; without them, Claude Haiku 5.5 needed 89 and ended further out.
 
 What these numbers are not: the shortfall in the fermenter is measured against a search of some 2000
-batches, which no agent had the budget for, so 1.25 standard deviations short is not a failure. The
-fermenter's sessions also vary far more than the coating's (the tools' shortfall ranges over 53% to
-95% of the gain), so ten seeds settle less there than on the coating.
+batches, which no agent had the budget for, so 1.5 standard deviations short is not a failure. The
+crystalliser case above was added to answer that, its reference being a search an agent could not
+match but this machine can afford.
 
 Claude Opus 5.6 and Claude Sonnet 5.6 decline the penicillin brief
 ------------------------------------------------------------------
