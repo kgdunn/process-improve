@@ -1,6 +1,6 @@
 - **The bands of a predicted curve rest on the whole plots when the design has them.** `FunctionalFit.predict` widened
   them by the residual degrees of freedom of the runs, so 95% bands covered the true curve 84 to 87% of the time with 6
-  whole plots; they now cover it 93% of the time. The residuals of a whole plot are scaled together. factori.al left
+  whole plots; they now cover it 90 to 93% of the time. The residuals of a whole plot are scaled together. factori.al left
   the whole plots out of the analysis of curves, and now keeps them; for plot rows that cross plot columns it says that the
   bands leave them out (#1979).
 - **The simultaneous band of a predicted curve is wider where the degrees of freedom are few.** Its multiple comes from the

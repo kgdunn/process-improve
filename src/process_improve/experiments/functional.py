@@ -196,8 +196,8 @@ class FunctionalFit:
         The bootstrap measures variance, not bias. The smoothing still pulls each curve a little near the ends
         of the grid, so the bands cover somewhat less often than ``level``: in simulations with a correct model,
         95% bands covered the true curve 94% of the time pointwise and 93% of the time over the whole curve in
-        18 independent runs, and 93% and 90% in 6 or 8 whole plots of 3 runs. Curves whose errors take more
-        shapes, or fewer whole plots, are covered less often: 4 whole plots are too few for a band.
+        18 independent runs, and 90 to 93% and 83 to 90% in 6 or 8 whole plots of 3 runs, less often the more
+        shapes the errors take. Fewer whole plots are covered less often still: 4 are too few for a band.
 
         Parameters
         ----------
@@ -506,24 +506,26 @@ def _largest_departures(replicates: np.ndarray, df: int, rng: np.random.Generato
     of the replicates themselves is no guide for a few whole plots: with 6 of them there are 64 choices of their
     signs, and none of the curves is far out. Of the runs, the one that departs furthest counts, for each quantile.
     """
-    seed = rng.integers(2**32)  # the same draws for every run
-    largest = np.zeros(_LARGEST_DRAWS)
+    found = []
     for run in range(replicates.shape[1]):
         departures = replicates[:, run] - replicates[:, run].mean(axis=0)
         lengths = np.linalg.norm(departures, axis=0)
         departures = departures[:, lengths > 0] / lengths[lengths > 0]
-        if not departures.size:
-            continue
-        sizes, axes = np.linalg.eigh(departures.T @ departures)
-        kept = sizes > _LARGEST_SHAPES * sizes.sum()
-        shapes = axes[:, kept] * np.sqrt(sizes[kept])
-        shapes /= np.linalg.norm(shapes, axis=1, keepdims=True)
-        draw = np.random.default_rng(seed)
-        estimate = draw.standard_normal((_LARGEST_DRAWS, shapes.shape[1])) @ shapes.T
-        errors = draw.standard_normal((_LARGEST_DRAWS, df, shapes.shape[1]))
-        products = np.einsum("kdi,kdj->kij", errors, errors).reshape(_LARGEST_DRAWS, -1) / df
-        variance = products @ (shapes[:, :, None] * shapes[:, None, :]).reshape(len(shapes), -1).T
-        largest = np.maximum(largest, np.sort(np.max(np.abs(estimate) / np.sqrt(variance), axis=1)))
+        if departures.size:
+            sizes, axes = np.linalg.eigh(departures.T @ departures)
+            kept = sizes > _LARGEST_SHAPES * sizes.sum()
+            shapes = axes[:, kept] * np.sqrt(sizes[kept])
+            found.append(shapes / np.linalg.norm(shapes, axis=1, keepdims=True))
+    most = max((shapes.shape[1] for shapes in found), default=0)
+    estimates, errors = rng.standard_normal((_LARGEST_DRAWS, most)), rng.standard_normal((_LARGEST_DRAWS, df, most))
+    products = np.einsum("kdi,kdj->kij", errors, errors) / df
+    largest = np.zeros(_LARGEST_DRAWS)
+    for shapes in found:  # the same draws for every run
+        n = shapes.shape[1]
+        pairs = (shapes[:, :, None] * shapes[:, None, :]).reshape(len(shapes), -1)
+        variance = products[:, :n, :n].reshape(_LARGEST_DRAWS, -1) @ pairs.T
+        departed = np.abs(estimates[:, :n] @ shapes.T) / np.sqrt(variance)
+        largest = np.maximum(largest, np.sort(departed.max(axis=1)))
     return largest
 
 
