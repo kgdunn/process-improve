@@ -40,7 +40,7 @@ def pollutant() -> pd.DataFrame:
     Description
     -----------
     The data are from the first 8 rows of the pollutant water treatment example
-    n the book by Box, Hunter and Hunter, 2nd edition, Chapter 5, Question 19.
+    in the book by Box, Hunter and Hunter, 2nd edition, Chapter 5, Question 19.
 
     The 3 factors (C, T, and S) are in coded units where:
     C = -1 is chemical brand A; C = +1 is chemical brand B
@@ -55,11 +55,11 @@ def pollutant() -> pd.DataFrame:
 
     Dimensions
     ----------
-    A data frame containing 8 observations of 4 variables (C, S, T and y).
+    A data frame containing 8 observations of 4 variables (C, T, S and y).
 
     Source
     ------
-    Box, G. E. P. and Hunter, J. S. and Hunter, W. G.r, Statistics for
+    Box, G. E. P. and Hunter, J. S. and Hunter, W. G., Statistics for
     Experimenters, Wiley, 2nd edition, Chapter 5, Question 19, page 232.
 
     """
@@ -80,7 +80,7 @@ def oildoe() -> pd.DataFrame:
     The amounts were varied in a factorial manner for the 4 materials.
 
     The data are scaled and coded for confidentiality. All that may be
-    disclosed is that variable C is either added ("Yes") or not added not
+    disclosed is that variable C is either added ("Yes") or not
     added ("No"). The data are fetched from the canonical hosted location
     on openmv.net rather than bundled with the package.
 
@@ -144,14 +144,15 @@ def boilingpot() -> pd.DataFrame:
     -----------
 
     The data are from boiling water in a pot under various conditions. The
-    response variable, y, is the time taken, in minutes to reach 90 degrees
+    response variable, y, is the time taken, in seconds, to reach 90 degrees
     Celsius. Accurately measuring the time to actual boiling is hard, hence
     the 90 degrees Celsius point is used instead.
 
     Three factors are varied in a full factorial manner (the first 8
     observations). The data are in standard order, however the actual
-    experiments were run in random order. The last 3 rows are runs close to,
-    or interior to the factorial.
+    experiments were run in random order. The last 3 rows are runs beside the
+    factorial, with other amounts of water: 450 mL, which is outside its range, and
+    550 mL twice, which is inside it.
 
     Factors varied were:
 
@@ -166,7 +167,7 @@ def boilingpot() -> pd.DataFrame:
     Dimensions
     ----------
     A data frame containing 11 observations of 4 variables (A, B, C, with y as
-    a response variable.
+    a response variable).
 
     Source
     ------
@@ -201,7 +202,7 @@ def solar() -> pd.DataFrame:
     C = the water flow through the absorber,
     D = solar intermittency coming in.
 
-    All 4 factors are coded as -1 for the low level, and +1 for the high lever.
+    All 4 factors are coded as -1 for the low level, and +1 for the high level.
 
     The responses variables are
     y1: collection efficiency, and
@@ -210,7 +211,7 @@ def solar() -> pd.DataFrame:
     Dimensions
     ----------
     A data frame containing 16 observations of 6 variables (A, B, C, D, with
-    y1 and y2 as responses.)
+    y1 and y2 as responses).
 
     Source
     ------
@@ -266,7 +267,7 @@ def biscuit() -> pd.DataFrame:
     spectrum of each unbaked dough was then recorded from 1100 to 2498 nm. Each run's
     response is therefore a curve of 700 points, not one number.
 
-    The four percentages add to 98.08 in every dough (the remaining ingredients are held
+    The four percentages add to 98.08 in every dough, to within 0.02 by rounding (the remaining ingredients are held
     fixed), so they are mixture components: only three of them vary independently, and a
     model of the spectrum on the composition is a mixture model. The first 40 doughs are
     the calibration set and the other 32 the validation set. Sample 23 (calibration) and

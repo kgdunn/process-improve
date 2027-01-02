@@ -5,7 +5,6 @@ from __future__ import annotations
 import itertools
 import math
 import warnings
-from types import SimpleNamespace
 from typing import ClassVar
 
 import numpy as np
@@ -16,7 +15,6 @@ from scipy import stats
 from process_improve.experiments.designs import generate_design
 from process_improve.experiments.evaluate import (
     _build_model_matrix,
-    _compute_d_efficiency,
     _defining_relation_from_generators,
     _multiply_words,
     _parse_word,
@@ -2017,13 +2015,3 @@ class TestAFactorNamedLikeAFunction:
         runs = pd.DataFrame({"I": [-1.0, 1.0, -1.0, 0.0, 0.0, -1.0], "B": [-1.0, -1.0, 1.0, 0.0, 1.0, 0.0]})
         with pytest.raises(UnsafeFormulaError, match=r"\.rename\(columns=\{'I': 'I_'\}\)"):
             evaluate_design(runs, model="quadratic", metric="d_efficiency", region=region)
-
-
-def test_a_determinant_that_rounding_turned_negative_gives_no_d_efficiency() -> None:
-    """The product X'X of a full-rank design has a positive determinant; a computed one can come out negative.
-
-    It takes columns of very different lengths that are also nearly collinear, and whether the sign turns then
-    depends on the processor's linear algebra. So the sign is set here: the determinant of this matrix is -3.
-    """
-    turned = SimpleNamespace(is_singular=False, XtX=np.array([[1.0, 2.0], [2.0, 1.0]]), p=2, N=4)
-    assert _compute_d_efficiency(turned) == {"d_efficiency": None, "note": "X'X has non-positive determinant."}

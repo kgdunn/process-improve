@@ -238,6 +238,15 @@ class _EvalContext:
         """Return ``X'X``, or ``X' V^-1 X`` when the runs share random effects (:func:`_random_effects_information`)."""
         return X.T @ X if not self.random_effects else _random_effects_information(X, self.random_effects)
 
+    def log_determinant(self) -> float:
+        """Return the natural log of the determinant of the information matrix, of a model the design can fit.
+
+        With ``X = QR`` it is that of ``R' (Q' V^-1 Q) R``, a product free of the units of the columns. The determinant
+        of ``X'X`` itself loses half of the digits, and for nearly collinear columns rounding can turn its sign.
+        """
+        q, r = np.linalg.qr(self.X)
+        return float(2 * np.log(np.abs(np.diag(r))).sum() + np.linalg.slogdet(self.information(q))[1])
+
     @property
     def patsy_data(self) -> dict[str, Any] | pd.DataFrame:
         """The design as patsy reads it: each categorical column carries its contrast."""
@@ -728,13 +737,25 @@ def _compute_d_efficiency(ctx: _EvalContext) -> dict[str, Any]:
     """D-efficiency: 100 * det(X'X)^(1/p) / N."""
     if ctx.is_singular:
         return {"d_efficiency": None, "note": ctx.no_fit_note}
-    sign, logdet = np.linalg.slogdet(ctx.XtX)
-    # X'X of full rank is positive definite, but it is in the factors' own units here: with columns of very
-    # different lengths that are also nearly collinear, rounding can turn the sign of its determinant.
-    if sign <= 0:
-        return {"d_efficiency": None, "note": "X'X has non-positive determinant."}
-    d_eff = 100.0 * np.exp(logdet / ctx.p) / ctx.N
-    return {"d_efficiency": float(d_eff)}
+    d_eff = 100.0 * np.exp(ctx.log_determinant() / ctx.p) / ctx.N
+    return {"d_efficiency": float(d_eff)} | _scale_note(ctx)
+
+
+def _scale_note(ctx: _EvalContext) -> dict[str, str]:
+    """Return the note on a D-, A- or E-efficiency whose 100 is not the best there can be, when this is such a one."""
+    reason = "a mixture model in proportions cannot come near it" if ctx.is_scheffe or ctx.blending_terms else ""
+    numeric = ctx.design_df[ctx.factor_names].select_dtypes("number")
+    if not reason and not numeric.empty and float(numeric.abs().to_numpy().max()) > 1 + _OUTSIDE:
+        reason = "runs outside -1 to +1 raise it, past 100 too"
+    return {"note": _SCALE_OF_100.format(reason)} if reason else {}
+
+
+#: How far past 1 a coded setting is outside the cube, and not rounding.
+_OUTSIDE = 1e-6
+_SCALE_OF_100 = (
+    "This efficiency is 100 for a design whose model columns are orthogonal with entries of size 1, and {}: "
+    "use it to compare designs of the same model and coding, and not as a grade of this one."
+)
 
 
 def _prediction_variance_at_points(X_points: np.ndarray, XtX_inv: np.ndarray) -> np.ndarray:
@@ -1091,13 +1112,18 @@ def _prediction_variance_of_frame(ctx: _EvalContext, points: pd.DataFrame) -> np
     return _prediction_variance_at_points(ctx.model_rows(points), ctx.XtX_inv)
 
 
+#: The most points of the cube's three-level grid that are added to the sample: 8 factors.
+_MOST_GRID_POINTS = 3**8
+
+
 def _points_in_box_region(ctx: _EvalContext, region: str) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Uniform sample and boundary points of the cuboidal or spherical region.
 
     The quantitative factors are sampled over *region* (which is validated); each
     categorical factor (a label column) uniformly over its observed levels. The corners
     are every cube vertex of the quantitative factors crossed with every combination of
-    categorical levels, so no (vertex, level) pair is missed. The ball's surface holds the
+    categorical levels, so no (vertex, level) pair is missed, and over the cube also the middles of its
+    edges and faces, up to ``_MOST_GRID_POINTS`` points. The ball's surface holds the
     corners and far more, and its largest prediction variance is on that surface, so the sample is
     also pushed out to it, each point along its own direction.
     """
@@ -1115,7 +1141,10 @@ def _points_in_box_region(ctx: _EvalContext, region: str) -> tuple[pd.DataFrame,
 
     if not ctx.include_vertices:
         return pd.DataFrame(interior), pd.DataFrame()
-    axes = [(-1.0, 1.0)] * len(cont_names) + list(cat_levels.values())
+    # Under a model with squares the largest variance over a cube is often on an edge or a face, at a middle setting.
+    combinations = math.prod(len(levels) for levels in cat_levels.values())
+    middles = region == "cuboidal" and combinations * 3 ** len(cont_names) <= _MOST_GRID_POINTS
+    axes = [(-1.0, 0.0, 1.0) if middles else (-1.0, 1.0)] * len(cont_names) + list(cat_levels.values())
     boundary = pd.DataFrame(list(itertools.product(*axes)), columns=cont_names + list(cat_levels))
     if region == "spherical" and cont_names:
         surface = points / np.linalg.norm(points, axis=1, keepdims=True) * np.sqrt(len(cont_names))
@@ -1363,7 +1392,7 @@ def _compute_a_optimality(ctx: _EvalContext) -> dict[str, Any]:
     return {
         "a_optimality": trace,
         "a_efficiency": float(a_eff) if a_eff is not None else None,
-    }
+    } | _scale_note(ctx)
 
 
 def _compute_e_optimality(ctx: _EvalContext) -> dict[str, Any]:
@@ -1383,7 +1412,7 @@ def _compute_e_optimality(ctx: _EvalContext) -> dict[str, Any]:
     return {
         "e_optimality": min_eig,
         "e_efficiency": 100.0 * min_eig / ctx.N if ctx.N > 0 else None,
-    }
+    } | _scale_note(ctx)
 
 
 #: The largest natural log whose exponential is a finite float.
@@ -1406,8 +1435,8 @@ def _compute_information_matrix(ctx: _EvalContext) -> dict[str, Any]:
     ``max_abs_estimate_correlation``, and the number of pairs of terms whose estimates are
     correlated at all, ``n_correlated_pairs``.
     """
-    sign, logdet = np.linalg.slogdet(ctx.XtX)
-    estimable = sign > 0 and not ctx.is_singular
+    estimable = not ctx.is_singular
+    logdet = ctx.log_determinant() if estimable else -np.inf
     eigenvalues = np.linalg.eigvalsh(ctx.XtX)
     off_diagonal = ctx.XtX - np.diag(np.diag(ctx.XtX))
     scale = max(float(np.abs(ctx.XtX).max()), 1.0)
@@ -2071,7 +2100,7 @@ def _compute_power(ctx: _EvalContext) -> dict[str, Any]:
     at ``effect_size``: ``effect_power`` (or ``effect_power_curves``), keyed by term. That is
     the ANOVA's test, on the residual degrees of freedom whether sigma is known or not (a
     known sigma changes only the test of each coefficient), so a model with none tests no
-    term whole.
+    term whole. ``effect_power_sigma_known`` says so beside it, and is always False.
     """
     if ctx.is_singular:
         return {
@@ -2126,6 +2155,8 @@ def _compute_power(ctx: _EvalContext) -> dict[str, Any]:
                 for term in whole
             }
     result["power_sigma_known"] = bool(ctx.sigma_known)  # which test the powers are of: the normal, or the t
+    if whole:
+        result["effect_power_sigma_known"] = False  # the ANOVA's F test, whose error is always the residual's
     result.update(_power_note(ctx, {name: column_df[i] for i, name in terms} | term_df))
     if not ctx.is_scheffe:
         result.update(_power_alias_exposure(ctx, [name for _, name in terms]))
@@ -3787,7 +3818,8 @@ def evaluate_design(  # noqa: PLR0913
         When *True* (default), boundary points are added for the maximum, so the
         worst-case (G) value is represented: for the cuboidal or spherical region
         the ``2**k`` cube vertices of the quantitative factors, crossed with every
-        combination of categorical levels; for the spherical region also *n_samples* points
+        combination of categorical levels; for the cuboidal region also the middles of its edges
+        and faces, with up to 8 factors; for the spherical region also *n_samples* points
         of its surface, where its largest prediction variance is; for a :class:`DesignRegion`, its
         support points (extreme vertices and edge midpoints for a mixture).  They
         are used only for the maximum, not for the region average.

@@ -7,7 +7,7 @@ model and no responses: these are properties of the design, known before it is r
 - :func:`estimable_models`: which of main effects, two-factor interactions and the full quadratic
   the design estimates in full.
 - :func:`run_loss`: whether the design still estimates its model if any one run is lost, and the
-  D-efficiency left after the worst loss. Losing run *i* scales :math:`\det(X^\top X)` by
+  fraction of its D-criterion left after the worst loss. Losing run *i* scales :math:`\det(X^\top X)` by
   :math:`1 - h_i`, where :math:`h_i` is the run's leverage, so one hat matrix answers it for every
   run at once.
 - :func:`quadratic_projection` and :func:`projectivity`: the most factors such that every projection
@@ -180,7 +180,10 @@ def run_loss(coded: np.ndarray, kinds: Sequence[str], model: Model) -> dict[str,
     Deleting run *i* from the model matrix :math:`X` scales :math:`\det(X^\top X)` by
     :math:`1 - h_i`, where :math:`h_i` is the run's leverage. So the design still estimates the model
     after losing run *i* exactly when :math:`h_i < 1`, and keeps :math:`(1 - h_i)^{1/p}` of its
-    D-efficiency, with *p* coefficients. A saturated design (as many runs as coefficients) has every
+    D-criterion :math:`\det(X^\top X)^{1/p}`, with *p* coefficients. That criterion is not divided by
+    the number of runs, as the ``d_efficiency`` of
+    :func:`~process_improve.experiments.evaluate_design` is: the ratio of two such efficiencies is
+    :math:`N / (N - 1)` times as large. A saturated design (as many runs as coefficients) has every
     :math:`h_i = 1`: no run can be lost.
 
     Parameters
@@ -196,7 +199,7 @@ def run_loss(coded: np.ndarray, kinds: Sequence[str], model: Model) -> dict[str,
     -------
     dict or None
         ``survives`` (whether the model is estimable after losing any one run), ``critical_runs``
-        (how many runs cannot be lost), ``worst_d_ratio`` (the D-efficiency left after the worst loss,
+        (how many runs cannot be lost), ``worst_d_ratio`` (the D-criterion left after the worst loss,
         relative to the whole design's), and ``leverage`` (each run's). ``None`` when the design does
         not estimate the model, or the model does not apply (see :func:`model_matrix`).
 

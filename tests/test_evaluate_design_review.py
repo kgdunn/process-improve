@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import itertools
 import warnings
+from fractions import Fraction
 
 import numpy as np
 import pandas as pd
@@ -16,6 +17,7 @@ from patsy import build_design_matrices, dmatrix
 from scipy import stats
 
 from process_improve.experiments import Factor, evaluate_all, evaluate_design, generate_design
+from process_improve.experiments.design_measures import run_loss
 from process_improve.experiments.factor import DesignResult
 from process_improve.experiments.region import DesignRegion
 
@@ -478,3 +480,77 @@ def test_power_is_for_an_anticipated_coefficient() -> None:
     # Coefficient 1 in a 2^3: c_jj = 1/8, so the noncentrality is 8; 4 residual df.
     expected = 1 - stats.ncf.cdf(stats.f.ppf(0.95, 1, 4), 1, 4, 8.0)
     assert power == pytest.approx(expected)
+
+
+# --------------------------------------------------------------------------- what the numbers are, and say they are
+def _pure_quadratics(names: str) -> str:
+    return " + ".join([*names, *(f"I({name} ** 2)" for name in names)])
+
+
+def test_the_largest_variance_over_a_cube_is_found_on_its_edges_and_faces() -> None:
+    """A five-factor face-centred composite design was reported 3.6% low: its maximum is at the middle of a face."""
+    names = "ABCDE"
+    axial = np.vstack([np.eye(5), -np.eye(5)])
+    runs = np.vstack([list(itertools.product((-1.0, 1.0), repeat=5)), axial, np.zeros((3, 5))])
+    design, model = pd.DataFrame(runs, columns=list(names)), _pure_quadratics(names)
+    asked = {"model": model, "metric": "g_efficiency", "random_state": 1, "n_samples": 2000}
+    found, climbed = (evaluate_design(design, max_search=how, **asked) for how in ("sample", "optimize"))
+    grid = np.array(list(itertools.product((-1.0, 0.0, 1.0), repeat=5)))
+    x, points = (np.column_stack([np.ones(len(p)), p, p**2]) for p in (runs, grid))
+    largest = float(np.max(np.sum(points @ np.linalg.inv(x.T @ x) * points, axis=1)))
+    assert found["max_prediction_variance"] == pytest.approx(largest)
+    assert climbed["max_prediction_variance"] == pytest.approx(largest)
+
+
+@pytest.mark.parametrize(
+    ("design", "model", "why"),
+    [
+        (pd.DataFrame(np.eye(3), columns=["x1", "x2", "x3"]), "scheffe_linear", "a mixture model in proportions"),
+        (pd.DataFrame({"A": [-2.0, 2, 0, 0], "B": [0.0, 0, -2, 2]}), "main_effects", "runs outside -1 to +1"),
+        (pd.DataFrame({"A": [-1.0, 1, -1, 1], "B": [-1.0, -1, 1, 1]}), "main_effects", None),
+    ],
+)
+def test_an_efficiency_whose_100_is_not_the_best_there_can_be_says_so(design, model, why) -> None:
+    """Four axial runs at 2 scored a D-efficiency of 159, and a good mixture design 4, with no word about either."""
+    found = evaluate_design(design, model=model, metric=["d_efficiency", "a_optimality", "e_optimality"])
+    notes = found.get("notes", {})
+    for metric in ("d_efficiency", "a_optimality", "e_optimality"):
+        assert (why in notes[metric]) if why else (metric not in notes)
+
+
+def test_the_determinant_keeps_its_digits_when_columns_are_nearly_collinear() -> None:
+    """Rounding gave the determinant of X'X the wrong sign for some of these designs, and no D-efficiency at all."""
+    rng, compared = np.random.default_rng(4), 0
+    for _ in range(40):
+        a, noise = rng.normal(size=(2, 12))
+        design = pd.DataFrame({"A": a * 1e-3, "B": (a + 3e-8 * noise) * 1e4})
+        found = evaluate_design(design, model="main_effects", metric=["d_efficiency", "information_matrix"])
+        if found["information_matrix"]["rank"] < 3 or found["d_efficiency"] is None:
+            continue  # too close for double precision: no efficiency at all
+        x = np.column_stack([np.ones(12), design])
+        exact = [[Fraction(float(value)) for value in row] for row in x]
+        (p, q, r), (_, s, t), (*_, u) = [[sum(row[i] * row[j] for row in exact) for j in range(3)] for i in range(3)]
+        expected = float(p * (s * u - t * t) - q * (q * u - r * t) + r * (q * t - r * s))
+        assert found["information_matrix"]["determinant"] == pytest.approx(expected, rel=1e-6)
+        compared += 1
+    assert compared > 20
+
+
+def test_the_power_of_a_whole_term_says_that_its_test_reads_no_known_sigma() -> None:
+    design = pd.DataFrame(list(itertools.product((-1.0, 1.0), "xyz")) * 2, columns=["A", "B"])
+    asked = {"model": "main_effects", "metric": "power", "effect_size": 1.0}
+    known = evaluate_design(design, sigma_known=True, **asked)
+    assert (known["power_sigma_known"], known["effect_power_sigma_known"]) == (True, False)
+    assert known["effect_power"] == evaluate_design(design, **asked)["effect_power"]
+
+
+def test_the_run_loss_ratio_is_that_of_the_d_criterion_and_not_of_the_efficiency() -> None:
+    """A user who checked the ratio against ``evaluate_design`` found N / (N - 1) between them."""
+    runs = np.vstack([list(itertools.product((-1.0, 1.0), repeat=3)), np.zeros((3, 3))])
+    found = run_loss(runs, ["numeric"] * 3, "main_effects")
+    worst = int(np.argmax(found["leverage"]))
+    whole, less = (
+        evaluate_design(pd.DataFrame(each, columns=list("ABC")), model="main_effects")["d_efficiency"]
+        for each in (runs, np.delete(runs, worst, axis=0))
+    )
+    assert less / whole == pytest.approx(found["worst_d_ratio"] * 11 / 10, abs=1e-4)

@@ -8,8 +8,10 @@ import warnings
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
+from scipy.optimize import brentq
 
-from process_improve.experiments import FunctionalFit, analyze_functional_experiment
+from process_improve.experiments import FunctionalFit, analyze_functional_experiment, functional
 from process_improve.experiments.reference_catalogue import reference_experiments
 
 T = np.linspace(0, 1, 30)
@@ -301,3 +303,84 @@ def test_a_mixture_is_analysed_and_its_target_search_stays_a_blend():
     assert found["distance"] < 0.02
     held = fit.match_target(blend(0.2, 0.3, 0.5), bounds={"x1": 0.5}, random_state=0)
     assert held["settings"].sum() == pytest.approx(1.0, abs=1e-6)
+
+
+# --------------------------------------------------------------------------- curves measured in whole plots
+def _whole_plot_curves(rng: np.random.Generator, plots: int = 6) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return a design of ``plots`` whole plots of three runs, W set once for each, and a curve for every run."""
+    grid = np.linspace(0, 1, 12)
+    design = pd.DataFrame(
+        [(plot, (-1.0) ** plot, a) for plot in range(plots) for a in (-1.0, 1.0, 0.0)], columns=["WholePlot", "W", "A"]
+    )
+    shapes = np.vstack([np.sin(np.pi * grid), grid**2])
+    shared = rng.normal(0, 0.5, (plots, 2))[design["WholePlot"]]
+    scores = design[["W", "A"]].to_numpy() * [1.0, 0.7] + shared + rng.normal(0, 0.3, (len(design), 2))
+    noise = rng.normal(0, 0.02, (len(design), len(grid)))
+    return design, pd.DataFrame(2 + scores @ shapes + noise, columns=grid, index=design.index)
+
+
+def test_a_split_plot_design_raises_no_warning_about_an_argument_it_does_not_have():
+    """The fit that only reads the model's formula told the caller to add 'split_plot' to an ``analysis_type``."""
+    design, curves = _whole_plot_curves(np.random.default_rng(1))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        fit = analyze_functional_experiment(design, curves, model="W + A")
+    assert "split_plot" in fit.scores["FPC 1"]
+
+
+def test_the_bands_of_a_split_plot_design_rest_on_the_whole_plots():
+    """6 whole plots at two settings of W leave 4 degrees of freedom, not the 15 of the runs; runs alone keep theirs."""
+    design, curves = _whole_plot_curves(np.random.default_rng(1))
+    new = pd.DataFrame({"W": [1.0], "A": [0.0]})
+    for runs, freedom in ((design, 4), (design.drop(columns="WholePlot"), 15)):
+        bands = analyze_functional_experiment(runs, curves, model="W + A").predict(new, n_bootstrap=60, random_state=1)
+        multiple = (bands["pointwise_high"] - bands["curve"]) / bands["standard_error"]
+        np.testing.assert_allclose(multiple, stats.t.ppf(0.975, freedom), rtol=1e-9)
+
+
+def test_rescaled_residuals_have_the_variance_of_the_errors_in_a_group_and_alone():
+    """``e = (I - H) y`` has covariance ``I - H``, and each group's block of it is turned into the identity."""
+    design, _ = _whole_plot_curves(np.random.default_rng(1))
+    x = np.column_stack([np.ones(18), design[["W", "A"]]])
+    hat = x @ np.linalg.pinv(x)
+    for groups, size in ((design["WholePlot"].to_numpy(), 3), (np.arange(18), 1)):
+        scale = functional._rescaled(np.eye(18) - hat, hat, groups)  # what each error becomes
+        covariance = scale @ scale.T
+        for start in range(0, 18, size):
+            block = covariance[start : start + size, start : start + size]
+            np.testing.assert_allclose(block, np.eye(size), atol=1e-10)
+    missing = np.full((18, 1), 1.0)
+    missing[4] = np.nan
+    assert np.isnan(functional._rescaled(missing, hat, design["WholePlot"].to_numpy())).sum() == 1
+
+
+def test_the_multiple_of_a_simultaneous_band_is_that_of_the_largest_of_several_t_statistics():
+    """One point, or points that move as one: Student's t. Independent points: the studentized maximum modulus."""
+    rng = np.random.default_rng(2)
+    one = rng.normal(size=(400, 1))
+    assert functional._largest_multiple(np.hstack([one, -2 * one]), 6, 0.95, rng) == pytest.approx(
+        stats.t.ppf(0.975, 6), rel=0.03
+    )
+    spread = np.linspace(1e-4, 4, 4001)
+    density = stats.chi.pdf(spread * np.sqrt(6), 6) * np.sqrt(6)
+
+    def inside(multiple: float) -> float:
+        return float(np.trapezoid((2 * stats.norm.cdf(multiple * spread) - 1) ** 3 * density, spread)) - 0.95
+
+    independent = np.linalg.qr(rng.normal(size=(400, 4)) * [0, 1, 1, 1] + [1, 0, 0, 0])[0][:, 1:]
+    assert functional._largest_multiple(independent, 6, 0.95, rng) == pytest.approx(brentq(inside, 2, 6), rel=0.03)
+
+
+@pytest.mark.slow
+def test_the_bands_of_a_split_plot_design_cover_the_true_curve():
+    """On the residual degrees of freedom of the runs, 95% bands covered it 84% of the time."""
+    rng, new = np.random.default_rng(12), pd.DataFrame({"W": [1.0, -1.0], "A": [1.0, 0.0]})
+    covered = []
+    for _ in range(60):
+        design, curves = _whole_plot_curves(rng)
+        grid = curves.columns.to_numpy(dtype=float)
+        truth = 2 + (new.to_numpy() * [1.0, 0.7]) @ np.vstack([np.sin(np.pi * grid), grid**2])
+        fit = analyze_functional_experiment(design, curves, model="W + A")
+        bands = fit.predict(new, n_bootstrap=80, random_state=rng)
+        covered.append(np.mean((truth >= bands["pointwise_low"]) & (truth <= bands["pointwise_high"])))
+    assert np.mean(covered) > 0.87
