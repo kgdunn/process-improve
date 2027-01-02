@@ -218,9 +218,9 @@ is named at the top of ``scripts/doe_crystalliser.py``.
 What the sessions on GitHub found
 ---------------------------------
 
-A hundred and fifty-eight sessions ran on 1 and 2 January 2027 at ``medium`` effort, for $11.55: ten
-seeds in every coating box and thirty in every fermenter box. A hundred and fifty-one answered; six
-were declined (below) and one ran out of turns. The coating case
+Two hundred and seventy-eight sessions ran on 1 and 2 January 2027 at ``medium`` effort, for $26.25:
+ten seeds in every coating box and thirty in every fermenter and crystalliser box. Two hundred and
+seventy-one answered; six were declined (below) and one ran out of turns. The coating case
 is ``hardness (02), hypothesised``, whose process is written in this repository; the penicillin case
 is not. Shortfall is how far the agent's settings fall below the best known, in the run-to-run noise's
 own standard deviations, so 0 is the best and lower is better. Each entry is the mean over the box's
@@ -290,11 +290,52 @@ sessions, then its standard deviation.
      - 56%
      - 2.93 +- 2.21
 
-Claude Fable 5.2 ran one session of one box (the coating, with the tools): 63 runs, 0.01 short, $0.67.
-One number, and not a row.
+.. list-table:: The coating, Claude Fable 5.2, ten seeds a box (eleven with the tools)
+   :header-rows: 1
+
+   * - Condition
+     - Runs
+     - Shortfall
+     - Cost a session
+   * - Tools
+     - 58 +- 19
+     - 0.07 +- 0.08
+     - $0.54
+   * - Python
+     - 85 +- 19
+     - 0.07 +- 0.06
+     - $0.39
+   * - One factor at a time
+     - 68 +- 14
+     - 1.10 +- 0.73
+     - $0.37
 
 Every condition met the same processes, seed by seed, so the differences below are paired over the
 seeds both conditions ran, with a 95% confidence interval and a paired t-test:
+
+.. list-table:: The crystalliser, Claude Haiku 5.5, thirty seeds a box
+   :header-rows: 1
+
+   * - Condition
+     - Batches
+     - Rate
+     - Of the 79 kg/h to be had
+     - Shortfall
+   * - Tools
+     - 115 +- 28
+     - 109.4 kg/h
+     - 79%
+     - 1.94 +- 0.50
+   * - Python
+     - 128 +- 21
+     - 101.0 kg/h
+     - 68%
+     - 3.19 +- 1.70
+   * - One factor at a time
+     - 45 +- 12
+     - 93.0 kg/h
+     - 58%
+     - 4.44 +- 2.29
 
 .. list-table:: The tools against an agent's own designed experiments
    :header-rows: 1
@@ -317,39 +358,81 @@ seeds both conditions ran, with a 95% confidence interval and a paired t-test:
      - 0.015
      - 0.20 less
      - 0.143
+   * - Coating, Claude Fable 5.2
+     - 27 fewer (32%)
+     - 9 to 46 fewer
+     - 0.009
+     - no difference
+     - 0.893
    * - Penicillin, Claude Haiku 5.5
      - 13 fewer (12%)
      - 2 to 25 fewer
      - 0.028
      - 0.21 more
      - 0.596
+   * - Crystalliser, Claude Haiku 5.5
+     - 13 fewer (10%)
+     - 1 more to 28 fewer
+     - 0.067
+     - **1.25 less**
+     - **0.001**
 
-**The tools buy runs, not accuracy.** The saving in runs holds in all three boxes. In quality the three
-agree on nothing: the tools' shortfall is smaller twice and larger once, and no difference reaches
-p = 0.05. What the tools did in every box was reach that same quality with fewer runs.
+**What the tools buy depends on the process, and the crystalliser is the case that shows it.** On the
+coating and in the fermenter they bought runs and changed no answer: 10% to 32% fewer, and a quality
+difference that reaches p = 0.05 in none of the four boxes. On the crystalliser they bought the answer
+instead. The saving in batches there is 10% and not settled (p = 0.067), while the shortfall is 1.25
+standard deviations smaller, with an interval of 0.59 to 1.91 and p = 0.001.
 
-**Tripling the seeds halved the saving they appeared to buy.** At ten seeds the fermenter's saving
-read 23% and did not reach significance; at thirty it reads 12% and does, with an interval of 2 to 25
-runs. The first estimate was not wrong so much as loose, and the loose end that moved was the
-flattering one. A study of an agent is no different from a study of a process in this: the effect an
-under-powered experiment reports is the one that happened to look largest, so the honest number is the
-one that survives more runs.
+The difference between the cases is where their best settings lie. The coating's and the fermenter's
+sit at the limits of what the experimenter may set, and an agent reasoning its way along a main effect
+arrives at a limit sooner or later; the tools only get it there sooner. The crystalliser has two
+interior optima, and a main effect read off a screening design points the **wrong way** on both: the
+first session on the case charged 100 g/L of seed where 28 is best, and the finest seed rather than
+the coarsest. An agent designing for itself made that mistake and stayed there, 3.19 standard
+deviations out against the tools' 1.94, and no number of further runs fixed it.
+
+So "design of experiments saves experiments" is only half of it, and it is the half that holds where
+the answer is a corner. Where the answer is not a corner, what design of experiments saves is the
+answer.
+
+**Tripling the seeds shrank the effect, twice.** At ten seeds the fermenter's saving in runs read 23%
+and did not reach significance; at thirty it reads 12% and does. At ten seeds the crystalliser's gain
+in quality read 1.98 standard deviations; at thirty it reads 1.25, and it is now settled where it was
+not. Neither first estimate was wrong so much as loose, and on both occasions the loose end that moved
+was the flattering one. A study of an agent is no different from a study of a process in this: the
+effect an under-powered experiment reports is the one that happened to look largest, so the number to
+quote is the one that survives more runs. Ten seeds a box is what this study now treats as a first
+look, not a result.
 
 **One factor at a time ends furthest from the best, everywhere**: 0.77 standard deviations worse than
 the tools on the coating with Claude Opus 5.6 (p < 0.001), 1.28 worse with Claude Haiku 5.5
-(p = 0.021), and 1.41 worse in the fermenter (p = 0.015, settled by the thirty seeds). Whether it also
-costs more runs depends on the model: with Claude Opus 5.6 it ground through 114 runs, 47 more than
-the tools; with Claude Haiku 5.5 it gave up after 31 and took its worse answer. So "one factor at a
-time costs more" is not the finding. "One factor at a time ends further from the best" is.
+(p = 0.021), 1.03 worse with Claude Fable 5.2 (p = 0.002), 1.41 worse in the fermenter (p = 0.015) and
+2.50 worse on the crystalliser (p < 0.001), its worst showing and the case with the interior optima.
+Whether it also costs more runs depends on the model: Claude Opus 5.6 ground through 114
+runs, 47 more than the tools; Claude Haiku 5.5 gave up after 31 and took its worse answer; Claude
+Fable 5.2 used 68, which is fewer than the tools but not settled as fewer (p = 0.153). So "one factor
+at a time costs more" is not the finding. "One factor at a time ends further from the best" is.
 
-**Which model runs the study matters less than which method it uses.** With the tools, Claude Haiku
-5.5 used 63 runs to the coating's answer and Claude Opus 5.6 used 67, at a twenty-seventh of the
-cost; without them, Claude Haiku 5.5 needed 89 and ended further out.
+**Which model runs the study matters less than which method it uses.** On the coating with the tools,
+Claude Haiku 5.5 used 63 runs, Claude Opus 5.6 used 67 and Claude Fable 5.2 used 58, and the three
+ended 0.14, 0.06 and 0.07 standard deviations short. Claude Haiku 5.5 costs a twenty-seventh of Claude
+Opus 5.6 a session and a thirty-fourth of Claude Fable 5.2. Without the tools, Claude Haiku 5.5 needed
+89 runs and ended further out than either.
+
+**Claude Fable 5.2 gives the clearest reading of what the tools are for.** Its two designed conditions
+ended at the same shortfall to two decimal places, 0.07 against 0.07, and the tools got there in 58
+runs against 85: a difference of 0.00 standard deviations in quality (p = 0.893) and 32% in runs
+(p = 0.009). Where a smaller model's conditions differ a little in both, the largest model's differ in
+one and not the other.
 
 What these numbers are not: the shortfall in the fermenter is measured against a search of some 2000
 batches, which no agent had the budget for, so 1.5 standard deviations short is not a failure. The
-crystalliser case above was added to answer that, its reference being a search an agent could not
-match but this machine can afford.
+crystalliser's reference is a larger search still, 130,000 batches, but there the comparison between
+conditions is what carries the finding rather than the distance to the reference.
+
+One process shows the inversion, on one model. Whether it is interior optima that do it, or something
+else the crystalliser happens to have, takes a fourth case with interior optima to say. That is the
+next thing this study needs, not more seeds.
 
 Claude Opus 5.6 and Claude Sonnet 5.6 decline the penicillin brief
 ------------------------------------------------------------------
