@@ -100,8 +100,7 @@ class SearchDesignCatalogInput(BaseModel):
         "withstands, how many other entries are the same design, and the address of its page in the "
         "catalog, which opens it in the browser app. Use this tool to find a published design or a published "
         "experiment to learn from, or to compare the families that fit a user's factors and budget. To make "
-        "a design, use generate_design; to measure one, use evaluate_design. The first search builds the "
-        "catalog, which takes some seconds."
+        "a design, use generate_design; to measure one, use evaluate_design."
     ),
     input_model=SearchDesignCatalogInput,
     examples="""

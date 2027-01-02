@@ -999,6 +999,25 @@ def test_each_source_carries_its_citation_and_terms():
 # --------------------------------------------------------------------------- searching the catalog
 @pytest.mark.slow
 @pytest.mark.dataset
+def test_the_index_a_search_reads_is_what_the_catalog_gives():
+    """The index is a file of the package, so a change to a case or to a description has to write it again."""
+    again = "the index is out of date: run `uv run python scripts/catalog_index.py`"
+    written, fields = design_catalog._searchable(), design_catalog.search_fields()
+    assert [line["id"] for line in written] == [given["id"] for given in fields], again
+    for line, given in zip(written, fields, strict=True):
+        assert list(line) == list(given), again
+        for key, value in line.items():
+            wanted = pytest.approx(given[key], rel=1e-6) if isinstance(value, float) else given[key]
+            assert value == wanted, f"{line['id']}, {key}: {again}"
+
+
+def test_a_search_does_not_build_the_catalog(monkeypatch):
+    """Building it takes longer than a tool call may, and each call through the subprocess wrapper is a first one."""
+    monkeypatch.setattr(design_catalog, "catalog_records", lambda *_: pytest.fail("the catalog was built"))
+    design_catalog._searchable.cache_clear()
+    assert len(search_catalog(families=["box_behnken"])) > 10
+
+
 def test_a_search_keeps_the_designs_that_pass_every_filter():
     found = search_catalog(min_factors=6, max_factors=6, max_runs=17, min_quadratic_projection=3)
     assert {d["family"] for d in found} == {"dsd", "omars"}
@@ -1011,8 +1030,6 @@ def test_a_search_keeps_the_designs_that_pass_every_filter():
     assert pilot["same_design"] >= 1, "the 2^3 factorial is printed in many places"
 
 
-@pytest.mark.slow
-@pytest.mark.dataset
 def test_a_year_keeps_published_designs_and_the_newest_come_first():
     found = search_catalog(year_from=2019, sort="newest")
     assert found
@@ -1020,8 +1037,6 @@ def test_a_year_keeps_published_designs_and_the_newest_come_first():
     assert [d["year"] for d in found] == sorted((d["year"] for d in found), reverse=True)
 
 
-@pytest.mark.slow
-@pytest.mark.dataset
 def test_an_application_keeps_the_published_designs_that_list_it():
     food = search_catalog(topics=["food-beverages"])
     assert food
@@ -1033,8 +1048,6 @@ def test_an_application_keeps_the_published_designs_that_list_it():
     assert general == [], "a generated design has no application"
 
 
-@pytest.mark.slow
-@pytest.mark.dataset
 def test_a_word_of_an_application_s_name_finds_its_designs_and_each_carries_its_place():
     listed = {d["id"] for d in search_catalog(topics=["semiconductors"])}
     assert listed <= {d["id"] for d in search_catalog(text="semiconductors")}
@@ -1073,7 +1086,15 @@ def test_the_search_tool_is_registered_with_a_strict_schema():
 
 
 @pytest.mark.slow
-@pytest.mark.dataset
+def test_the_search_tool_answers_in_a_process_of_its_own():
+    """A server calls each tool in a new process with a limit of 10 seconds, which this one passed on every call."""
+    from process_improve.tool_spec import discover_tools, safe_execute_tool_call
+
+    discover_tools()
+    found = safe_execute_tool_call("search_design_catalog", {"families": ["box_behnken"], "limit": 1})
+    assert found["shown"] == 1
+
+
 def test_the_search_tool_returns_designs_with_their_pages():
     from process_improve.tool_spec import execute_tool_call
 

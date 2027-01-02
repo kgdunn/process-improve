@@ -104,6 +104,14 @@ def test_a_center_run_lets_a_two_by_two_factorial_lose_any_run():
     assert found["leverage"] == [0.95, 0.95, 0.95, 0.95, 0.2]
 
 
+def test_nothing_is_left_after_the_loss_of_a_critical_run():
+    """The only center run of a rotatable design: rounding error, to the power 1/6, was read as 0.3% left."""
+    corners = np.array([[-1, -1], [1, -1], [-1, 1], [1, 1]], dtype=float)
+    axial = np.sqrt(2) * np.vstack([np.eye(2), -np.eye(2)])
+    found = run_loss(np.vstack([corners, axial, np.zeros((1, 2))]), ["numeric"] * 2, "quadratic")
+    assert (found["critical_runs"], found["worst_d_ratio"]) == (1, 0.0)
+
+
 def test_a_model_the_design_does_not_estimate_has_no_run_loss():
     assert run_loss(SQUARE, ["numeric"] * 2, "quadratic") is None
     assert run_loss(np.eye(3), ["mixture"] * 3, "main_effects") is None

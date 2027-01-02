@@ -120,6 +120,9 @@ Pull these from `evaluate_design` when they are relevant:
   design pass `random_effects={"WholePlot": ratio}`, with the ratio the design
   records in `metadata["whole_plot_variance_ratio"]`; the `power_curve`,
   `fds_plot` and `prediction_variance` plots take it as `evaluate_design` does.
+  The power of a whole-plot factor is then that of its test between the whole plots, on
+  few degrees of freedom: 2 with four whole plots. Add whole plots to raise it. A power of
+  `null` means that no degrees of freedom are left for that test.
   Name every column of plots (`WholePlot` and `SubPlot`, or `Row` and `Column`):
   a column not named is read as a factor.
 - **`vif`** and **`condition_number`** - for optimal and non-orthogonal

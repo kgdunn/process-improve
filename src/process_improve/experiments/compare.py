@@ -47,10 +47,11 @@ import pandas as pd
 from scipy.optimize import minimize
 
 from process_improve._random import check_random_state
+from process_improve.experiments._planned_error import PlannedError, SharedRuns
 from process_improve.experiments._region_geometry import MAX_VERTICES
 from process_improve.experiments._uniform_sampling import _TOL, _Inequality
 from process_improve.experiments.designs_utils import PLOT_COLUMNS, RESERVED_COLUMN_NAMES, WHOLE_PLOT_COL
-from process_improve.experiments.evaluate import _coefficient_power, _random_effects_information
+from process_improve.experiments.evaluate import _coefficient_power, _random_effects_information, untested_note
 from process_improve.experiments.factor import DesignResult, Factor, FactorType
 from process_improve.experiments.region import DesignRegion
 from process_improve.tool_spec import clean
@@ -830,7 +831,8 @@ def _whole_plots(design: object) -> tuple[dict[str, tuple[np.ndarray, float]] | 
     note = (
         f"Its runs share {' and '.join(counts)}, with {variances} times the run "
         f"variance, as the design records {'it' if len(groups) == 1 else 'them'}: the measures use X'V^-1 X, and "
-        "the power keeps the run-level residual degrees of freedom unless sigma_known reads the noise as known."
+        "unless sigma_known, each power is that of an F test against the error of its own term. residual_df is that "
+        "of the runs."
     )
     return groups, note
 
@@ -1063,20 +1065,23 @@ def _curved_limit(g: _Inequality, k: int) -> dict[str, Any]:
     return {"type": "ineq", "fun": value, "jac": slope}
 
 
-def _power(c: np.ndarray, error_df: float, model: _Model, effect_size: float, alpha: float) -> dict[str, float | None]:
-    """Power for the least precisely estimated term of each type the model has.
+def _power(
+    c: np.ndarray, error_df: np.ndarray, model: _Model, effect_size: float, alpha: float
+) -> dict[str, float | None]:
+    """Power for the term of each type the model has whose test has the least.
 
-    ``error_df`` is the degrees of freedom of the error each test reads: the residual's, or
-    infinite when the noise is known.
+    ``error_df`` is the degrees of freedom of the error each term's test reads: the residual's, those of
+    its own stratum where the runs share random effects, or infinite when the noise is known. A type
+    with a term that no error is left for has no power.
     """
     kinds = np.array(model.kinds)
     power: dict[str, float | None] = {}
     for kind, key in _POWER:
-        chosen = c[kinds == kind]
-        if chosen.size == 0 or error_df <= 0:
+        chosen = np.flatnonzero(kinds == kind)
+        if chosen.size == 0 or error_df[chosen].min() <= 0:
             power[key] = None
         else:
-            power[key] = float(_coefficient_power(effect_size, float(chosen.max()), error_df, alpha))
+            power[key] = min(float(_coefficient_power(effect_size, float(c[i]), error_df[i], alpha)) for i in chosen)
     return power
 
 
@@ -1123,7 +1128,17 @@ def _score(
         return values, notes, None
     criteria, inverse = _criteria(matrix, model, groups)
     values.update(criteria)
-    values.update(_power(np.diag(inverse), math.inf if sigma_known else n - p, model, effect_size, alpha))
+    error_df = np.full(p, math.inf if sigma_known else n - p, dtype=float)
+    if groups and not sigma_known and n > p and any(ratio > 0 for _, ratio in groups.values()):
+        error = PlannedError(SharedRuns(n, groups), matrix)
+        error_df = np.array([error.df(row[None])[0] for row in np.eye(p)])
+        untested = [
+            term
+            for term, df, kind in zip(model.terms, error_df, model.kinds, strict=True)
+            if df <= 0 and kind != "intercept"
+        ]
+        notes += [untested_note(untested)] if untested else []
+    values.update(_power(np.diag(inverse), error_df, model, effect_size, alpha))
     if n == p and not sigma_known:
         notes.append(
             "No degrees of freedom are left to estimate the error, so there is no test and no power; "
@@ -1290,7 +1305,8 @@ def compare_designs(
     :math:`\mathbf{V} = \mathbf{I} + \eta \mathbf{Z}\mathbf{Z}^T` and :math:`\mathbf{Z}` the
     indicators of the ``WholePlot`` column, as :func:`evaluate_design` does with
     ``random_effects``: :math:`A/p`, :math:`I` and :math:`G` are then in units of the run
-    variance, and the power keeps the run-level :math:`N - p` (none with ``sigma_known``).
+    variance, and each power is that of an F test against the error of its own term, on
+    Satterthwaite's degrees of freedom at that ratio (none with ``sigma_known``).
     The design's note says so.
 
     A :class:`DesignResult` with two kinds of plot records a ratio for each, and

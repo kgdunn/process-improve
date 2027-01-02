@@ -19,6 +19,7 @@ import statsmodels.formula.api as smf
 from patsy import ModelDesc
 from statsmodels.regression.linear_model import OLS
 
+from process_improve._linalg import is_negligible
 from process_improve.experiments._analyses._shared import residual_is_rounding
 from process_improve.experiments._formula import (
     UnsafeFormulaError,
@@ -255,13 +256,52 @@ def _alias_word(term: Any) -> list[str]:  # noqa: ANN401
     return [factor.name() for factor in term.factors] or ["Intercept"]
 
 
+def _spans_a_constant(columns: np.ndarray) -> bool:
+    """Say whether a combination of the columns is the same in every run, as the sum of a blend's parts is."""
+    lengths = np.linalg.norm(columns, axis=0)
+    scaled = columns / np.where(lengths > 0, lengths, 1.0)
+    constant = np.ones(len(columns))
+    left = constant - scaled @ np.linalg.lstsq(scaled, constant, rcond=None)[0]
+    return bool(is_negligible(left, constant).all())
+
+
+def _is_a_multiple(column: np.ndarray, other: np.ndarray, limit: float) -> bool:
+    """Say whether a multiple of the other column, with no constant, explains a column's variation to ``limit``."""
+    left = column - other * (other @ column) / (other @ other)
+    return bool(left @ left <= (1 - limit**2) * np.sum((column - column.mean()) ** 2))
+
+
+def _aliases_without_a_constant(
+    exog: np.ndarray, centred_alias: np.ndarray, order: list[int], limit: float
+) -> tuple[np.ndarray, list[int]]:
+    """Return the pairs of columns that are aliases in a model with no constant column, and the columns to drop.
+
+    Two columns that are aliases once centered differ by a constant here: one can be dropped when it is a multiple of
+    the other, or when the columns still in the model make up that constant. They are taken one at a time, the last in
+    ``order`` first: of two pairs that each add up to one, either makes the constant for the other, and one is dropped.
+    """
+    aliased, kept = np.zeros_like(centred_alias), list(order)
+    for idx in reversed(order):
+        rest = [col for col in kept if col != idx]
+        others = [col for col in rest if centred_alias[idx, col]]
+        if others and not _spans_a_constant(exog[:, rest]):
+            others = [col for col in others if _is_a_multiple(exog[:, idx], exog[:, col], limit)]
+        if others:
+            aliased[idx, others] = aliased[others, idx] = True
+            kept = rest
+    return aliased, sorted(set(order) - set(kept))
+
+
 def _find_aliases(exog: np.ndarray, terms: list[Any], threshold: float) -> tuple[list[list[list[str]]], list[int]]:
     """Find the model columns that are aliases of one another, and the ones to drop.
 
     Two columns that vary are aliases when the absolute correlation of the centered
     columns exceeds ``threshold`` (a threshold of one means exactly, up to rounding);
     the sign of an alias is the sign of that correlation, so it holds in actual units
-    too (``E = 30 - A`` is ``-A``). Columns that do not vary (the intercept, or a word
+    too (``E = 30 - A`` is ``-A``). That takes a constant in the model beside the two: the
+    intercept, or columns that add up to one, as those of every level of a factor do. Without
+    it ``E = 30 - A`` is a term of its own, as the second part of a blend is
+    (:func:`_aliases_without_a_constant`). Columns that do not vary (the intercept, or a word
     that is constant across a fraction, ``ABC = -1``) are aliases of one another,
     signed by their levels. The columns are taken shortest word first, the first one on a
     tie, and one is dropped when it is an alias of a column that is kept. (With a
@@ -281,15 +321,19 @@ def _find_aliases(exog: np.ndarray, terms: list[Any], threshold: float) -> tuple
 
     aliased = np.where(np.outer(varies, varies), np.abs(correlation) > limit, np.equal.outer(varies, varies))
     np.fill_diagonal(aliased, val=False)
+    order = sorted(range(exog.shape[1]), key=lambda col: (len(terms[col].factors), col))
+    drop: list[int] = []
+    if (varies | ~exog.any(axis=0)).all():  # a column of zeros is no constant
+        aliased, drop = _aliases_without_a_constant(exog, aliased, order, limit)
+    else:
+        kept: list[int] = []
+        for idx in order:
+            (drop if aliased[idx, kept].any() else kept).append(idx)
     found = []
     for idx in range(exog.shape[1]):
         signs = np.sign(correlation[idx]) if varies[idx] else np.sign(exog[0, idx] * exog[0])
         aliases = [["-" if signs[col] < 0 else "+", *_alias_word(terms[col])] for col in np.flatnonzero(aliased[idx])]
         found.append(sorted(aliases, key=lambda alias: (1e5 if alias[1] == "Intercept" else len(alias), alias)))
-    kept: list[int] = []
-    drop: list[int] = []
-    for idx in sorted(range(exog.shape[1]), key=lambda col: (len(terms[col].factors), col)):
-        (drop if aliased[idx, kept].any() else kept).append(idx)
     return found, sorted(drop)
 
 
@@ -319,7 +363,9 @@ def lm(
         of the one that is kept.
         The default detects only exact aliasing (a correlation of one up to rounding),
         as in a fractional factorial; a column that is merely highly correlated, such
-        as a square in actual units, is kept. ``None`` drops nothing.
+        as a square in actual units, is kept. In a model without an intercept, as
+        ``"y ~ 0 + x1 + x2"`` of a blend, ``x2 = 1 - x1`` is no alias of ``x1`` and is kept, unless other
+        terms add up to a constant, as the levels of a factor do. ``None`` drops nothing.
 
     Returns
     -------

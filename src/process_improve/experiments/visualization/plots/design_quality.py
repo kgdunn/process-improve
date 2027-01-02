@@ -34,6 +34,7 @@ from process_improve.experiments.evaluate import (
     _random_effect_groups,
     _stand_in_factors,
     evaluate_design,
+    untested_note,
 )
 from process_improve.experiments.visualization.plots.registry import (
     BasePlot,
@@ -344,9 +345,10 @@ class PowerCurvePlot(RandomEffectsOption, BasePlot):
     ``(X'X)^-1`` for the plot's model (see :func:`design_model`), as
     ``evaluate_design(..., metric="power")`` does; terms with the same
     variance share a line. With ``random_effects`` the variances are those of
-    ``(X' V^-1 X)^-1``, as ``evaluate_design(..., random_effects=...)`` and
-    ``compare_designs`` take them for a split-plot design, and sigma is the
-    run-to-run standard deviation.
+    ``(X' V^-1 X)^-1`` and each test has its own degrees of freedom, as
+    ``evaluate_design(..., random_effects=...)`` and ``compare_designs`` take them for
+    a split-plot design, and sigma is the run-to-run standard deviation. A term that the
+    model leaves no error for has no line, and the metadata's ``note`` names it.
 
     Data sources
     ------------
@@ -413,8 +415,9 @@ class PowerCurvePlot(RandomEffectsOption, BasePlot):
         sn_ratios = np.linspace(0.0, 4.0, 101)
         layers: list[LayerSpec] = []
         colours = [DOE_PALETTE["primary"], DOE_PALETTE["secondary"], DOE_PALETTE["cumulative"], DOE_PALETTE["negative"]]
-        for k, (terms, c_jj) in enumerate(design_info["groups"]):
-            power = np.atleast_1d(_coefficient_power(sn_ratios / 2.0, c_jj, error_df, alpha))
+        for k, (terms, c_jj, own_df) in enumerate(design_info["groups"]):
+            read = error_df if self.sigma_known or own_df is None else own_df
+            power = np.atleast_1d(_coefficient_power(sn_ratios / 2.0, c_jj, read, alpha))
             layers.append(
                 LayerSpec(
                     mark=MarkType.line,
@@ -426,6 +429,9 @@ class PowerCurvePlot(RandomEffectsOption, BasePlot):
                     style={"width": 2},
                 )
             )
+
+        own_error = any(ratio > 0 for ratio in (self.random_effects or {}).values())
+        error = "sigma known" if self.sigma_known else "own error df" if own_error else f"residual df={df2}"
 
         # Reference lines
         annotations = [
@@ -448,7 +454,7 @@ class PowerCurvePlot(RandomEffectsOption, BasePlot):
         panel = PanelSpec(
             layers=layers,
             annotations=annotations,
-            title=f"Power Curve (n={n_runs}, {'sigma known' if self.sigma_known else f'residual df={df2}'})",
+            title=f"Power Curve (n={n_runs}, {error})",
             x_title="Signal-to-Noise Ratio (Δ/σ)",  # noqa: RUF001
             y_title="Power (1 − β)",  # noqa: RUF001
         )
@@ -465,11 +471,17 @@ class PowerCurvePlot(RandomEffectsOption, BasePlot):
                 "alpha": alpha,
                 "model": design_info["model"],
                 "random_effects": self.random_effects,
+                **({"note": untested_note(untested)} if (untested := design_info.get("untested")) else {}),
             },
         )
 
     def _get_design_info(self) -> dict[str, Any] | None:
-        """Return the run and term counts, the model, and the terms grouped by coefficient variance."""
+        """Return the run and term counts, the model, and the terms grouped by their tests.
+
+        A group is the terms of one coefficient variance, that variance, and the degrees of freedom of their error
+        where the runs share random effects (None where it is the residual's). ``untested`` names the terms that
+        the model leaves no error for.
+        """
         if self.design_data:
             df, factors = design_frame(self)
             if not factors:
@@ -478,17 +490,25 @@ class PowerCurvePlot(RandomEffectsOption, BasePlot):
             df = coded_frame(self, df)
             ctx = design_context(df, factors, model, design_groups(self))
             assert ctx.XtX_inv is not None  # design_context raises when singular
-            # Terms are grouped by their variance to 10 decimals; the power uses the group's first unrounded variance.
-            groups: dict[float, tuple[float, list[str]]] = {}
+            # Terms are grouped by their variance and degrees of freedom, to 10 and 6 decimals; the power uses the
+            # group's first unrounded ones.
+            own = ctx.shared_runs is not None and not self.sigma_known
+            groups: dict[tuple[float, float], tuple[list[str], float, float | None]] = {}
+            untested = []
             for j, name in enumerate(term_names(ctx, factors)):
-                if not _is_intercept_col(name):
-                    c_jj = float(ctx.XtX_inv[j, j])
-                    groups.setdefault(round(c_jj, 10), (c_jj, []))[1].append(name)
+                if _is_intercept_col(name):
+                    continue
+                c_jj, df_j = float(ctx.XtX_inv[j, j]), float(ctx.test_df([j])[0]) if own else None
+                if df_j == 0:
+                    untested.append(name)
+                else:
+                    groups.setdefault((round(c_jj, 10), round(df_j or 0, 6)), ([], c_jj, df_j))[0].append(name)
             return {
                 "n_runs": ctx.N,
                 "n_terms": ctx.p,
                 "model": model,
-                "groups": [(terms, c_jj) for c_jj, terms in groups.values()],
+                "groups": list(groups.values()),
+                "untested": untested,
             }
 
         if self.random_effects:
@@ -503,7 +523,7 @@ class PowerCurvePlot(RandomEffectsOption, BasePlot):
                     "n_runs": n_runs,
                     "n_terms": n_terms,
                     "model": summary.get("formula"),
-                    "groups": [(["every term (orthogonal design assumed)"], 1.0 / n_runs)],
+                    "groups": [(["every term (orthogonal design assumed)"], 1.0 / n_runs, None)],
                 }
 
         return None
