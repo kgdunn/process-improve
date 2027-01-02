@@ -438,10 +438,14 @@ row that each test is made against.
 
 The row of a factor is its main effect: its levels are compared on their averages
 over the levels of the other factors, with an interaction in the model or without
-one. When a combination of the levels has no score at all, the interaction and the
-main effects it touches have no single value. Those rows are ``NaN``, with the
-reason in the ``note`` column; ``interactions=False`` can still test the main
-effects.
+one. When a combination of the levels has no score at all, the main effects it touches have
+no single value: those rows are ``NaN``, with the reason in the ``note`` column, and
+``interactions=False`` can still test them. The interaction is tested on the degrees of
+freedom that are left, and its ``note`` says how many.
+
+When scores are missing, each row is also adjusted for the panelists' disagreement on the
+other factors. Where the design leaves an effect no disagreement of its own, as in a
+Latin square, its error is all the disagreements pooled, and ``error`` says so.
 
 .. code-block:: python
 
@@ -465,7 +469,7 @@ effects.
 Set ``within="condition"`` to run the post-hoc tests as *simple effects*
 separately within each aging condition, which is the right follow-up once the
 ``formulation`` x ``condition`` interaction is significant; leave it ``None`` to
-compare the primary factor pooled over the others.
+compare the primary factor on averages over the levels of the others.
 
 Two post-hoc procedures, two questions
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -494,7 +498,8 @@ claim across the whole family of comparisons), but over different families:
   treatment is not marked down because the panelists who score high did not score
   it. ``result.means`` lists both, as ``mean`` and ``adjusted_mean``. Two treatments
   that were scored by separate groups of panelists cannot be compared, and their row
-  is ``NaN``.
+  is ``NaN``. When no panelist scored two of the treatments, the attribute has no row, and
+  a warning names it.
 
 - **Dunnett** compares **each treatment to one control**. Because those
   comparisons all share the control mean they are correlated, so the critical

@@ -42,7 +42,7 @@ from process_improve._random import check_random_state
 from process_improve._warnings import user_stacklevel
 from process_improve.multivariate._common import NotEnoughVarianceError
 from process_improve.multivariate.methods import PCA, PLS, MCUVScaler, selectivity_ratio, vip
-from process_improve.sensory.designed import adjusted_means, half_interval
+from process_improve.sensory.designed import adjusted_means, panelist_interval
 from process_improve.sensory.mam import MAMResult, align_scores, mixed_assessor_model
 from process_improve.sensory.panel import PanelScorecard, apply_correction, panel_scorecard
 from process_improve.sensory.validation import ValidationResult
@@ -834,10 +834,10 @@ def product_means(panel: pd.DataFrame, conf_level: float = 0.95) -> pd.DataFrame
     each of them is one observation, the mean of its scores, however often it repeated them.
     """
     _check_probability("conf_level", conf_level)
-    means = aggregate_to_product(panel)
+    means = aggregate_to_product(panel).stack().to_dict()  # noqa: PD013 - a product or an attribute may have no score
     rows: list[dict[str, Any]] = []
     for (prod, attr), grp in panel.groupby(["product", "attribute"], observed=True):
-        center, half = float(means[attr].loc[str(prod)]), half_interval(grp, "panelist_id", conf_level)
+        center, half = float(means.get((str(prod), attr), np.nan)), panelist_interval(grp, "panelist_id", conf_level)[1]
         rows.append(
             {
                 "product": str(prod),

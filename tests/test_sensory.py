@@ -2186,3 +2186,17 @@ def test_permutation_column_null_is_still_exported():
 
     assert callable(permutation_column_null)
     assert "permutation_column_null" in sensory.__all__
+
+
+def test_a_product_or_an_attribute_without_a_score_has_no_mean_and_stops_nothing():
+    """Its mean is NaN in ``product_means``, and it is left out of the table of means; both raised a KeyError."""
+    who, product, attribute = np.indices((4, 3, 2)).reshape(3, -1)
+    panel = pd.DataFrame({"panelist_id": who, "product": product, "attribute": np.array(["A", "B"])[attribute]})
+    panel["score"] = np.random.default_rng(1).normal(5, 1, 24)
+    for lost in (panel["product"] == 2, panel["attribute"] == "B"):
+        holed = panel.assign(score=panel["score"].mask(lost))
+        found = sensory.product_means(holed)
+        gone = (found["product"] == "2") if lost.sum() == 8 else (found["attribute"] == "B")
+        assert found.loc[gone, "mean"].isna().all()
+        assert found.loc[~gone, "mean"].notna().all()
+        assert sensory.aggregate_to_product(holed).notna().all().all()

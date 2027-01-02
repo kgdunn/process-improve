@@ -20,18 +20,20 @@ import pandas as pd
 import pytest
 from scipy import integrate, stats
 from scipy.stats import studentized_range
+from statsmodels.api import OLS
 from statsmodels.formula.api import ols
 from statsmodels.stats.anova import AnovaRM, anova_lm
 
 from process_improve.sensory import (
     ComparisonResult,
+    aggregate_to_product,
     compare_products,
     dunnett_vs_control,
     factorial_anova,
     mixed_assessor_model,
     tukey_hsd,
 )
-from process_improve.sensory.designed import _compact_letter_display
+from process_improve.sensory.designed import _compact_letter_display, adjusted_means
 from tests._rates import assert_rate
 
 PANELISTS = [f"P{i}" for i in range(7)]
@@ -147,14 +149,13 @@ def _squares(panel: pd.DataFrame, model: str) -> tuple[float, int]:
 
 
 def test_unbalanced_anova_matches_statsmodels_with_sum_to_zero_contrasts() -> None:
-    """Each sum of squares is the Type III one, and each error the comparison of two fits."""
+    """Each row is the comparison of two fits, both with the disagreement of the panelists on the other terms."""
     panel = _crossover_panel().drop(index=[0, 7, 8, 20, 33])
     panel["Sum"] = 1.0
     table = factorial_anova(panel, factors=["formulation", "condition"]).set_index("source")
     crossed = "C(formulation, Sum) * C(condition, Sum) + C(panelist_id, Sum)"
-    fit = ols(f"score ~ {crossed}", data=panel.drop(columns="Sum")).fit()
-    reference = anova_lm(fit, typ=3).drop(index=["Intercept", "Residual"])
-    np.testing.assert_allclose(table["sum_sq"].iloc[:4], reference["sum_sq"], rtol=1e-9)
+    reference = anova_lm(ols(f"score ~ {crossed}", data=panel.drop(columns="Sum")).fit(), typ=3)
+    assert table.loc["panelist_id", "sum_sq"] == pytest.approx(reference.loc["C(panelist_id, Sum)", "sum_sq"])
 
     model = "C(formulation) * C(condition) + C(panelist_id)"
     formulation, condition = "C(panelist_id):C(formulation)", "C(panelist_id):C(condition)"
@@ -167,6 +168,14 @@ def test_unbalanced_anova_matches_statsmodels_with_sum_to_zero_contrasts() -> No
             [without[0] - both[0], without[1] - both[1]]
         )
         assert table.loc[term, "F"] == pytest.approx(table.loc[term, "mean_sq"] / error)
+        # With the coefficients of the term held at zero, its interaction with the other factor stays in the model.
+        fit = ols(f"score ~ {crossed} + {beside}", data=panel.drop(columns="Sum")).fit()
+        names = [name for name in fit.params.index if name.startswith(f"C({term}, Sum)") and ":" not in name]
+        exog = pd.DataFrame(fit.model.exog, columns=fit.model.exog_names)
+        fewer = OLS(fit.model.endog, exog.drop(columns=names)).fit()
+        assert table.loc[term, ["sum_sq", "df"]].tolist() == pytest.approx([fewer.ssr - fit.ssr, len(names)])
+    additive = _squares(panel, f"C(formulation) + C(condition) + C(panelist_id) + {formulation} + {condition}")
+    assert table.loc["formulation:condition", "sum_sq"] == pytest.approx(additive[0] - both[0])
     assert table.loc["formulation:condition", "error"] == "Residual"
     assert table.loc["Residual", ["sum_sq", "df"]].tolist() == pytest.approx(both)
 
@@ -743,3 +752,125 @@ def test_a_mean_from_one_score_has_no_interval() -> None:
     assert cell["n"] == 1
     assert np.isnan(cell["ci_low"])
     assert np.isnan(cell["ci_high"])
+
+
+# --------------------------------------------------------------------------- panels with holes, and other designs
+def test_a_missing_score_does_not_turn_one_disagreement_into_a_difference() -> None:
+    """One score of 32 lost: the disagreement on the condition passed for a product difference, at p = 0.0018."""
+    rng = np.random.default_rng(5)
+    who, product, condition = np.indices((8, 2, 2)).reshape(3, -1)
+    score = 5 + rng.normal(0, 1, 8)[who] + rng.normal(0, 1.5, (8, 2))[who, condition] + rng.normal(0, 0.05, 32)
+    panel = pd.DataFrame({"panelist_id": who, "product": product, "cond": condition, "attribute": "A", "score": score})
+    factors = ["product", "cond"]
+    whole, holed = (factorial_anova(one, factors=factors).set_index("source") for one in (panel, panel.drop(index=3)))
+    assert (whole.loc[["product", "product:cond"], "p_value"] > 0.05).all()
+    assert (holed.loc[["product", "product:cond"], "p_value"] > 0.05).all()
+    means = adjusted_means(panel.drop(index=3), "product", "panelist_id", ["cond"]).means
+    assert abs(means[0] - means[1]) < 0.06  # the noise is 0.05, and the disagreement 1.5
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("tested", ["product", "cond", "product:cond", "tukey"])
+def test_the_tests_of_two_factors_hold_their_level_with_scores_missing(tested: str) -> None:
+    """With a tenth of the scores lost, products that do not differ were called different in a fifth to half of cases."""
+    who, product, condition = np.indices((10, 4, 3)).reshape(3, -1)
+
+    def called_different(rng: np.random.Generator) -> bool:
+        score = rng.normal(0, 1, 10)[who] + rng.normal(0, 1.5, (10, 3))[who, condition] + rng.normal(0, 0.5, 120)
+        panel = pd.DataFrame({"panelist_id": who, "product": product, "cond": condition, "attribute": "A"})
+        panel = panel.assign(score=score).drop(index=rng.choice(120, 12, replace=False))
+        if tested == "tukey":
+            return bool(tukey_hsd(panel, factor="product", averaged_over=["cond"])["reject"].any())
+        table = factorial_anova(panel, factors=["product", "cond"]).set_index("source")
+        return bool(table.loc[tested, "p_value"] < 0.05)
+
+    assert_rate(called_different, 0.05, draws=400)
+
+
+def test_products_scored_by_separate_panelists_are_still_tested_on_the_condition() -> None:
+    """Products between panelists, a condition within: their interaction is tested on that of condition and panelist."""
+    rng = np.random.default_rng(7)
+    who, condition = np.indices((12, 3)).reshape(2, -1)
+    panel = pd.DataFrame({"panelist_id": who, "product": who % 2, "cond": condition, "attribute": "A"})
+    panel["score"] = rng.normal(0, 1, 12)[who] + condition * panel["product"] + rng.normal(0, 0.5, 36)
+    table = factorial_anova(panel, factors=["product", "cond"]).set_index("source")
+    wide = panel.pivot_table(index="panelist_id", columns="cond", values="score")
+    contrasts = wide.to_numpy() @ np.array([[1, -1, 0], [1, 1, -2]]).T / np.sqrt([2, 6])
+    group = wide.index.to_numpy() % 2
+    means = np.array([contrasts[group == one].mean(axis=0) for one in (0, 1)])
+    between, inside = 3 * np.sum((means[0] - means[1]) ** 2), np.sum((contrasts - means[group]) ** 2)
+    assert table.loc["product:cond", "error"] == "cond:panelist_id"
+    assert table.loc["product:cond", "F"] == pytest.approx((between / 2) / (inside / 20))
+    assert "Not testable" in table.loc["product", "note"]
+
+
+@pytest.mark.parametrize("interactions", [True, False])
+def test_a_latin_square_is_tested_on_all_the_disagreement_there_is(interactions: bool) -> None:
+    """Each panelist scores each product once, in an order of their own: nothing is left for one term alone."""
+    rng = np.random.default_rng(8)
+    who, product = np.indices((9, 3)).reshape(2, -1)
+    panel = pd.DataFrame({"panelist_id": who, "product": product, "order": (who + product) % 3, "attribute": "A"})
+    panel["score"] = rng.normal(0, 1, 9)[who] + product + rng.normal(0, 0.5, 27)
+    table = factorial_anova(panel, factors=["product", "order"], interactions=interactions).set_index("source")
+    fixed = "C(product) * C(order)" if interactions else "C(product) + C(order)"
+    fit = ols(f"score ~ {fixed} + C(panelist_id)", data=panel).fit()
+    assert table.loc["product", "error"] == "(pooled):panelist_id"
+    assert table.loc["(pooled):panelist_id", ["sum_sq", "df"]].tolist() == pytest.approx([fit.ssr, fit.df_resid])
+    assert table.loc["product", "p_value"] < 0.001
+    found = compare_products(panel, factors=["product", "order"], control=0, interactions=interactions)
+    assert found.tukey["reject"].any()
+    assert found.dunnett["reject"].any()
+    if not interactions:
+        assert table.loc["panelist_id", "error"] == "(pooled):panelist_id"
+
+
+def test_categories_with_an_order_of_their_own_keep_their_means() -> None:
+    """The means of Low, Mid and High were given to High, Low and Mid, and so were the comparisons."""
+    who, level = np.indices((6, 3)).reshape(2, -1)
+    names = ["Low", "Mid", "High"]
+    noise = np.random.default_rng(9).normal(0, 0.1, 18)
+    panel = pd.DataFrame({"panelist_id": who, "product": np.array(names)[level], "attribute": "A"})
+    panel["score"] = level * 2.0 + noise
+    plain = compare_products(panel, factors=["product"], control="Low")
+    ordered = panel.assign(product=pd.Categorical(panel["product"], categories=["None", *names], ordered=True))
+    found = compare_products(ordered, factors=["product"], control="Low")
+    for name in ("tukey", "dunnett", "anova"):
+        pd.testing.assert_frame_equal(getattr(found, name), getattr(plain, name))
+    means = found.means.set_index("product")
+    np.testing.assert_allclose(means["adjusted_mean"], means["mean"])
+    assert means.loc["High", "mean"] == pytest.approx(4, abs=0.2)
+    assert aggregate_to_product(ordered).loc["High", "A"] == pytest.approx(means.loc["High", "mean"])
+
+
+def test_a_comparison_with_nothing_to_compare_has_empty_tables_and_typed_numbers() -> None:
+    """A constant score in one stratum, and then in all: the first made the numbers objects, the second a KeyError."""
+    who, product, condition = np.indices((5, 3, 2)).reshape(3, -1)
+    panel = pd.DataFrame({"panelist_id": who, "product": product, "cond": condition, "attribute": "A"})
+    panel["score"] = np.where(condition == 0, np.random.default_rng(10).normal(5, 1, 30), 5.0)
+    with pytest.warns(UserWarning, match="leave no error"):
+        found = compare_products(panel, factors=["product"], within="cond", control=0)
+    assert found.tukey["p_value"].dtype == float
+    assert found.tukey["cond"].unique().tolist() == ["0"]
+    with pytest.warns(UserWarning, match="leave no error"):
+        nothing = compare_products(panel.assign(score=5.0), factors=["product"], control=0)
+    assert (len(nothing.tukey), len(nothing.dunnett)) == (0, 0)
+    assert list(nothing.tukey.columns) == list(found.tukey.columns.str.replace("cond", "stratum"))
+
+
+def test_the_block_named_among_the_factors_is_a_factor() -> None:
+    """A model of fixed panelists, as the formula reads it: every test on the repeats."""
+    panel = _disagreeing_panel(np.random.default_rng(11), panelists=4, products=3).rename(columns={"product": "drink"})
+    both = factorial_anova(panel, factors=["drink", "panelist_id"])
+    pd.testing.assert_frame_equal(both, factorial_anova(panel, factors=["drink", "panelist_id"], block=None))
+    assert set(both["error"]) == {"Residual", ""}
+
+
+def test_the_interval_of_a_mean_is_about_the_mean_of_the_panelists() -> None:
+    """A panelist who repeated a score five times counts once, in the mean and in its interval."""
+    each = {"J0": [4.0], "J1": [5.0], "J2": [9.0] * 5}
+    rows = [(who, product, score) for who, scores in each.items() for product in "xy" for score in scores]
+    panel = pd.DataFrame(rows, columns=["panelist_id", "product", "score"]).assign(attribute="A")
+    panel.loc[panel["product"] == "y", "score"] += np.arange(len(rows) // 2) % 2
+    means = compare_products(panel, factors=["product"]).means.set_index("product")
+    expected = stats.t.interval(0.95, 2, loc=6.0, scale=stats.sem([4.0, 5.0, 9.0]))
+    assert means.loc["x", ["mean", "ci_low", "ci_high"]].tolist() == pytest.approx([6.0, *expected])

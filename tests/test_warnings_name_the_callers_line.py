@@ -313,7 +313,7 @@ def _panel(*, missing_cell: bool) -> pd.DataFrame:
 
 
 def _dunnett_whose_fit_fails() -> object:
-    with mock.patch.object(_designed, "_scipy_dunnett", side_effect=np.linalg.LinAlgError("singular")):
+    with mock.patch.object(_designed, "adjusted_means", side_effect=np.linalg.LinAlgError("singular")):
         return dunnett_vs_control(_panel(missing_cell=False), factor="product", control="prod0")
 
 

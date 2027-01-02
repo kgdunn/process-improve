@@ -98,8 +98,8 @@ class ComparisonResult:
         Type III ANOVA table, one row per (attribute, source) with ``df``,
         ``sum_sq``, ``mean_sq``, ``F``, ``p_value`` and ``error``, the source of the
         row that the test is made against (see :func:`factorial_anova`). Without
-        ``within``, the error of the primary factor is that of ``tukey`` and
-        ``dunnett`` too.
+        ``within``, and with a block, the error of the primary factor is that of
+        ``tukey`` and ``dunnett`` too.
     tukey : pandas.DataFrame
         All-pairwise Tukey HSD contrasts (see :func:`tukey_hsd`), prefixed with
         the stratum column when the comparison was stratified.
@@ -112,14 +112,12 @@ class ComparisonResult:
         the chosen ``alpha``, or could not be compared: see the NaN rows of
         ``tukey``.
     means : pandas.DataFrame
-        Per (stratum, attribute, level): the ``mean`` of the scores as they stand
-        with its confidence interval, ``adjusted_mean`` and ``n``, the number of
-        scores. The interval is that of a mean over panelists, each of them one
-        observation however often they scored. The adjusted
+        Per (stratum, attribute, level): the ``mean`` over the panelists who scored it
+        with its confidence interval, each of them one observation however often they
+        scored, ``adjusted_mean`` and ``n``, the number of scores. The adjusted
         means are the ones that ``tukey`` and ``letters`` compare (see
         :func:`tukey_hsd`); they differ from ``mean`` only when the blocks did
-        not all score every level the same number of times, and are NaN when the
-        blocks do not connect all the levels.
+        not all score every level, and are NaN when the blocks do not connect all the levels.
     config : dict
         The resolved call arguments, for provenance.
     """
@@ -132,14 +130,15 @@ class ComparisonResult:
     config: dict[str, Any]
 
 
-def _sum_coded(labels: pd.Series) -> np.ndarray:
-    """Return a column for each level but the last, coded to sum to zero over the levels.
+def _coded(labels: pd.Series) -> tuple[pd.Index, np.ndarray]:
+    """Return the levels in order, and a column for each level but the last, coded to sum to zero over the levels.
 
     With such columns the coefficients of a term are its effects averaged over the levels of everything else in
-    the model, each level counted once, so that the Type III row of a factor is its main effect.
+    the model, each level counted once, so that the Type III row of a factor is its main effect. The order is that
+    of the labels themselves, also where they are categories that have an order of their own.
     """
-    codes, levels = pd.factorize(labels, sort=True)
-    return np.vstack([np.eye(len(levels) - 1), -np.ones(len(levels) - 1)])[codes]
+    codes, levels = pd.factorize(labels.astype(object), sort=True)
+    return pd.Index(levels), np.vstack([np.eye(len(levels) - 1), -np.ones(len(levels) - 1)])[codes]
 
 
 def _crossed(*parts: np.ndarray) -> np.ndarray:
@@ -147,13 +146,12 @@ def _crossed(*parts: np.ndarray) -> np.ndarray:
     return reduce(lambda a, b: (a[:, :, None] * b[:, None, :]).reshape(len(a), -1), parts)
 
 
-def _explained(parts: list[np.ndarray], scores: np.ndarray) -> tuple[float, int]:
-    """Return the sum of squares of the scores that the columns explain, and the rank of the columns."""
-    exog = np.hstack(parts)
-    basis, triangle, _ = qr(exog, mode="economic", pivoting=True)
-    sizes = np.abs(np.diag(triangle))
-    rank = int(np.sum(sizes > sizes[0] * max(exog.shape) * np.finfo(float).eps * 10))
-    return float(np.sum((basis[:, :rank].T @ scores) ** 2)), rank
+def _basis(columns: np.ndarray, size: float) -> np.ndarray:
+    """Return an orthonormal basis of what the columns span; ``size`` is the length that rounding is judged by."""
+    if not columns.size:
+        return np.empty((len(columns), 0))
+    basis, triangle, _ = qr(columns, mode="economic", pivoting=True)
+    return basis[:, np.abs(np.diag(triangle)) > size * max(columns.shape) * np.finfo(float).eps * 10]
 
 
 @dataclass
@@ -176,6 +174,7 @@ class _Model:
     """
 
     def __init__(self, sub: pd.DataFrame, factors: Sequence[str], block: str | None, *, interactions: bool) -> None:
+        block = None if block in factors else block  # named as a factor, it is one
         names = [*factors, *([block] if block else [])]
         data = sub.dropna(subset=["score", *names])
         data = data[names].assign(score=data["score"].astype(float))
@@ -186,7 +185,6 @@ class _Model:
         if block is not None:
             grouped = data.groupby(names, observed=True)["score"]
             cells, counts = grouped.mean().reset_index(), grouped.size()
-        self.levels = pd.Index(sorted(cells[factors[0]].unique()))
         # Centred, as every model has a constant: the sums of squares are then those about the mean.
         self.mean = float(cells["score"].mean())
         self.scores = cells["score"].to_numpy() - self.mean
@@ -195,57 +193,118 @@ class _Model:
         within = data["score"] - data.groupby(names, observed=True)["score"].transform("mean")
         self.within = _Source(float(np.sum(within**2)), len(data) - len(cells)) if block else _Source(0.0, 0)
         orders = range(1, len(factors) + 1 if interactions else 2)
-        coded = {name: _sum_coded(cells[name]) for name in names}
+        levels, coded = {}, {}
+        for name in names:
+            levels[name], coded[name] = _coded(cells[name])
+        self.levels = levels[factors[0]]
         self.terms: dict[_Term, np.ndarray] = {
             term: _crossed(*(coded[name] for name in term)) for size in orders for term in combinations(factors, size)
         }
         self.blocks = coded[block] if block else np.empty((len(cells), 0))
+        codes = pd.factorize(cells[block])[0] if block else np.zeros(len(cells), dtype=int)
+        self.rows = [np.flatnonzero(codes == one) for one in np.unique(codes)]  # of each block
+        self._fits: dict[tuple, tuple[float, int]] = {}
 
     @property
     def fixed(self) -> list[np.ndarray]:
         """The columns of ``score ~ factors + block``, the constant first."""
         return [np.ones((len(self.scores), 1)), *self.terms.values(), self.blocks]
 
-    def _gain(self, parts: list[np.ndarray], more: np.ndarray) -> _Source:
-        """Return what columns explain beside others."""
-        (before, rank), (after, full) = _explained(parts, self.scores), _explained([*parts, more], self.scores)
-        return _Source(self._squares(after - before), full - rank)
+    def less_the_blocks(self, columns: np.ndarray, own: Sequence[_Term]) -> tuple[np.ndarray, int]:
+        """Return columns less what each block fits with a constant and the terms of ``own``, and the rank of that.
+
+        Each block has coefficients of its own, so it is fitted alone: the model with the interactions of
+        those terms and the blocks has thousands of columns for a large panel, and a block a few.
+        """
+        beside = np.hstack([np.ones((len(self.scores), 1)), *(self.terms[term] for term in own)])
+        left, rank = columns.copy(), 0
+        for rows in self.rows:
+            basis = _basis(beside[rows], float(np.linalg.norm(beside[rows], axis=0).max()))
+            left[rows] -= basis @ (basis.T @ left[rows])
+            rank += basis.shape[1]
+        return left, rank
+
+    def _fit(self, terms: Sequence[_Term], own: Sequence[_Term] = ()) -> tuple[float, int]:
+        """Return the residual sum of squares, and the rank, of a model with the blocks.
+
+        ``terms`` have the same coefficients in every block, and those of ``own`` differ from block to block.
+        """
+        key = (tuple(terms), tuple(own))
+        if key not in self._fits:
+            columns = np.hstack([self.scores[:, None], *(self.terms[term] for term in terms)])
+            left, rank = self.less_the_blocks(columns, own)
+            basis = _basis(left[:, 1:], float(np.linalg.norm(columns[:, 1:], axis=0).max(initial=0.0)))
+            residual = left[:, 0] - basis @ (basis.T @ left[:, 0])
+            self._fits[key] = float(residual @ residual), rank + basis.shape[1]
+        return self._fits[key]
+
+    def _gain(self, less: tuple[float, int], more: tuple[float, int]) -> _Source:
+        """Return what a model explains beside a smaller one."""
+        return _Source(self._squares(less[0] - more[0]), more[1] - less[1])
 
     def _squares(self, found: float) -> float:
         """Return a sum of squares on the scale of a single score, and zero for the rounding error of a difference."""
         return self.repeats * found if found > 1e-12 * float(self.scores @ self.scores) else 0.0
 
-    def source(self, term: _Term) -> _Source:
-        """Return the Type III row of a term, or of the block when the term is empty."""
-        others = [columns for name, columns in self.terms.items() if name != term]
-        constant = np.ones((len(self.scores), 1))
-        return self._gain([constant, *others, *([self.blocks] if term else [])], self.terms.get(term, self.blocks))
+    def _beside(self, term: _Term) -> list[_Term]:
+        """Return the terms that do not hold ``term``: what else the blocks may disagree on."""
+        return [name for name in self.terms if not set(term) <= set(name)]
+
+    def own(self, term: _Term) -> list[_Term]:
+        """Return the terms on which each block has an effect of its own, in the test of ``term``.
+
+        They are all those that do not hold ``term``. Where a combination is missing, the disagreement of the blocks
+        on a condition would otherwise pass for a difference between products. There are none where they leave
+        nothing to test, as in a Latin square, or where the levels of a factor went to separate blocks.
+        """
+        beside, others = self._beside(term), [name for name in self.terms if name != term]
+        tested = self._gain(self._fit(others, beside), self._fit([*self.terms], beside))
+        return beside if tested.df > 0 and self.disagreement(term).df > 0 else []
 
     def disagreement(self, term: _Term) -> _Source:
-        """Return the interaction of a term with the blocks: how they disagree on it, beside what else they do."""
-        beside = [
-            _crossed(self.blocks, columns)
-            for name, columns in self.terms.items()
-            if name != term and not set(term) < set(name)
-        ]
-        return self._gain([*self.fixed, *beside], _crossed(self.blocks, self.terms[term]))
+        """Return the interaction of a term with the blocks, beside all else on which they disagree."""
+        beside = self._beside(term)
+        return self._gain(self._fit([*self.terms], beside), self._fit([*self.terms], [*beside, term]))
+
+    def source(self, term: _Term) -> _Source:
+        """Return the Type III row of a term, or of the block when the term is empty."""
+        if not term:
+            basis = _basis(np.hstack([np.ones((len(self.scores), 1)), *self.terms.values()]), np.sqrt(len(self.scores)))
+            residual = self.scores - basis @ (basis.T @ self.scores)
+            return self._gain((float(residual @ residual), basis.shape[1]), self._fit([*self.terms]))
+        own = self.own(term) if self.block else []
+        return self._gain(self._fit([name for name in self.terms if name != term], own), self._fit([*self.terms], own))
+
+    def _left(self, own: list[_Term]) -> _Source:
+        """Return what a model leaves of the scores that stand for the repeats."""
+        squares, rank = self._fit([*self.terms], own)
+        return _Source(self._squares(squares), len(self.scores) - rank)
 
     def residual(self) -> _Source:
         """Return what no row explains: the repeats and, where a disagreement is not a row of its own, that as well."""
         if self.within.df > 0 and self.factors in self.terms:
             return self.within
-        own = [] if self.block is None else [name for name in self.terms if name != self.factors]
-        rows = [*self.fixed, *(_crossed(self.blocks, self.terms[name]) for name in own)]
-        explained, rank = _explained(rows, self.scores)
-        left = self._squares(float(self.scores @ self.scores) - explained)
-        return _Source(left + self.within.sum_sq, len(self.scores) - rank + self.within.df)
+        left = self._left([] if self.block is None else [name for name in self.terms if name != self.factors])
+        return _Source(left.sum_sq + self.within.sum_sq, left.df + self.within.df)
 
     def error(self, term: _Term) -> tuple[str, _Source]:
-        """Return the error of the test of a term, or of the block when the term is empty: its name, and its row."""
+        """Return the error of the test of a term, or of the block when the term is empty: its name, and its row.
+
+        It is the disagreement of the blocks on the term or, where that has no degrees of freedom of its own, all their
+        disagreements pooled.
+        """
         term = term or self.factors
-        if self.block is None or term not in self.terms or (term == self.factors and self.within.df == 0):
+        if self.block is None or (term not in self.terms and self.residual().df > 0):
             return "Residual", self.residual()
-        return ":".join([*term, self.block]), self.disagreement(term)
+        if term not in self.terms:
+            return f"(pooled):{self.block}", self._left([])
+        found = self.disagreement(term)
+        if found.df > 0 and self.own(term) == self._beside(term):
+            whole = term == self.factors and self.within.df == 0
+            return ("Residual" if whole else ":".join([*term, self.block])), found
+        pooled = self._left([])
+        alone = [name for name in self.terms if name != term and self.disagreement(name).df == pooled.df]
+        return ":".join([*(alone[0] if alone else ["(pooled)"]), self.block]), pooled
 
     def untestable(self) -> set[_Term]:
         """Return the terms whose coefficients have no one value, because a combination of levels has no score.
@@ -301,7 +360,10 @@ def factorial_anova(
         ``F``, ``p_value``, ``error`` and ``note``. ``error`` names the row of the same
         attribute whose mean square the test divides by. For a term that is its
         interaction with the block, such as ``formulation:panelist_id``: how much the
-        panelists disagree on it. For the term of all the factors together, when no
+        panelists disagree on it, beside all else on which they disagree. Where the design
+        leaves that nothing (a Latin square, or products that went to separate panelists),
+        it is all their disagreements pooled, in a row ``(pooled):panelist_id`` or in the
+        one row that holds them all. For the term of all the factors together, when no
         panelist scored a combination twice, that is the ``Residual`` row. The block
         is tested against the disagreement on the whole combination. ``Residual``
         otherwise holds the repeats of a score, which test nothing here.
@@ -319,8 +381,9 @@ def factorial_anova(
     Notes
     -----
     With a complete panel these are the exact tests of a repeated-measures analysis
-    of variance. Where panelists missed combinations, or repeated some and not
-    others, the mean squares no longer have quite the same expectation, and the
+    of variance. Where panelists missed combinations, each row is adjusted for the other
+    terms and for the panelists' disagreement on them. The mean squares then no longer have
+    quite the same expectation, also where some combinations were repeated more than others, and the
     tests are approximate.
 
     Examples
@@ -407,31 +470,32 @@ def adjusted_means(sub: pd.DataFrame, factor: str, block: str | None, averaged_o
     """Return the least-squares means of the levels of ``factor``, adjusted for ``block``.
 
     The mean of a level is its average over all the blocks, each counted once, whoever scored it, and over
-    all the levels of the factors in ``averaged_over``. Two levels that no chain of blocks connects cannot
+    all the levels of the factors in ``averaged_over``, on which each block may have an effect of its own. Two
+    levels that no chain of blocks connects cannot
     be separated: their difference is mixed with the difference between the blocks that scored them.
     Where a combination of the factors has no score, their effects are taken to add up.
     """
     factors = [factor, *averaged_over]
-    scored = sub.dropna(subset=["score"])[factors]
+    scored = sub.dropna(subset=["score", *factors, *([block] if block else [])])[factors]
     complete = len(scored.drop_duplicates()) == np.prod([scored[name].nunique() for name in factors])
     model = _Model(sub, factors, block, interactions=bool(complete))
-    exog = np.hstack(model.fixed)
-    inverse = np.linalg.pinv(exog)
     n_levels = len(model.levels)
-    # Every other column sums to zero over its levels, so only the constant and the factor are in these averages.
+    # Each other column sums to zero over its levels, so the constant is the average of the means of the levels.
+    centre = model.mean + float((np.linalg.pinv(np.hstack(model.fixed)) @ model.scores)[0])
+    own = model.own((factor,)) if model.block else []
+    exog, _ = model.less_the_blocks(np.hstack([*model.terms.values()]), own)
+    inverse = np.linalg.pinv(exog, rcond=max(exog.shape) * np.finfo(float).eps * 10)
     wanted = np.zeros((n_levels, exog.shape[1]))
-    wanted[:, 0] = 1.0
-    wanted[:, 1:n_levels] = np.vstack([np.eye(n_levels - 1), -np.ones(n_levels - 1)])
+    wanted[:, : n_levels - 1] = np.vstack([np.eye(n_levels - 1), -np.ones(n_levels - 1)])
     # A difference has one least-squares value when it is a combination of the rows of the model.
     missed = wanted @ inverse @ exog - wanted
     separable = np.isclose(missed[:, None, :], missed[None, :, :], atol=1e-8).all(axis=2)
     weights = wanted @ inverse
-    error = model.error((factor,))[1]
     return LevelMeans(
-        pd.Series(model.mean + weights @ model.scores, index=model.levels),
+        pd.Series(centre + weights @ model.scores, index=model.levels),
         weights @ weights.T / model.repeats,
         separable,
-        error,
+        model.error((factor,))[1],
     )
 
 
@@ -454,6 +518,10 @@ def _comparable(
             yield str(attribute), found
         else:  # no degrees of freedom, or every difference the same for every block
             _warn_left_out(table, attribute, "its scores leave no error to compare the levels against")
+
+
+_TUKEY_COLUMNS = ["attribute", "group1", "group2", "meandiff", "se", "q_stat", "p_value", "ci_low", "ci_high", "reject"]
+_DUNNETT_COLUMNS = ["attribute", "level", "control", "meandiff", "statistic", "p_value", "reject"]
 
 
 def tukey_hsd(
@@ -530,7 +598,7 @@ def tukey_hsd(
                     "reject": bool(p_value < alpha),
                 }
             )
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=_TUKEY_COLUMNS)
 
 
 def dunnett_vs_control(
@@ -611,7 +679,7 @@ def dunnett_vs_control(
                     "reject": bool(p_value < alpha),
                 }
             )
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=_DUNNETT_COLUMNS)
 
 
 def _p_of_the_largest(
@@ -675,17 +743,16 @@ def _letters_table(tukey: pd.DataFrame, means: pd.DataFrame, factor: str, alpha:
     return pd.DataFrame(rows)
 
 
-def half_interval(sub: pd.DataFrame, block: str | None, conf_level: float) -> float:
-    """Return half the width of the confidence interval of a mean of these scores, NaN from fewer than two blocks.
+def panelist_interval(sub: pd.DataFrame, block: str | None, conf_level: float) -> tuple[float, float]:
+    """Return the mean of these scores over the blocks, and half the width of its interval: NaN from fewer than two.
 
     Each block is one observation, the mean of its scores: panelists differ more from one another than from
     themselves, and a score repeated is no second panelist.
     """
     scores = sub["score"].astype(float)
     each = (scores.groupby(sub[block], observed=True).mean() if block else scores).dropna()
-    if len(each) < 2:
-        return float("nan")
-    return float(t_dist.ppf((1 + conf_level) / 2, len(each) - 1) * each.std(ddof=1) / np.sqrt(len(each)))
+    half = t_dist.ppf((1 + conf_level) / 2, len(each) - 1) * each.std(ddof=1) / np.sqrt(len(each))
+    return float(each.mean()), float(half) if len(each) > 1 else float("nan")
 
 
 def _means_table(
@@ -704,8 +771,7 @@ def _means_table(
         for level, grp in of_attribute.groupby(factor, observed=True):
             known = grp.dropna(subset=["score"])
             try:
-                half = half_interval(known, block, conf_level)
-                center = float(known["score"].astype(float).mean())
+                center, half = panelist_interval(known, block, conf_level)
             except ValueError:
                 half = center = nan
             rows.append(
@@ -821,15 +887,17 @@ def compare_products(  # noqa: PLR0913
             dunnett.insert(0, stratum_col, label)
             dunnett_frames.append(dunnett)
 
-    empty_dunnett = pd.DataFrame(
-        columns=[stratum_col, "attribute", "level", "control", "meandiff", "statistic", "p_value", "reject"]
-    )
+    def joined(frames: list[pd.DataFrame], columns: Sequence[str] = ()) -> pd.DataFrame:
+        """Join the strata; an empty one would turn the numbers of the others into objects."""
+        filled = [frame for frame in frames if len(frame)]
+        return pd.concat(filled, ignore_index=True) if filled else pd.DataFrame(columns=[stratum_col, *columns])
+
     return ComparisonResult(
         anova=anova,
-        tukey=pd.concat(tukey_frames, ignore_index=True) if tukey_frames else pd.DataFrame(),
-        dunnett=pd.concat(dunnett_frames, ignore_index=True) if dunnett_frames else empty_dunnett,
-        letters=pd.concat(letter_frames, ignore_index=True) if letter_frames else pd.DataFrame(),
-        means=pd.concat(means_frames, ignore_index=True) if means_frames else pd.DataFrame(),
+        tukey=joined(tukey_frames, _TUKEY_COLUMNS),
+        dunnett=joined(dunnett_frames, _DUNNETT_COLUMNS),
+        letters=joined(letter_frames, ("attribute", primary, "letters")),
+        means=joined(means_frames),
         config={
             "factors": list(factors),
             "block": block,
