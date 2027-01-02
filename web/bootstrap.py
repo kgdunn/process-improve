@@ -702,8 +702,9 @@ CURVES_IN_CROSSED_PLOTS = (
 #: The fewest bootstrap replicates a curve's bands are worked from: few enough for Pyodide to refit in a few
 #: seconds, enough for the spread of the predicted curves and its shape along them, which both bands rest on.
 CURVE_REPLICATES = 200
-#: The replicates that lie past the quantile the band rests on: ten past the 95% quantile is 200 replicates; past
-#: the 99% quantile, 1,000, which takes about twice as long natively and makes a reply five times the size.
+#: The replicates that lie past the quantile of the band's level: 200 in all at 95%, and 1,000 at 99%, where a band is
+#: wider and its width is to be known as well. Those take about twice as long natively, and make a reply five times
+#: the size.
 CURVE_TAIL = 10
 #: The significant figures the maps are sent with: the bands need no more, and the reply is a third the size.
 CURVE_FIGURES = 6
