@@ -10,6 +10,7 @@ No design-of-experiments tool takes part, so the reference favours no condition 
 
 import importlib.util
 import json
+import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -20,6 +21,7 @@ from scipy.stats import qmc
 
 _spec = importlib.util.spec_from_file_location("doe_penicillin", Path(__file__).with_name("doe_penicillin.py"))
 _case = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = _case  # a dataclass looks its own module up here as the class is built
 _spec.loader.exec_module(_case)
 RANGES = {name: (low, high) for name, (_, low, high, _u) in _case.FACTORS.items()}
 #: The batches an answer is judged over (``scripts/doe_penicillin.py``): the winner is judged over the same ones, so

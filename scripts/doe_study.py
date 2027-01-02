@@ -37,9 +37,9 @@ from anthropic import beta_tool
 
 from process_improve.experiments.benchmark import CASES
 
-#: The laboratories a session can work in: the benchmark's processes, written here, and the penicillin fermenter,
-#: which a simulator nobody here wrote runs (``scripts/doe_penicillin.py``).
-PENICILLIN = "penicillin"
+#: The laboratories a session can work in: the benchmark's processes, written here, and these, each run by a
+#: simulator nobody here wrote. The name a session asks for, and the script that is its laboratory.
+OUTSIDE = {"penicillin": "doe_penicillin", "crystalliser": "doe_crystalliser"}
 
 #: Dollars for a million tokens, by the name a response's usage counts them under.
 PRICES = {
@@ -248,7 +248,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--condition", required=True, choices=CONDITIONS)
     parser.add_argument(
-        "--case", default="hardness (02), hypothesised", choices=[*(case.name for case in CASES), PENICILLIN]
+        "--case", default="hardness (02), hypothesised", choices=[*(case.name for case in CASES), *OUTSIDE]
     )
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--model", default="claude-opus-5-6", choices=PRICES)
@@ -260,8 +260,9 @@ def main(argv: list[str] | None = None) -> int:
     if not key:
         parser.error("DOE_STUDY_API_KEY is not set: on GitHub, it is a secret of the repository under that name")
     args.out.mkdir(parents=True)  # a folder that is there holds another session
-    bench_lab = _load("doe_penicillin") if args.case == PENICILLIN else doe_lab
-    case = bench_lab.Case() if args.case == PENICILLIN else next(case for case in CASES if case.name == args.case)
+    outside = OUTSIDE.get(args.case)
+    bench_lab = _load(outside) if outside else doe_lab
+    case = bench_lab.Case() if outside else next(case for case in CASES if case.name == args.case)
     lab = bench_lab.Lab(case, args.seed, BUDGET, args.out / "lab.jsonl")
     began = time.monotonic()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:  # the container's files are root's

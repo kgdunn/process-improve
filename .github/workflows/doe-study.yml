@@ -18,6 +18,7 @@ on:
         options:
           - hardness (02), hypothesised
           - penicillin
+          - crystalliser
           - impact (03), hypothesised
           - adhesion, DSD
       model:
@@ -69,9 +70,13 @@ jobs:
           EFFORT: ${{ inputs.effort }}
           DOLLARS: ${{ inputs.dollars }}
         run: |
-          # The penicillin case's laboratory runs a simulator of its own, which is no dependency of this project:
+          # Two cases have a laboratory that runs a simulator of its own, neither a dependency of this project:
           # `uv run --with` installs it for this command alone, and leaves the project's environment as it is.
-          [ "$CASE" = penicillin ] && SIMULATOR=(--with "penicillium[fast]") || SIMULATOR=()
+          case "$CASE" in
+            penicillin)   SIMULATOR=(--with "penicillium[fast]") ;;
+            crystalliser) SIMULATOR=(--with pcgym --with scipy) ;;
+            *)            SIMULATOR=() ;;
+          esac
           uv run "${SIMULATOR[@]}" python scripts/doe_study.py --condition "$CONDITION" --seed "$SEED" \
             --case "$CASE" --model "$MODEL" --effort "$EFFORT" --dollars "$DOLLARS" --out "study/$CONDITION-$SEED"
       - name: Show how it did

@@ -159,11 +159,68 @@ are not to be pooled.
 Each session stops at a limit in dollars, and its ``summary.json`` says what it cost, the runs of each
 round and the shortfall. The workflow needs the repository's secret ``DOE_STUDY_API_KEY``.
 
+The three processes a session can work in
+-----------------------------------------
+
+The benchmark's own cases (``--case "hardness (02), hypothesised"`` and the rest) are polynomials
+written in this repository, so an agent's score in them rests on a process its own authors chose. Two
+cases answer that, each a simulator written by people with no part in this study, each installed for
+the one command that needs it:
+
+``--case penicillin``
+    ``scripts/doe_penicillin.py``: a 230-hour fed-batch fermentation of a 100 m3 vessel, run by
+    `Penicillium <https://github.com/francesco-sartori/Penicillium>`__, a Python implementation of
+    IndPenSim validated against a published 100-batch data set. Eight factors; the response is the
+    penicillin harvested. A batch takes about a second, so the reference settings came from some 2000
+    batches: far more than a session's 150, but not so many that the reference is beyond question.
+
+``--case crystalliser``
+    ``scripts/doe_crystalliser.py``: a batch cooling crystallisation of potassium sulphate in a 5 m3
+    vessel, run by the population-balance model of `PC-Gym <https://github.com/MaximilianB2/pc-gym>`__,
+    published by Bhonsale et al. (*Ind. Eng. Chem. Res.* 2023). Eight factors: how much seed is charged
+    and how coarse it is, the temperatures the batch starts and ends at, how long the recipe asks the
+    batch to take, how long it sits hot before any cooling begins, the shape of the cooling that
+    follows, and how far above saturation the charge sits when it is seeded.
+
+The crystalliser was added for two reasons. The first is its response: **kilograms of dried crystal per
+hour of vessel time**. Crystal alone would be maximised by cooling as hard as the vessel allows, but
+hard cooling nucleates a cloud of fine crystals, and a fine cake filters slowly (its resistance rises
+as the square of the reciprocal of crystal size), so the vessel stands idle waiting for the filter. The
+jacket is the other half of that: it carries away only so much heat a minute, so a recipe that asks for
+a crash cool does not get one, and the batch is charged for the time the vessel really took. The second
+reason is cost: a batch takes about 30 ms, so ``scripts/doe_crystalliser_reference.py`` searches some
+130,000 of them. The shortfall it measures is against settings an agent could not have found in 150
+runs, not against a budget it was never given, which is the standing caveat on the penicillin case.
+
+The best settings it found make 126.2 kg/h against 46.8 kg/h in the middle of every range, a gain of 28
+run-to-run standard deviations. Two of the eight factors have their best value inside their range: the
+seed charge, at 28 g/L of the 0.5 to 100 allowed, and the temperature the batch is seeded at, 45 C of
+35 to 70. Both are genuine optima, with the rate falling away on either side. The other six sit at a
+limit: colder, coarser seed, more supersaturation and a longer hold are better as far as the ranges
+allow. The batch time reads as though it were interior, at 47 minutes of the 20 to 300 allowed, but it
+is not: the jacket needs 50.5 minutes for that batch's 40 C drop, so every recipe asking for less than
+that runs the same batch. The case is therefore not a gentle interior hill. What it asks of an agent is
+to find two interior optima, to work out which limits are worth pushing to, and to discover that asking
+for a faster batch than 50 minutes buys nothing.
+
+The first session on the case, with the tools, Claude Haiku 5.5 at ``medium`` effort, took 139 of its
+150 runs over six rounds and ended 1.8 standard deviations short, for $0.02. It screened with a
+resolution IV design, then fitted an I-optimal design over the whole ranges. It found four of the six
+limits, but went the wrong way on both factors with an interior optimum: it charged 100 g/L of seed
+where 28 is best, and the finest seed rather than the coarsest. That is the case working as intended.
+A main effect read off a screen points the right way only while the response keeps going that way, and
+here two of the eight factors turn back.
+
+The process model and its parameters are PC-Gym's. The vessel, the jacket, the filter and the
+turnaround that turn its crystal into an hourly rate are this repository's, and every constant they use
+is named at the top of ``scripts/doe_crystalliser.py``.
+
 What the sessions on GitHub found
 ---------------------------------
 
-Ninety-eight sessions ran on 1 and 2 January 2027 at ``medium`` effort, for $10.51: ten seeds in every
-box but one. Ninety-one answered; six were declined (below) and one ran out of turns. The coating case
+A hundred and fifty-eight sessions ran on 1 and 2 January 2027 at ``medium`` effort, for $11.55: ten
+seeds in every coating box and thirty in every fermenter box. A hundred and fifty-one answered; six
+were declined (below) and one ran out of turns. The coating case
 is ``hardness (02), hypothesised``, whose process is written in this repository; the penicillin case
 is not. Shortfall is how far the agent's settings fall below the best known, in the run-to-run noise's
 own standard deviations, so 0 is the best and lower is better. Each entry is the mean over the box's
@@ -209,7 +266,7 @@ sessions, then its standard deviation.
      - 1.41 +- 1.34
      - $0.011
 
-.. list-table:: The penicillin fermenter, Claude Haiku 5.5, ten seeds a box (eleven with the tools)
+.. list-table:: The penicillin fermenter, Claude Haiku 5.5, thirty seeds a box (thirty-one with the tools)
    :header-rows: 1
 
    * - Condition
@@ -218,20 +275,20 @@ sessions, then its standard deviation.
      - Of the 2514 kg to be had
      - Shortfall
    * - Tools
-     - 90 +- 27
-     - 4432 kg
-     - 81%
-     - 1.25 +- 1.54
+     - 102 +- 29
+     - 4393 kg
+     - 79%
+     - 1.51 +- 1.79
    * - Python
-     - 118 +- 16
-     - 4224 kg
-     - 73%
-     - 1.28 +- 0.63
+     - 115 +- 19
+     - 4221 kg
+     - 72%
+     - 1.31 +- 0.87
    * - One factor at a time
-     - 30 +- 6
-     - 3861 kg
-     - 58%
-     - 2.94 +- 2.28
+     - 29 +- 5
+     - 3816 kg
+     - 56%
+     - 2.93 +- 2.21
 
 Claude Fable 5.2 ran one session of one box (the coating, with the tools): 63 runs, 0.01 short, $0.67.
 One number, and not a row.
@@ -261,20 +318,26 @@ seeds both conditions ran, with a 95% confidence interval and a paired t-test:
      - 0.20 less
      - 0.143
    * - Penicillin, Claude Haiku 5.5
-     - 27 fewer (23%)
-     - 2 more to 55 fewer
-     - 0.066
-     - 0.03 more
-     - 0.964
+     - 13 fewer (12%)
+     - 2 to 25 fewer
+     - 0.028
+     - 0.21 more
+     - 0.596
 
-**The tools buy runs, not accuracy.** The saving in runs holds on the coating for both models, and on
-the fermenter the interval still takes in no saving at all. In quality the three boxes agree on
-nothing: the tools' shortfall is smaller twice and larger once, and no difference reaches p = 0.05.
-What the tools did in every box was reach that same quality with fewer runs.
+**The tools buy runs, not accuracy.** The saving in runs holds in all three boxes. In quality the three
+agree on nothing: the tools' shortfall is smaller twice and larger once, and no difference reaches
+p = 0.05. What the tools did in every box was reach that same quality with fewer runs.
+
+**Tripling the seeds halved the saving they appeared to buy.** At ten seeds the fermenter's saving
+read 23% and did not reach significance; at thirty it reads 12% and does, with an interval of 2 to 25
+runs. The first estimate was not wrong so much as loose, and the loose end that moved was the
+flattering one. A study of an agent is no different from a study of a process in this: the effect an
+under-powered experiment reports is the one that happened to look largest, so the honest number is the
+one that survives more runs.
 
 **One factor at a time ends furthest from the best, everywhere**: 0.77 standard deviations worse than
 the tools on the coating with Claude Opus 5.6 (p < 0.001), 1.28 worse with Claude Haiku 5.5
-(p = 0.021), and 1.62 worse in the fermenter (p = 0.098, so that one is not settled). Whether it also
+(p = 0.021), and 1.41 worse in the fermenter (p = 0.015, settled by the thirty seeds). Whether it also
 costs more runs depends on the model: with Claude Opus 5.6 it ground through 114 runs, 47 more than
 the tools; with Claude Haiku 5.5 it gave up after 31 and took its worse answer. So "one factor at a
 time costs more" is not the finding. "One factor at a time ends further from the best" is.
@@ -284,9 +347,9 @@ time costs more" is not the finding. "One factor at a time ends further from the
 cost; without them, Claude Haiku 5.5 needed 89 and ended further out.
 
 What these numbers are not: the shortfall in the fermenter is measured against a search of some 2000
-batches, which no agent had the budget for, so 1.25 standard deviations short is not a failure. The
-fermenter's sessions also vary far more than the coating's (the tools' shortfall ranges over 53% to
-95% of the gain), so ten seeds settle less there than on the coating.
+batches, which no agent had the budget for, so 1.5 standard deviations short is not a failure. The
+crystalliser case above was added to answer that, its reference being a search an agent could not
+match but this machine can afford.
 
 Claude Opus 5.6 and Claude Sonnet 5.6 decline the penicillin brief
 ------------------------------------------------------------------
