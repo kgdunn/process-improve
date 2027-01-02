@@ -203,6 +203,14 @@ that runs the same batch. The case is therefore not a gentle interior hill. What
 to find two interior optima, to work out which limits are worth pushing to, and to discover that asking
 for a faster batch than 50 minutes buys nothing.
 
+The first session on the case, with the tools, Claude Haiku 5.5 at ``medium`` effort, took 139 of its
+150 runs over six rounds and ended 1.8 standard deviations short, for $0.02. It screened with a
+resolution IV design, then fitted an I-optimal design over the whole ranges. It found four of the six
+limits, but went the wrong way on both factors with an interior optimum: it charged 100 g/L of seed
+where 28 is best, and the finest seed rather than the coarsest. That is the case working as intended.
+A main effect read off a screen points the right way only while the response keeps going that way, and
+here two of the eight factors turn back.
+
 The process model and its parameters are PC-Gym's. The vessel, the jacket, the filter and the
 turnaround that turn its crystal into an hourly rate are this repository's, and every constant they use
 is named at the top of ``scripts/doe_crystalliser.py``.
