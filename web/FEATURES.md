@@ -1605,6 +1605,13 @@ What a careful reader, or an organization, asks before using a tool.
     Fixed rules then ask the tools the same questions of every table: balance, aliasing,
     degrees of freedom, power, whether the order of the runs follows a factor, curvature, lack
     of fit, the residuals, and a run far out of line, which is fitted again without that run.
+    The lines that the order of the runs, the residuals and a run out of line are judged by depend on
+    the size of the design: each is the chance that a sound table of these runs and this model looks as
+    bad. The order made is compared with 4000 random orders of the same runs. The largest residual is
+    judged by its t distribution, for all the runs of all the responses at once. Where the runs are too
+    few to tell, as when the model leaves fewer than 5 degrees of freedom, the review says so and does not
+    say that all is well. A two-level design with as many terms as runs has its effects judged against one
+    another by Lenth's method, when they are more than three.
     The model fitted is the richest one whose terms the runs with a result can estimate, beside their
     blocks: a term confounded with the blocks, and a setting that moves with another in every run,
     are named and left out. The centre runs of a

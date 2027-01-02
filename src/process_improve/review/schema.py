@@ -351,8 +351,8 @@ def anchor_problems(dataset: Dataset) -> list[str]:
         got = float(STATISTICS[anchor.statistic](values)) if values else math.nan
         if not same(got, anchor.value):
             problems.append(
-                f"dataset {dataset.id}: the {anchor.statistic} of {anchor.column!r} is {got:g} in the table as read, "
-                f"and the document prints {anchor.value:g}: read the table again"
+                f"dataset {dataset.id}: the {anchor.statistic} of {anchor.column!r} is {got:.12g} in the table as "
+                f"read, and the document prints {anchor.value:.12g}: read the table again"
             )
     return problems
 

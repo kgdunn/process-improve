@@ -90,8 +90,8 @@ def computed(review: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
 
 def script(review: dict[str, Any], calls: list[dict[str, Any]]) -> str:
     """Return the script: the data once, each call, then a check of each computed number."""
-    # A call that crashed gave no number, and would stop the script where it stopped the review.
-    calls = [c for c in calls if CALL_ID.fullmatch(str(c["id"])) and c.get("outcome") != "crashed"]
+    # A call that crashed, or whose input was refused, gave no number, and would stop the script where it stopped.
+    calls = [c for c in calls if CALL_ID.fullmatch(str(c["id"])) and c.get("outcome") not in {"crashed", "invalid"}]
     python = metadata("process-improve")["Requires-Python"]
     out = [HEAD.format(title=repr(str(review["title"])), version=version("process-improve"), python=python)]
     names: dict[str, str] = {}  # a table used by several calls is written once

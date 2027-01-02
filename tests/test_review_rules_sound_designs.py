@@ -18,16 +18,22 @@ import statsmodels.api as sm
 import statsmodels.formula.api as smf
 from scipy import stats
 
+from process_improve.experiments import analyze_experiment
 from process_improve.review import calls, link, readings, rules, schema
 from tests._rates import assert_rate
 
-LETTERS = "ABCDEFGHJK"
+LETTERS = "ABCDEFGHJKLMNOP"
 
 
 def factorial(factors: int, *generators: tuple[int, ...]) -> list[list[float]]:
     """Return a two-level full factorial in standard order, with a further factor for each product of its columns."""
     corners = product((-1.0, 1.0), repeat=factors)
     return [[*corner, *(float(np.prod([corner[at] for at in word])) for word in generators)] for corner in corners]
+
+
+def axial(factors: int) -> list[list[float]]:
+    """Return the axial runs of a central composite design, two for each factor."""
+    return [[size * (at == factor) for at in range(factors)] for factor in range(factors) for size in (-1.5, 1.5)]
 
 
 def centred(runs: list[list[float]], centres: int) -> list[list[float]]:
@@ -249,7 +255,7 @@ def test_a_faulty_run_is_still_found_beside_centre_runs_at_the_centre_or_at_a_co
     for centres, faulty in ((1, 3), (5, 18)):  # a corner, and the third centre run
         runs = centred(factorial(4), centres)
         results = 50 + 3 * np.array(runs)[:, 0] + rng.standard_normal(len(runs))
-        results[faulty] += 12
+        results[faulty] += 25
         review = reviewed(table_of(runs, results))
         assert review["by_id"]["outliers"]["status"] == "problem"
         assert f"Row {faulty + 1} of the table is out of line" in review["by_id"]["outliers"]["reason"]
@@ -776,15 +782,233 @@ def test_a_blend_rounded_to_one_decimal_is_a_mixture_and_factors_moved_by_one_ar
     assert rules.read(table_of(one_at_a_time)).parts == []
 
 
-def test_a_centre_run_six_standard_deviations_off_is_named_by_its_row_at_the_milder_grade() -> None:
-    """A table with fixed results: which grade a centre run gets is a choice, and this is what it is now."""
+def test_a_centre_run_far_off_is_named_by_its_row_at_the_grade_its_chance_gives() -> None:
+    """Three degrees of freedom are left, so 6 standard deviations are not told from chance, and 30 are."""
     noise = [0.3, -0.8, 0.5, 1.1, -0.4, -1.2, 0.9, 0.2, -0.6, 0.4, 0.1]
     runs = centred(factorial(3), 3)
     results = [50 + 3 * run[0] + off for run, off in zip(runs, noise, strict=True)]
     results[9] += 6
-    outliers = reviewed(table_of(runs, results))["by_id"]["outliers"]
-    assert outliers["status"] == "concern"
-    assert "Row 10 of the table stands apart from the others" in outliers["reason"]
+    near = reviewed(table_of(runs, results))["by_id"]["outliers"]
+    assert near["status"] == "cannot_tell"
+    assert "too few to tell one run from the others" in near["reason"]
+    results[9] += 24
+    far = reviewed(table_of(runs, results))["by_id"]["outliers"]
+    assert far["status"] in ("concern", "problem")
+    assert "Row 10 of the table " in far["reason"]
+
+
+# --------------------------------------------------------------------------- lines drawn for the size of the design
+SMALL = {
+    "2^3": factorial(3),
+    "2^(4-1)": factorial(3, (0, 1, 2)),
+    "2^(7-4)": factorial(3, (0, 1), (0, 2), (1, 2), (0, 1, 2)),
+    "2^4": factorial(4),
+    "2^3 + 3": centred(factorial(3), 3),
+}
+
+
+@pytest.mark.parametrize("name", SMALL)
+def test_a_random_order_is_called_one_at_least_19_times_in_20(name: str) -> None:
+    """Of random orders of a 2^3, a fixed line on the correlation called 53% not random, and of a 2^(7-4) 97%."""
+    runs, rng, draws = np.array(SMALL[name]), np.random.default_rng(3), 400
+    found = [rules._by_chance(rules.read(table_of(rng.permutation(runs).tolist())))[0] for _ in range(draws)]
+    concern, problem = rules.LIMITS["run_order"]
+    assert stats.binomtest(sum(p <= concern for p in found), draws, 0.05, alternative="greater").pvalue > 1e-3
+    assert stats.binomtest(sum(p <= problem for p in found), draws, 0.01, alternative="greater").pvalue > 1e-3
+
+
+@pytest.mark.parametrize(
+    ("runs", "status"),
+    [
+        (factorial(2), "cannot_tell"),  # 8 of the 24 orders of 4 runs are listed
+        (factorial(3), "problem"),  # 48 of 40,320
+        (factorial(3)[::-1], "problem"),
+        (centred(factorial(3), 3), "problem"),
+        (SMALL["2^(4-1)"], "problem"),
+        (SMALL["2^(7-4)"], "concern"),  # 1,344 of 40,320: three of seven columns in any order, each way
+        (factorial(4), "problem"),
+        # A half of the runs at one level of C and then the other half: the largest correlation there is, and by chance
+        # so for one of the factors in 1 random order of 12. It was called in order.
+        (np.array(factorial(3))[[0, 6, 2, 4, 7, 1, 3, 5]].tolist(), "cannot_tell"),
+        # 11 two-factor interactions of 15 factors: more terms than the tool lists the correlations of
+        (factorial(4, *(word for size in (2, 3, 4) for word in combinations(range(4), size))), "problem"),
+        # Axial runs listed last, or first, hide the order of the others
+        (centred(factorial(3) + axial(3), 3), "problem"),
+        ([[0.0] * 3] * 3 + axial(3) + factorial(3), "problem"),
+    ],
+)
+def test_runs_listed_in_standard_order_are_found_wherever_chance_does_not_list_them(runs: list, status: str) -> None:
+    """In 8 runs the largest correlation alone, 0.87, comes up in 1 random order in 12."""
+    order = reviewed(table_of(runs, np.random.default_rng(0).standard_normal(len(runs))))["by_id"]["randomization"]
+    assert order["status"] == status
+
+
+def test_the_chance_of_a_listed_order_is_the_count_of_listed_orders() -> None:
+    chance, factor, one_way = rules._by_chance(rules.read(table_of(factorial(2))))
+    assert (factor, one_way) == ("A", True)
+    assert chance == pytest.approx(8 / 24, abs=0.03)
+
+
+def in_pairs(pairs: list[tuple[float, float]]) -> dict[str, Any]:
+    """Return a table of one factor, with two runs on each day, in the order made."""
+    columns = [{"name": "Day", "role": "block"}, {"name": "A", "role": "factor"}]
+    rows = [[str(day), level] for day, pair in enumerate(pairs, 1) for level in pair]
+    return {"columns": columns, "rows": rows, "in_run_order": True}
+
+
+def test_blocks_of_two_runs_are_listed_only_when_every_block_goes_the_same_way() -> None:
+    """Two runs are in order one way or the other, so each block by itself was always called listed."""
+    rng = np.random.default_rng(4)
+    made = in_pairs([(-1.0, 1.0) if rng.random() < 0.5 else (1.0, -1.0) for _ in range(40)])
+    chance, _, one_way = rules._by_chance(rules.read(made))
+    assert not one_way
+    assert chance > 0.05
+    chance, _, one_way = rules._by_chance(rules.read(in_pairs([(-1.0, 1.0)] * 40)))
+    assert one_way
+    assert chance < 0.01
+
+
+def test_either_of_two_factors_that_go_one_way_can_be_taken_for_the_slower() -> None:
+    """Each was tried in turn, which took the factorial of the number of factors: 10 of them did not end."""
+
+    def by_every_choice(groups: list[np.ndarray]) -> bool:
+        if not any(np.ptp(group, axis=0).any() for group in groups):
+            return True
+        return any(
+            by_every_choice([group[group[:, at] == level] for group in groups for level in np.unique(group[:, at])])
+            for at in rules._one_way(groups)
+        )
+
+    rng, answers = np.random.default_rng(7), []
+    for _ in range(1500):
+        factors = int(rng.integers(1, 4))
+        sizes = rng.integers(1, 6, size=rng.integers(1, 3))
+        groups = [rng.integers(0, 3, size=(size, factors)).astype(float) for size in sizes]
+        if rng.random() < 0.5:
+            groups = [group[np.lexsort(group.T[rng.permutation(factors)])] for group in groups]
+        answers.append(rules._listed(groups))
+        assert answers[-1] == by_every_choice(groups)
+    assert 0.2 < np.mean(answers) < 0.9
+    raised = np.tril(np.ones((13, 12)), -1)  # 12 factors, raised one after another and left up
+    assert rules._listed([np.vstack([raised, raised[-1:]])])
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("runs", "model"),
+    [(factorial(4), "interactions"), (factorial(3) * 2, "interactions"), (factorial(3), "main_effects")],
+)
+def test_a_sound_table_has_a_run_called_out_of_line_once_in_20(runs: list[list[float]], model: str) -> None:
+    """Fixed lines on the residual and on Cook's distance called one in a quarter of sound 2^4 tables."""
+
+    def called(rng: np.random.Generator) -> bool:
+        table = pd.DataFrame(runs, columns=list(LETTERS[: len(runs[0])])).assign(y=rng.standard_normal(len(runs)))
+        fit = analyze_experiment(table, response_column="y", model=model, analysis_type="residual_diagnostics")
+        return rules._furthest(fit).status == "problem"
+
+    assert_rate(called, 0.05, draws=400)
+
+
+def test_the_chance_of_a_residual_is_bonferroni_s_for_the_largest_of_the_runs() -> None:
+    """On one degree of freedom fewer than the model leaves, and with the runs the fit goes through not counted."""
+    residuals = {"externally_studentized_residuals": [0.5, -4.0, 1.0, None], "leverage": [0.5, 0.5, 0.5, 1.0]}
+    found = rules._furthest({"residual_diagnostics": residuals, "model_summary": {"df_residual": 7}})
+    assert (found.at, found.status) == (1, "problem")
+    assert found.chance == pytest.approx(3 * 2 * stats.t.sf(4.0, 6))
+    assert rules._furthest({"residual_diagnostics": residuals, "model_summary": {"df_residual": 1}}) is None
+    of_four = rules._furthest({"residual_diagnostics": residuals, "model_summary": {"df_residual": 7}}, 4)
+    assert of_four.chance == pytest.approx(4 * found.chance)  # a run of any of four responses can be the one
+
+
+def test_two_runs_that_the_model_cannot_tell_apart_are_both_named() -> None:
+    """In a 2^(4-1) fitted by its main effects a run and its mirror image have one residual; one of them was named."""
+    runs = np.array(factorial(3, (0, 1, 2)))[[3, 0, 5, 7, 1, 6, 2, 4]]
+    results = 20 + runs @ [3.0, 2.0, 0.0, 1.0] + 0.5 * np.random.default_rng(3).standard_normal(8)
+    results[1] += 40
+    table = pd.DataFrame(runs, columns=list("ABCD")).assign(y=results)
+    fit = analyze_experiment(
+        table, response_column="y", model="main_effects", analysis_type=["effects", "residual_diagnostics"]
+    )
+    found = rules._furthest(fit)
+    assert found.tied == (1, 3)  # the second run and the fourth, its mirror image
+    answer = rules._outliers(rules.read(table_of(runs.tolist(), results)), "y", ("T2", fit), ("T3", fit, 2), None)
+    assert answer is not None
+    assert answer.status == "problem"
+    assert "Row 2 or row 4 of the table is out of line with the others, and the model cannot say" in answer.reason
+
+
+@pytest.mark.slow
+def test_the_residuals_of_a_sound_table_raise_a_doubt_about_once_in_20() -> None:
+    """Of an unreplicated 2^3 every table had one: its residuals are all of one size, and were called not normal."""
+    rng, doubts, draws = np.random.default_rng(12), 0, 120
+    runs = np.array(factorial(3) * 2)
+    for _ in range(draws):
+        made = rng.permutation(runs)
+        doubts += (
+            reviewed(table_of(made.tolist(), drawn(made.tolist(), rng)))["by_id"]["residuals"]["status"] == "concern"
+        )
+    assert stats.binomtest(doubts, draws, 0.08, alternative="greater").pvalue > 1e-3
+    once = reviewed(table_of(factorial(3), rng.standard_normal(8)))["by_id"]["residuals"]
+    assert once["status"] == "cannot_tell"
+    assert "1 degree of freedom for the noise, too few" in once["reason"]
+
+
+@pytest.mark.slow
+def test_a_saturated_screening_design_is_judged_by_lenth_s_method_and_has_no_finding_for_it() -> None:
+    """A 2^(7-4): it was told that no effect can be tested, which Lenth's method does."""
+    runs = np.array(SMALL["2^(7-4)"])
+    results = 50 + 8 * runs[:, 1] + 0.3 * np.random.default_rng(2).standard_normal(8)
+    review = reviewed(table_of(runs.tolist(), results))
+    error = review["by_id"]["error_estimate"]
+    assert error["status"] == "concern"
+    assert "y: B stands out; the least p-value of an effect, for all of them at once, is " in error["reason"]
+    assert error["evidence"][-1]["key"] == ["lenth_method", "effects", 1, "p_value_simultaneous"]
+    assert "No estimate of the noise" not in titles(review)
+
+
+def test_lenth_s_method_is_not_asked_about_three_effects() -> None:
+    """Of three effects none can stand out from the others, so nothing estimates the noise of a 2^2: a finding."""
+    review = reviewed(table_of(factorial(2), [0.3, 40.1, 29.6, 70.4]))
+    assert review["by_id"]["error_estimate"]["status"] == "problem"
+    assert "No estimate of the noise" in titles(review)
+    assert "Lenth" not in str(review["checks"])
+
+
+def test_effects_of_zero_leave_lenth_s_method_no_noise_so_the_finding_stays() -> None:
+    """Results typed without noise: every effect but one is zero, and the method has nothing to judge that one by."""
+    runs = np.array(SMALL["2^(7-4)"])
+    review = reviewed(table_of(runs.tolist(), 50 + 8 * runs[:, 1]))
+    error = review["by_id"]["error_estimate"]
+    assert error["status"] == "problem"
+    assert "Lenth" not in error["reason"]
+    assert "No estimate of the noise" in titles(review)
+
+
+@pytest.mark.slow
+def test_pure_noise_in_a_saturated_design_has_an_effect_that_stands_out_once_in_20() -> None:
+    """By the margin for one effect, one stood out in a quarter of the tables of a 2^(5-1)."""
+    runs = pd.DataFrame(factorial(4, (0, 1, 2, 3)), columns=list("ABCDE"))
+
+    def named(rng: np.random.Generator) -> bool:
+        table = runs.assign(y=rng.standard_normal(16))
+        fit = analyze_experiment(table, response_column="y", model="interactions", analysis_type="lenth_method")
+        judged = [("y", "T3", fit)]
+        answer = rules._by_lenth(rules.read(table_of(runs.to_numpy().tolist(), table["y"])), rules.UNKNOWN, judged)
+        return "no effect stands out" not in answer.reason
+
+    assert_rate(named, 0.05, draws=300)
+
+
+def test_a_response_with_no_run_to_spare_is_named_where_the_design_has_some() -> None:
+    """The design's own sentence said that the noise is estimated from repeated runs, and the next that it is not."""
+    runs, rng = np.array(factorial(3) * 2), np.random.default_rng(6)
+    table = table_of(runs.tolist(), 10 + 3 * runs[:, 0] + rng.standard_normal(16))
+    table["columns"].append({"name": "z", "role": "response"})
+    for at, row in enumerate(table["rows"]):  # as many results as the model of a 2^3 has terms
+        row.append(float(rng.standard_normal()) if at < 7 else None)
+    reason = reviewed(table)["by_id"]["error_estimate"]["reason"]
+    assert reason.startswith("Repeated runs give 8 degree(s) of freedom of pure error.")
+    assert "For z the model uses every run with a result, and leaves nothing to estimate it from." in reason
 
 
 # --------------------------------------------------------------------------- a report that is wrong whatever the model

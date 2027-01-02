@@ -60,7 +60,7 @@ FIXED_SAMPLES = [
 
 #: Rule 4 of the contract: the file, the function, and the reported value that is estimated from one fixed draw.
 FIXED_DRAWS = [
-    ("experiments/_analyses/diagnostics.py", "_breusch_pagan_p_value", "the p-value of the Breusch-Pagan test"),
+    ("experiments/_analyses/diagnostics.py", "_p_value_on_these_runs", "two p-values of tests of the residuals"),
     ("experiments/_analyses/lenth.py", "_selected_null", "Lenth's margins and p-values, for the design as run"),
     ("experiments/_analyses/lenth.py", "independent_null", "Lenth's margins and p-values, for orthogonal contrasts"),
     ("experiments/_analyses/model_selection.py", "_select_by_p_value", "the family-wise error rate of the search"),
@@ -69,6 +69,7 @@ FIXED_DRAWS = [
     ("experiments/omars.py", "_noise_every_active", "the test that every main effect is active"),
     ("experiments/omars.py", "_noise_p_values", "the p-value of a second-order test"),
     ("experiments/omars.py", "_noise_smallest_p_values", "the test of the main effects without an error estimate"),
+    ("review/rules.py", "_by_chance", "the chance of a run order as regular as the one made, in a review by rule"),
 ]
 
 #: Rule 5 of the contract: the one call that touches a global generator, which it seeds from the caller's and restores.

@@ -51,6 +51,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from process_improve.experiments._analyses.lenth import FEW_EFFECTS
 from process_improve.experiments._analyses.mixture import BLEND_SUM_TOLERANCE, _mixture_components
 from process_improve.experiments.analysis import _looks_like_mixture
 from process_improve.experiments.designs_mixture_process import (
@@ -65,12 +66,17 @@ from .schema import CHECKS, same
 #: Where each rule draws its lines: at or past the first number a concern, at or past the second a problem.
 LIMITS = {
     "vif": (2.0, 5.0),  # a term's variance inflation; 1 is a balanced, uncorrelated design
-    "run_order_correlation": (0.5, 0.8),  # a factor against the order of the runs, in size
-    "studentized": (3.0, 4.0),  # a run's externally studentized residual, in size
-    "cooks_distance": (0.5, 1.0),
-    "power": (0.8, 0.5),  # at or under: the chance to detect an effect of twice the noise's standard deviation
+    # At or under, for the three below. The first two are chances that a sound table of this size and this model looks
+    # as bad: a fixed line on the correlation or on the residual itself called most sound tables of 8 runs unsound.
+    "run_order": (0.05, 0.01),  # of a random order of these runs that follows a factor as closely
+    "out_of_line": (0.1, 0.05),  # of a largest externally studentized residual as large in any of the runs
+    "power": (0.8, 0.5),  # the chance to detect an effect of twice the noise's standard deviation
 }
 P_VALUE = 0.05
+#: The fewest degrees of freedom for the noise that let a rule say that nothing is wrong with the residuals. With 4, a
+#: run wrong by ten times the noise's standard deviation is found in about 3 tables of 10; with 5, in 4 to 9 of 10.
+LEAST_FREEDOM = 5
+ORDERS = 4000  # the random orders of the runs that the order made is compared with
 MOST_RESPONSES = 5
 MOST_CLAIMS = 120
 MOST_REDUCED = 5  # the tables of a report whose own model is fitted
@@ -506,6 +512,7 @@ class Ask:
     model: Model | None = None  # what the rules chose to fit, of a first fit
     curved: bool = False  # the fit has a term for the curvature that the centre runs can show
     terms: tuple[str, ...] = ()  # the fit is of the terms a report's table lists, and no others
+    lenth: bool = False  # the effects judged by Lenth's method, where the model leaves nothing for the noise
 
 
 def plan(runs: Runs, trace: Trace | None = None, report: str = "") -> list[dict[str, Any]]:
@@ -531,17 +538,24 @@ def _asked(runs: Runs, trace: Trace, report: str = "") -> list[Ask]:
     curved = {ask.response: ask for ask in asked if ask.curved}
     for first in [ask for ask in asked if ask.model]:
         ask = curved.get(first.response, first)  # with a term for it, the curvature is no fault of a centre run
-        worst, table = _worst(_ok(trace.get(ask.id))), ask.input["design_matrix"]
-        if worst is None or worst[0] < LIMITS["studentized"][0] or len(table) < 5:
+        worst, table = _furthest(_ok(trace.get(ask.id)), len(runs.responses)), ask.input["design_matrix"]
+        if worst is None or worst.status == "ok" or len(table) < 5 or len(worst.tied) > 1:
             continue
         if runs.parts and "effects" not in ask.input["analysis_type"]:  # no effect to compare the two fits by
             continue
-        fewer = table[: worst[1]] + table[worst[1] + 1 :]
-        row, heading = _rows_of(runs, ask.response)[worst[1]], runs.heading(ask.response)
+        fewer = table[: worst.at] + table[worst.at + 1 :]
+        row, heading = _rows_of(runs, ask.response)[worst.at], runs.heading(ask.response)
         why = f"The fit of {heading} again, without row {row} of the table: whether that one run decides the result."
         kinds = [kind for kind in ask.input["analysis_type"] if kind in ("effects", "coefficients")]
         again = dict(ask.input, design_matrix=fewer, analysis_type=kinds)
         asked.append(Ask("analyze_experiment", again, why, ask.response, row, f"T{len(asked) + 1}"))
+    for first in [ask for ask in asked if ask.model and runs.two_level()]:
+        fit = _ok(trace.get(first.id))
+        if not _exact(fit) or len(_effects(fit)) <= FEW_EFFECTS:  # of so few, none can stand out from the others
+            continue
+        why = f"The effects on {runs.heading(first.response)}, against one another: no run is left for the noise."
+        alone = dict(first.input, analysis_type=["lenth_method"])
+        asked.append(Ask("analyze_experiment", alone, why, first.response, id=f"T{len(asked) + 1}", lenth=True))
     return asked
 
 
@@ -728,6 +742,73 @@ def _places(runs: Runs) -> list[int]:
     return places
 
 
+def _one_way(groups: list[np.ndarray]) -> np.ndarray:
+    """Return the factors that change in one direction only over the runs of a group, the same one in every group."""
+    steps = np.vstack([np.diff(group, axis=0) for group in groups])
+    return np.flatnonzero(((steps >= 0).all(axis=0) | (steps <= 0).all(axis=0)) & steps.any(axis=0))
+
+
+def _listed(groups: list[np.ndarray]) -> bool:
+    """Whether runs are listed by their settings, as in standard order: one factor changes slowest, then a second.
+
+    ``groups`` holds the settings of the runs in the order made: those of each block at first, and then the runs that
+    the slower factors hold together. Of two factors that go one way, either can be taken for the slower one.
+    """
+    if not any(np.ptp(group, axis=0).any() for group in groups):
+        return True
+    slowest = _one_way(groups)[:1]
+    return bool(slowest.size) and _listed(
+        [group[group[:, at] == level] for group in groups for at in slowest for level in np.unique(group[:, at])]
+    )
+
+
+def _by_chance(runs: Runs) -> tuple[float, str, bool]:
+    """Return how often a random order follows the settings as closely, which factor does, and if it goes one way.
+
+    A factor of a small design follows a random order closely more often than not: in 8 runs the largest correlation of
+    three factors with the order is 0.5 or more in half of all random orders. So the order made is compared with random
+    orders of the same runs, each block's runs kept in the block: by the largest correlation in size, and by whether
+    the runs are listed by their settings, which in 8 runs the correlation alone cannot tell from chance. The axial
+    runs of a response surface, listed first or last, hide the order of the others, so the runs with no factor at its
+    middle are looked at alone too.
+    """
+    places, corner = np.array(_places(runs), dtype=float), ~np.array(runs.centre())
+    settings = np.array([[row[name] for name in runs.names] for row in runs.coded()], dtype=float)[corner]
+    within = np.unique([str(row.get("Block")) for row in runs.rows], return_inverse=True)[1]
+    blocks = within[corner]
+    scaled = settings - settings.mean(axis=0)
+    scaled /= np.maximum(np.linalg.norm(scaled, axis=0), np.finfo(float).tiny)
+
+    def follows(made: np.ndarray) -> np.ndarray:
+        centred = made - made.mean(axis=1, keepdims=True)
+        return np.abs(centred @ scaled) / np.maximum(np.linalg.norm(centred, axis=1), np.finfo(float).tiny)[:, None]
+
+    def in_order(made: np.ndarray, rows: np.ndarray) -> list[np.ndarray]:
+        each = [rows & (blocks == block) for block in np.unique(blocks[rows])]
+        return [settings[these][np.argsort(made[these])] for these in each]
+
+    def chance_listed(rows: np.ndarray) -> float:
+        return (1 + sum(_listed(in_order(order, rows)) for order in orders)) / (1 + ORDERS)
+
+    # Fixed draw: the random orders that the order made is compared with.
+    draws = np.random.default_rng(0).random((ORDERS, len(places)))
+    orders = np.empty_like(draws)
+    for block in np.unique(within):  # the places of a block, dealt again to its runs
+        orders[:, within == block] = draws[:, within == block].argsort(axis=1).argsort(axis=1) + 1.0
+    orders, made = orders[:, corner], places[corner]
+    # The order made is counted among them, so that no chance is zero.
+    closest = follows(made[None])[0]
+    chance = float((1 + np.sum(follows(orders).max(axis=1) >= closest.max() - 1e-9)) / (1 + ORDERS))
+    every, cube = np.ones(len(settings), dtype=bool), ~np.isclose(settings, 0).any(axis=1)
+    factor, one_way = int(closest.argmax()), _one_way(in_order(made, every))
+    if one_way.size and _listed(in_order(made, every)):
+        chance, factor = min(chance, chance_listed(every)), factor if factor in one_way else int(one_way[0])
+    elif 0 < cube.sum() < len(cube) and _listed(in_order(made, cube)):
+        alone = chance_listed(cube)  # of a few such runs a random order is often listed, and that says nothing
+        chance = min(chance, alone) if alone <= LIMITS["run_order"][0] else chance
+    return chance, runs.names[factor], factor in one_way
+
+
 def _rows_of(runs: Runs, response: str) -> list[int]:
     """Return the row of the table of each run a response's fit holds: the runs where it was measured."""
     return [number for number, row in zip(runs.numbers, runs.rows, strict=True) if row[response] is not None]
@@ -818,6 +899,13 @@ def _numbers(values: object) -> list[tuple[float, str | int]]:
     """
     held = values.items() if isinstance(values, dict) else enumerate(values) if isinstance(values, list) else []
     return [(v, at) for at, v in held if isinstance(v, int | float)]
+
+
+def _in_a_hundred(chance: float) -> str:
+    """Return a chance as a reader takes it: how many times in 100."""
+    if chance > 0.5:
+        return "more often than not"
+    return "less than once in 100" if chance < 0.01 else f"about {_times(round(100 * chance))} in 100"
 
 
 def _times(count: int) -> str:
@@ -941,7 +1029,7 @@ def _error(design: dict[str, Any]) -> Answer | None:
         words = f"No setting is repeated. The noise is estimated from the {residual} degree(s) of freedom the model "
         words, status, source = words + "leaves, so a term the model lacks counts as noise.", "concern", "residual"
     else:
-        words = "The model uses every run: nothing is left to estimate the noise from, so no effect can be tested."
+        words = "The model uses every run: nothing is left to estimate the noise from but the effects themselves."
         status, source = "problem", "residual"
     cited = {"value": freedom[source], "call": "T1", "key": ["degrees_of_freedom", source], "data": "D1"}
     return Answer(status, words, (cited,))
@@ -967,17 +1055,27 @@ def _order(runs: Runs, trend: dict[str, Any], call: str) -> Answer:
         return Answer(
             "cannot_tell", "With a factor that is not a number, no rule compares the settings with the run order."
         )
-    order = terms.index("RunOrder")
-    held, row = max(((matrix[terms.index(n)][order], terms.index(n)) for n in runs.names), key=lambda at: abs(at[0]))
-    name, status = runs.heading(terms[row]), _level(abs(held), LIMITS["run_order_correlation"])
+    chance, factor, one_way = _by_chance(runs)
+    name, status = runs.heading(factor), _level(chance, LIMITS["run_order"], under=True)
+    if one_way and status == "ok":
+        status = "cannot_tell"
     words = {
-        "ok": "No factor's settings follow the order of the runs.",
+        "ok": "No factor's settings follow the order of the runs more closely than in a random order.",
+        "cannot_tell": f"The settings of {name} change in one direction only over the runs, and the runs are too few "
+        "to tell that from a random order.",
         "concern": f"The settings of {name} partly follow the order of the runs.",
         "problem": f"The settings of {name} follow the order of the runs, as in a table listed in standard order: "
         f"a drift over the runs would look like an effect of {name}.",
     }[status]
-    words += f" The largest correlation of a factor with the run order is {_said(held)}."
-    return Answer(status, words, (_cited(held, call, "column_correlation", "matrix", row, order),))
+    cited: tuple[dict[str, Any], ...] = ()
+    if matrix:  # the tool leaves it out where the factors and their interactions are more than 100 terms
+        row, order = terms.index(factor), terms.index("RunOrder")
+        found = _said(matrix[row][order])
+        closest = f"The closest is {name}, with a correlation of {found}."
+        words += f" {closest if status == 'ok' else f'The correlation of {name} with the run order is {found}.'}"
+        cited = (_cited(matrix[row][order], call, "column_correlation", "matrix", row, order),)
+    words += f" A random order of these runs follows their settings as closely {_in_a_hundred(chance)}."
+    return Answer(status, words, cited)
 
 
 def _design_checks(runs: Runs, design: dict[str, Any], trend: dict[str, Any], trend_call: str) -> dict[str, Answer]:
@@ -1172,7 +1270,7 @@ def _model(name: str, fit: Fit, call: str, blend: bool = False, hidden: bool = F
     return Answer("ok", words, (_cited(explained, call, "model_summary", "r_squared"),))
 
 
-def _residuals(name: str, fit: Fit, call: str) -> Answer | None:
+def _residuals(name: str, fit: Fit, call: str, responses: int = 1) -> Answer | None:
     checks = fit.get("residual_diagnostics") or {}
     if _exact(fit):
         return Answer("cannot_tell", f"{name}: {EXACT}. Every residual is zero, and says nothing of the noise.")
@@ -1183,12 +1281,19 @@ def _residuals(name: str, fit: Fit, call: str) -> Answer | None:
         return Answer("cannot_tell", f"{name}: {said}")
     here, serial = "residual_diagnostics", checks.get("run_order") or {}
     doubts, cited = [], []
-    tests = {"shapiro_wilk": "they are not close to normal", "breusch_pagan": "their spread changes with the factors"}
-    for test, words in tests.items():
-        p_value = (checks.get(test) or {}).get("p_value")
-        if isinstance(p_value, int | float) and p_value < P_VALUE:
-            doubts.append(words)
-            cited.append(_cited(p_value, call, here, test, "p_value"))
+    # The p-value of a test on these runs: the published one of Shapiro and Wilk is for independent values, and the
+    # residuals of a small design are not.
+    tests = {
+        "shapiro_wilk": ("p_value_by_simulation", "they are not close to normal"),
+        "breusch_pagan": ("p_value", "their spread changes with the factors"),
+    }
+    given = {test: (checks.get(test) or {}).get(key) for test, (key, _) in tests.items()}
+    made = {test: float(p_value) for test, p_value in given.items() if isinstance(p_value, int | float)}
+    for test, p_value in made.items():
+        # So that these tests doubt a sound table once in 20, and not once for each test of each response
+        if p_value < P_VALUE / (len(made) * responses):
+            doubts.append(tests[test][1])
+            cited.append(_cited(p_value, call, here, test, tests[test][0]))
     if serial.get("serially_dependent") is True:
         doubts.append("they depend on one another in run order")
         cited.append(_cited(serial["lag1_autocorrelation"], call, here, "run_order", "lag1_autocorrelation"))
@@ -1196,10 +1301,26 @@ def _residuals(name: str, fit: Fit, call: str) -> Answer | None:
         return Answer(
             "concern", f"{name}: the residuals raise {len(doubts)} doubt(s): {', and '.join(doubts)}.", tuple(cited)
         )
-    order = ", and independent in run order" if serial.get("known") else ""
     # A test the runs cannot give, as of the spread with every setting run twice and a term for each, says nothing.
-    spread = ", of even spread" if (checks.get("breusch_pagan") or {}).get("p_value") is not None else ""
-    return Answer("ok", f"{name}: the residuals raise no doubt: close to normal{spread}{order}.")
+    subjects = {"shapiro_wilk": "normal noise", "breusch_pagan": "an even spread"}
+    passed = [subjects[test] for test in made] + (["independence in run order"] if serial.get("known") else [])
+    if _few(fit) or not passed:
+        few = _few(fit) or "no test can be made on these runs"
+        return Answer("cannot_tell", f"{name}: {few} to tell by its residuals whether the noise is normal or even.")
+    return Answer("ok", f"{name}: the residuals raise no doubt in the tests for {_and(passed)}.")
+
+
+def _few(fit: Fit) -> str:
+    """Say that a model leaves too few degrees of freedom for the noise to call its residuals sound, if it does."""
+    freedom = (fit.get("model_summary") or {}).get("df_residual")
+    if not isinstance(freedom, int) or freedom >= LEAST_FREEDOM:
+        return ""
+    return f"the model leaves {freedom} degree{'' if freedom == 1 else 's'} of freedom for the noise, too few"
+
+
+def _and(words: Sequence[str]) -> str:
+    """Return a list of words as a sentence gives it: a, b and c."""
+    return " and ".join(filter(None, [", ".join(words[:-1]), *words[-1:]]))
 
 
 def _effects(fit: Fit) -> dict[str, float]:
@@ -1219,33 +1340,35 @@ def _effect_key(fit: Fit, term: str) -> list[str | int]:
 
 @dataclass
 class Furthest:
-    """The run of a fit that stands furthest out of line, how far, and the grade that gives."""
+    """The run of a fit that stands furthest out of line, and the grade that gives."""
 
     status: str
-    at: int  # the run that sets the status
-    residual: int  # the run with the largest externally studentized residual
-    distance: tuple[float, str | int | None]  # the largest Cook's distance, and its run
+    at: int  # the run with the largest externally studentized residual
+    chance: float  # that one of the runs of a sound table has a residual as large, for one of its responses
+    tied: tuple[
+        int, ...
+    ] = ()  # the runs with a residual of that size: in some designs two runs have it, whatever they gave
 
 
-def _furthest(fit: Fit, centre: list[bool]) -> Furthest | None:
-    """Grade the run of a fit that stands furthest out of line. ``centre`` says of each run whether it is a centre run.
+def _furthest(fit: Fit, responses: int = 1) -> Furthest | None:
+    """Grade the run of a fit that stands furthest out of line.
 
-    A few centre runs leave few degrees of freedom to judge one of them by, and with one degree a residual of 4 is
-    common. So a centre run is called out of line only where a t test of the largest of all the residuals says so.
+    An externally studentized residual follows Student's t on one degree of freedom fewer than the model leaves, so how
+    large is large depends on the runs and on the model: with 2 degrees of freedom left, the largest of 8 runs is
+    above 4 in a third of sound tables. The chance is Bonferroni's for the largest of all the runs judged, over the
+    responses of the table.
+    Cook's distance is quoted and sets no grade: in a small design every run has a high leverage, and some run
+    a distance of 0.5.
     """
     worst = _worst(fit)
-    if worst is None:
+    freedom = (fit.get("model_summary") or {}).get("df_residual")
+    if worst is None or not isinstance(freedom, int) or freedom < 2:
         return None
     size, at = worst
-    far, where = max(_judged(fit, "cooks_distance"), default=(0.0, None))
-    grades = [(_level(size, LIMITS["studentized"]), at), (_level(far, LIMITS["cooks_distance"]), where)]
-    status, run = min(grades, key=lambda grade: WORST_FIRST.index(grade[0]))
-    run = at if run is None else int(run)
-    freedom = (fit.get("model_summary") or {}).get("df_residual")
-    if status == "problem" and any(centre) and centre[run] and isinstance(freedom, int) and freedom > 1:
-        by_chance = 2 * len(centre) * stats.t.sf(size if run == at else 0.0, freedom - 1)
-        status = "problem" if by_chance < P_VALUE else "concern"
-    return Furthest(status, run, at, (far, where))
+    judged = _judged(fit, "externally_studentized_residuals")
+    chance = 2 * len(judged) * responses * float(stats.t.sf(size, freedom - 1))
+    tied = tuple(run for value, run in judged if math.isclose(abs(value), size, rel_tol=1e-6))
+    return Furthest(_level(chance, LIMITS["out_of_line"], under=True), at, min(chance, 1.0), tied)
 
 
 def _outliers(
@@ -1260,49 +1383,88 @@ def _outliers(
     Where centre runs can show curvature, a run is out of line only when it is with a term for the curvature and
     without: the milder answer of the two fits is the one given.
     """
-    centre = [at for at, row in zip(runs.middle(), runs.rows, strict=True) if row[response] is not None]
     call, fit = first
-    found = _furthest(fit, centre)
+    found = _furthest(fit, len(runs.responses))
     if curved:
-        with_term = _furthest(curved[1], centre)
+        with_term = _furthest(curved[1], len(runs.responses))
         if with_term is None or found is None:
             words = f"{runs.heading(response)}: with a term for the curvature that the runs can show, the model "
             return Answer("cannot_tell", words + "leaves too little to judge one run against the others.")
         if WORST_FIRST.index(with_term.status) >= WORST_FIRST.index(found.status):
             (call, fit), found = curved, with_term
     if found is None:
-        return None
+        few = _few(fit)
+        words = f"{runs.heading(response)}: {few} to tell one run from the others."
+        return Answer("cannot_tell", words) if few else None
     here = "residual_diagnostics"
-    residual, (far, where) = fit[here]["externally_studentized_residuals"][found.residual], found.distance
-    row = _rows_of(runs, response)[found.at]
+    residual = fit[here]["externally_studentized_residuals"][found.at]
+    far, where = max(_judged(fit, "cooks_distance"), default=(0.0, None))
+    rows = _rows_of(runs, response)
+    row = rows[found.at]
+    which = " or row ".join(str(rows[at]) for at in found.tied)
+    each = ", and the model cannot say which of them" if len(found.tied) > 1 else ""
+    status = "cannot_tell" if found.status == "ok" and _few(fit) else found.status
     words = {
         "ok": "No run is out of line",
-        "concern": f"Row {row} of the table stands apart from the others",
-        "problem": f"Row {row} of the table is out of line with the others",
-    }[found.status]
+        "cannot_tell": f"{_few(fit)} to tell one run from the others",
+        "concern": f"Row {which} of the table stands apart from the others{each}",
+        "problem": f"Row {which} of the table is out of line with the others{each}",
+    }[status]
     words = f"{runs.heading(response)}: {words}. The largest externally studentized residual is {_said(residual)}"
-    cited = [_cited(residual, call, here, "externally_studentized_residuals", found.residual)]
+    cited = [_cited(residual, call, here, "externally_studentized_residuals", found.at)]
     if where is not None:  # the tool gave a Cook's distance
         words += f", and the largest Cook's distance {_said(far)}"
         cited.append(_cited(far, call, here, "cooks_distance", where))
-    words += "."
+    words += f". A sound table has a residual as large {_in_a_hundred(found.chance)}."
     leverage = fit[here].get("leverage") or []
     if beyond := len(leverage) - len(_judged(fit, "leverage")):
-        each = "each" if beyond > 1 else "it"
         words += f" {beyond} of the {len(leverage)} runs could not be judged: "
-        words += f"the fit goes through {each} whatever its result."
-    with_it, less = _effects(fit), _effects(second[1]) if second and found.status != "ok" else {}
+        words += f"the fit goes through {'each' if beyond > 1 else 'it'} whatever its result."
+    without = second if second and second[2] == row and found.status != "ok" else None
+    with_it, less = _effects(fit), _effects(without[1]) if without else {}
     with_it = {term: value for term, value in with_it.items() if not curved or term != _square(runs, response)}
     if runs.parts and not fit.get("effects"):  # a blending coefficient is the response of a pure part, and no effect
         with_it = {}
     term = max(with_it, key=lambda t: abs(with_it[t]), default=None)
-    if second and term in less:
+    if without and term in less:
         was, now = with_it[term], less[term]
         kind = "effect" if fit.get("effects") else "coefficient"
-        words += f" Without row {second[2]} the largest {kind}, of {runs.headed(term)}, is {_said(now)}; "
+        words += f" Without row {row} the largest {kind}, of {runs.headed(term)}, is {_said(now)}; "
         words += f"with it, {_said(was)}." + (" Its sign changes." if was * now < 0 else "")
-        cited += [_cited(now, second[0], *_effect_key(second[1], term)), _cited(was, call, *_effect_key(fit, term))]
-    return Answer(found.status, words, tuple(cited))
+        cited += [_cited(now, without[0], *_effect_key(without[1], term)), _cited(was, call, *_effect_key(fit, term))]
+    return Answer(status, words, tuple(cited))
+
+
+def _by_lenth(runs: Runs, error: Answer, judged: list[tuple[str, str, Fit]]) -> Answer:
+    """Say which effects stand out from the others, where the model leaves nothing to estimate the noise from.
+
+    ``judged`` holds each response with Lenth's method for it, and the call. The method takes the noise from the small
+    effects, on the understanding that most of them are none, so the check is a concern and no finding. An effect
+    stands out by its p-value for all the effects at once: by that for one effect, some effect of pure noise stands
+    out in a quarter of 2^(5-1) tables.
+    """
+    found, cited = [], []
+    for response, call, fit in judged:
+        effects = (fit.get("lenth_method") or {}).get("effects") or []
+        chances = [effect.get("p_value_simultaneous") for effect in effects]
+        if not chances or not all(isinstance(chance, int | float) for chance in chances):
+            continue
+        beyond = [runs.headed(e["term"]) for e, chance in zip(effects, chances, strict=True) if chance < P_VALUE]
+        least = min(range(len(chances)), key=chances.__getitem__)
+        found.append(
+            f"{runs.heading(response)}: "
+            + (f"{_and(beyond)} stand{'s' if len(beyond) == 1 else ''} out" if beyond else "no effect stands out")
+            + f"; the least p-value of an effect, for all of them at once, is {_said(chances[least])}."
+        )
+        cited.append(_cited(chances[least], call, "lenth_method", "effects", least, "p_value_simultaneous"))
+    if not cited:
+        return error
+    words = [error.reason]
+    if error.status != "problem":  # the design leaves noise to estimate, and the runs with a result do not
+        names = _and([runs.heading(response) for response, _, _ in judged])
+        words.append(f"For {names} the model uses every run with a result, and leaves nothing to estimate it from.")
+    words.append("Lenth's method judges the effects against one another, taking most of them for none.")
+    return Answer("concern", " ".join([*words, *found]), (*error.evidence, *cited))
 
 
 def _fit_checks(
@@ -1332,7 +1494,7 @@ def _fit_checks(
         of_this = {
             "curvature": curvature,
             "model": model,
-            "residuals": _residuals(name, fit, call),
+            "residuals": _residuals(name, fit, call, len(runs.responses)),
             "outliers": _outliers(runs, response, (call, fit), second.get(response), bent),
         }
         for check, answer in of_this.items():
@@ -1698,7 +1860,7 @@ MEANS = {
     ),
     "error_estimate": (
         "No estimate of the noise",
-        "No effect can be tested against the noise.",
+        "No effect can be tested against a noise that was estimated apart from the effects.",
         "Repeat some runs, the centre for example, or fit a smaller model.",
     ),
     "curvature": (
@@ -1824,7 +1986,8 @@ def _findings(
         findings.append(found | {"consequence": consequence, "action": action})
     if wrong:  # the least serious kind of finding, so it comes last
         printed = [
-            f'{c["quantity"]}: the document prints "{c["stated"]["text"]}", the tools give {c["recomputed"]["value"]:g}'
+            f'{c["quantity"]}: the document prints "{c["stated"]["text"]}", '
+            f"the tools give {c['recomputed']['value']:.12g}"
             for c in wrong[:3]
         ]
         found = {"severity": "presentation", "title": "A printed number is not the one the table gives"}
@@ -1894,6 +2057,9 @@ def write(table: dict[str, Any], trace: Trace, report: str = "") -> dict[str, An
     second = {ask.response: (ask.id, fit, ask.without) for ask, fit in gave if fit and ask.without}
     answers = {"design_as_stated": NO_READER} | _design_checks(runs, design, _ok(trace.get(order)), order)
     answers |= _fit_checks(runs, fits, second, curved) if fits else {}
+    judged = [(ask.response, ask.id, fit) for ask, fit in gave if fit and ask.lenth]
+    if judged and "error_estimate" in answers:
+        answers["error_estimate"] = _by_lenth(runs, answers["error_estimate"], judged)
     reduced = [
         (ask.response, (ask.id, fit))
         for ask, fit in gave

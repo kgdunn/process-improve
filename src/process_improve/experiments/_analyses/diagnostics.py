@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import numpy as np
@@ -134,7 +134,7 @@ def _run_labels(index: pd.Index) -> tuple[list[Any], str | None]:
     )
 
 
-#: The most responses of pure noise the Breusch-Pagan statistic is compared with: a p-value of 0.05 is then
+#: The most responses of pure noise a statistic of the residuals is compared with: a p-value of 0.05 is then
 #: known to 0.002. Many runs take fewer, down to a tenth of this, to draw about ten million numbers at most.
 _NULL_DRAWS = 10_000
 #: The draws stop early once this many statistics are as large as the response's: the p-value is then known to
@@ -149,10 +149,54 @@ def _orthonormal(columns: np.ndarray) -> np.ndarray:
     return u[:, sizes > sizes.max(initial=0.0) * max(columns.shape) * np.finfo(float).eps]
 
 
-def _breusch_pagan_p_value(exog: np.ndarray, statistic: float) -> float | None:
+def _koenker(residuals: np.ndarray, basis: np.ndarray) -> np.ndarray | None:
+    """Return Koenker's Breusch-Pagan statistic of each row of residuals, or None where it has nothing to vary with."""
+    squared = residuals**2
+    centered = squared - squared.mean(axis=1, keepdims=True)
+    total = np.sum(centered**2, axis=1)
+    if is_negligible(np.sqrt(total / np.sum(squared**2, axis=1)), 1.0).any():
+        return None  # one residual degree of freedom in a two-level design: the residuals are all of one size
+    return residuals.shape[1] * np.sum((centered @ basis) ** 2, axis=1) / total
+
+
+def _shapiro_weights(n: int) -> np.ndarray:
+    """Return the weights of the ordered values in Shapiro and Wilk's W, by Royston's approximation, as in scipy.
+
+    Royston, P. (1995), Algorithm AS R94, Applied Statistics, 44(4), 547-551.
+    """
+    if n == 3:
+        return np.array([-np.sqrt(0.5), 0.0, np.sqrt(0.5)])
+    scores = stats.norm.ppf((np.arange(1, n + 1) - 0.375) / (n + 0.25))
+    total = float(scores @ scores)
+    u = 1 / np.sqrt(n)
+    last = scores[-1] / np.sqrt(total) + np.polyval([-2.706056, 4.434685, -2.071190, -0.147981, 0.221157, 0.0], u)
+    ends = [last]
+    if n > 5:
+        ends.append(
+            scores[-2] / np.sqrt(total) + np.polyval([-3.582633, 5.682633, -1.752461, -0.293762, 0.042981, 0.0], u)
+        )
+    outer = len(ends)
+    left = total - 2 * float(np.sum(scores[-outer:] ** 2))
+    weights = scores * np.sqrt((1 - 2 * float(np.sum(np.square(ends)))) / left)
+    weights[-outer:] = ends[::-1]
+    weights[:outer] = -np.array(ends)
+    return weights
+
+
+def _not_normal(residuals: np.ndarray, basis: np.ndarray) -> np.ndarray:
+    """Return ``1 - W`` of Shapiro and Wilk for each row of residuals: the larger, the further from normal."""
+    centered = np.sort(residuals, axis=1)
+    centered -= centered.mean(axis=1, keepdims=True)
+    return 1 - (centered @ _shapiro_weights(residuals.shape[1])) ** 2 / np.sum(centered**2, axis=1)
+
+
+def _p_value_on_these_runs(
+    exog: np.ndarray, statistic: float, statistic_of: Callable[[np.ndarray, np.ndarray], np.ndarray | None]
+) -> float | None:
     """Return the fraction of responses of pure noise on these runs with a statistic as large, or None if none can vary.
 
-    The statistic does not depend on the coefficients or on the size of the error, so its
+    ``statistic_of`` takes the residuals of several responses, one to a row, and an orthonormal basis of the
+    model's columns. It may not depend on the coefficients or on the size of the error, so its
     distribution for normal errors of constant variance depends on the design alone. The draws are
     seeded by the size of the design, and its rows are put in one order first, so the same runs
     have the same p-value in any order.
@@ -173,14 +217,9 @@ def _breusch_pagan_p_value(exog: np.ndarray, statistic: float) -> float | None:
     batch = min(1000, max(1_000_000 // n, 1))
     draws = as_large = 0
     while draws < most and (draws < 1000 or as_large < _NULL_AS_LARGE):
-        squared = rng.standard_normal((min(batch, most - draws), n))
-        squared = (squared - squared @ basis @ basis.T) ** 2
-        centered = squared - squared.mean(axis=1, keepdims=True)
-        total = np.sum(centered**2, axis=1)
-        if is_negligible(np.sqrt(total / np.sum(squared**2, axis=1)), 1.0).any():
-            return None  # one residual degree of freedom in a two-level design: the residuals are all of one size
-        found = n * np.sum((centered @ basis) ** 2, axis=1) / total
-        if draws == 0 and is_negligible(np.ptp(found), n):
+        noise = rng.standard_normal((min(batch, most - draws), n))
+        found = statistic_of(noise - noise @ basis @ basis.T, basis)
+        if found is None or (draws == 0 and is_negligible(np.ptp(found), n)):
             return None
         draws += len(found)
         as_large += int(np.sum(found >= statistic * (1 - 1e-9)))
@@ -204,7 +243,7 @@ def _breusch_pagan(ols_result: RegressionResultsWrapper) -> tuple[dict[str, floa
         from statsmodels.stats.diagnostic import het_breuschpagan  # noqa: PLC0415
 
         statistic = float(het_breuschpagan(ols_result.resid.values, ols_result.model.exog)[0])
-        p_value = _breusch_pagan_p_value(np.asarray(ols_result.model.exog, dtype=float), statistic)
+        p_value = _p_value_on_these_runs(np.asarray(ols_result.model.exog, dtype=float), statistic, _koenker)
     except (ImportError, ValueError, ZeroDivisionError, np.linalg.LinAlgError) as exc:
         logger.warning("Breusch-Pagan test could not be computed: %s", exc)
         return untested, None
@@ -254,6 +293,12 @@ def _run_residual_diagnostics(
     leverage of 1 and a residual of rounding error. Its ``cooks_distance`` and its two studentized
     residuals are not numbers (NaN): they would divide one rounding error by another. A ``note`` names the run.
 
+    ``shapiro_wilk`` tests whether the residuals are normal. Its ``p_value`` is the published one, for
+    independent values, which the residuals of a small design are not: with the interactions of a 2³ and
+    three center runs, it is below 0.05 in 8 of 10 responses of normal noise. ``p_value_by_simulation`` is
+    the fraction of responses of normal noise, on the same runs, whose statistic is as far from normal; it
+    is ``None`` where the statistic cannot vary, as with one residual degree of freedom.
+
     ``breusch_pagan`` tests whether the variance changes with the model's terms. Its ``p_value`` is the
     fraction of responses of pure noise, on the same runs, whose statistic is as large (see
     :func:`_breusch_pagan`), and is ``None``, with a ``note``, where the statistic cannot vary.
@@ -284,7 +329,7 @@ def _run_residual_diagnostics(
     if saturated or fits_exactly(residuals, ols_result.model.endog):
         return {
             "residual_diagnostics": {
-                "shapiro_wilk": {"statistic": None, "p_value": None},
+                "shapiro_wilk": {"statistic": None, "p_value": None, "p_value_by_simulation": None},
                 "durbin_watson": None,
                 "run_order": {**dict.fromkeys(_NOT_IN_RUN_ORDER), **_known_order(run_order, len(residuals))},
                 "breusch_pagan": {"statistic": None, "p_value": None},
@@ -318,8 +363,11 @@ def _run_residual_diagnostics(
     n = len(residuals)
     if n >= 3:
         sw_stat, sw_p = stats.shapiro(residuals)
+        sw_simulated = _p_value_on_these_runs(
+            np.asarray(ols_result.model.exog, dtype=float), float(1 - sw_stat), _not_normal
+        )
     else:
-        sw_stat, sw_p = None, None
+        sw_stat, sw_p, sw_simulated = None, None, None
 
     # Durbin-Watson (independence), in the rows' order; the run order is checked below.
     dw = float(durbin_watson(residuals))
@@ -363,6 +411,7 @@ def _run_residual_diagnostics(
             "shapiro_wilk": {
                 "statistic": float(sw_stat) if sw_stat is not None else None,
                 "p_value": float(sw_p) if sw_p is not None else None,
+                "p_value_by_simulation": sw_simulated,
             },
             "durbin_watson": dw,
             "run_order": in_run_order,
