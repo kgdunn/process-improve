@@ -851,7 +851,8 @@ def test_a_random_order_is_called_one_at_least_19_times_in_20(name: str) -> None
         (SMALL["Box-Behnken of 3"], "problem"),
         (factorial(4) * 2, "problem"),
         (factorial(3) * 2, "problem"),
-        (SMALL["2^2 twice"], "concern"),  # in 1 random order of 40
+        (SMALL["2^2 twice"], "problem"),
+        (sorted(map(list, product((-1.0, 0.0, 1.0), repeat=2))) * 2, "problem"),
         (factorial(4)[:8] + factorial(4)[:7:-1] + factorial(4)[1::2] + factorial(4)[::2], "ok"),
     ],
 )
@@ -871,11 +872,33 @@ def test_a_plan_of_several_parts_is_found_as_often_as_its_orders_are_counted() -
     """Of the 8! orders of a 2^2 and four axial runs: three parts in any order, and 8 of 24 orders of the corners."""
     runs = np.array(factorial(2) + axial(2))
     orders = np.random.default_rng(5).random((60_000, 8)).argsort(axis=1)
-    listed = rules._listed_in_parts(runs, orders)
+    one_day = np.zeros(8, dtype=int)
+    listed = rules._listed_in_parts(runs, one_day, orders)
     assert listed.mean() == pytest.approx(6 * 8 * 2 * 2 / 40320, rel=0.15)
-    twice = np.array(factorial(1) * 2)  # -1, 1, -1, 1: 16 of the 24 orders have a pair and then the other pair
-    assert rules._listed_in_parts(twice, orders[:, :4].argsort(axis=1)).mean() == pytest.approx(16 / 24, abs=0.01)
-    assert not rules._listed_in_parts(np.array(factorial(3)), np.arange(8)[None]).any(), "a plan of one part is no such"
+    twice = np.array(factorial(1) * 2)  # -1, 1, -1, 1 or its mirror image: 8 of the 24 orders
+    both = rules._listed_in_parts(twice, one_day[:4], orders[:, :4].argsort(axis=1))
+    assert both.mean() == pytest.approx(8 / 24, abs=0.01)
+    plain = rules._listed_in_parts(np.array(factorial(3)), one_day, np.arange(8)[None])
+    assert not plain.any(), "a plan of one part is no such"
+
+
+def test_pairs_of_runs_in_a_random_order_are_not_called_listed() -> None:
+    """Two runs are always in order one way or the other; ten pairs, each by the toss of a coin, were called listed."""
+    rng = np.random.default_rng(10)
+    runs = [[level] for _ in range(10) for level in rng.permutation([-1.0, 1.0])]
+    assert not rules._by_chance(rules.read(table_of(runs)))[3]
+    chance, _, _, in_parts = rules._by_chance(rules.read(table_of([[-1.0], [1.0]] * 10)))
+    assert in_parts
+    assert chance < 0.01
+
+
+def test_a_central_composite_design_listed_in_its_two_blocks_is_found() -> None:
+    first, second = factorial(3)[:4] + [[0.0] * 3] * 2, factorial(3)[4:] + axial(3) + [[0.0] * 3] * 2
+    columns = [{"name": "Day", "role": "block"}, *({"name": name, "role": "factor"} for name in "ABC")]
+    rows = [[day, *run] for day, runs in (("1", first), ("2", second)) for run in runs]
+    chance, _, _, in_parts = rules._by_chance(rules.read({"columns": columns, "rows": rows, "in_run_order": True}))
+    assert in_parts
+    assert chance < 0.01
 
 
 def in_pairs(pairs: list[tuple[float, float]]) -> dict[str, Any]:
@@ -979,38 +1002,53 @@ def test_the_runs_suspected_are_weighed_by_what_is_left_without_each() -> None:
     left = np.array([sm.OLS(np.delete(results, at), np.delete(x, at, axis=0)).fit().ssr for at in range(11)])
     odds = (1 - leverage) ** -0.5 * left ** (-5 / 2)
     odds /= odds.sum()
-    found = rules._furthest(fit | {"model_summary": {"df_residual": 6}}).tied
+    suspected = rules._furthest(fit | {"model_summary": {"df_residual": 6}})
+    assert not suspected.clear
+    found = suspected.tied
     assert found[:2] == (2, 5)  # a run and its mirror image, which the model cannot tell apart
     np.testing.assert_allclose(odds[list(found)], np.sort(odds)[::-1][: len(found)])
     assert odds[list(found)].sum() >= 0.95 > odds[list(found[:-2])].sum()
 
 
 def test_at_most_three_rows_are_named_of_the_many_that_may_be_wrong() -> None:
-    assert rules._which_row([4]) == ("Row 4", "")
-    assert rules._which_row([4, 7, 1])[0] == "Row 4 or row 7 or row 1"
-    which, unsure = rules._which_row([4, 7, 1, 9, 2])
+    assert rules._which_row([4], True) == ("Row 4", "")
+    assert rules._which_row([4, 7, 1], True) == ("Row 4", ", though row 7 or row 1 may be the wrong one")
+    assert rules._which_row([4, 7, 1, 9, 2], True) == ("Row 4", ", though one of 4 more may be the wrong one")
+    assert rules._which_row([4, 7, 1], False)[0] == "Row 4 or row 7 or row 1"
+    which, unsure = rules._which_row([4, 7, 1, 9, 2], False)
     assert which == "One row"
     assert unsure == ", and the model cannot say which: rows 4, 7 and 1 are the likeliest of 5"
 
 
 @pytest.mark.slow
-def test_a_run_that_is_wrong_is_among_the_rows_suspected() -> None:
-    """With three centre runs beside a 2^(4-1), another was named in 2 of 10 tables, for an error of ten sigma."""
-    rng, runs, draws = np.random.default_rng(8), np.array(centred(factorial(3, (0, 1, 2)), 3)), 200
-    called = missed = 0
+@pytest.mark.parametrize(
+    ("runs", "model", "told_apart"),
+    [
+        # A run and its mirror image have one residual: another was named in 2 of 10 tables.
+        (centred(factorial(3, (0, 1, 2)), 3), "main_effects", False),
+        (factorial(4), "interactions", True),
+    ],
+)
+def test_a_run_that_is_wrong_is_among_the_rows_suspected(runs: list, model: str, told_apart: bool) -> None:
+    """For an error of ten times the noise the rows named hold the wrong one, and a row named alone is nearly always it."""
+    rng, runs, draws = np.random.default_rng(8), np.array(runs), 200
+    called = missed = clear = another = 0
     for _ in range(draws):
         wrong = int(rng.integers(8))
-        results = runs @ rng.normal(0, 2, 4) + rng.standard_normal(11)
+        results = runs @ rng.normal(0, 2, 4) + rng.standard_normal(len(runs))
         results[wrong] += 10
         table = pd.DataFrame(runs, columns=list("ABCD")).assign(y=results)
-        fit = analyze_experiment(
-            table, response_column="y", model="main_effects", analysis_type=["effects", "residual_diagnostics"]
-        )
+        fit = analyze_experiment(table, response_column="y", model=model, analysis_type="residual_diagnostics")
         found = rules._furthest(fit)
-        called += found.status != "ok"
-        missed += found.status != "ok" and wrong not in found.tied
+        if found.status != "ok":
+            called += 1
+            missed += wrong not in found.tied
+            clear += found.clear
+            another += found.clear and found.at != wrong
     assert called > draws / 3
     assert missed <= 0.05 * called + 3 * np.sqrt(0.05 * 0.95 * called)
+    assert (clear > called / 2) == told_apart
+    assert another <= 0.1 * clear
 
 
 @pytest.mark.slow
@@ -1342,3 +1380,15 @@ def test_a_corner_that_the_fit_goes_through_is_not_called_out_of_line() -> None:
         measured = re.search(r"largest Cook's distance (\d+\.?\d*)", review["by_id"]["outliers"]["reason"])
         assert measured is None or float(measured[1]) < 10
     assert accused <= 1
+
+
+@pytest.mark.parametrize(
+    ("printed", "counted"),
+    [("5.9", True), ("5.91", True), ("5.90", False)],  # the effect is 5.914: 5.90 is not it, and the checker says so
+)
+def test_a_number_of_a_sentence_counts_to_the_decimals_it_is_printed_with(printed: str, counted: bool) -> None:
+    runs = np.array(factorial(3) * 2)
+    results = 20 + runs @ [2.957, 1.0, 0.0] + 0.1 * np.tile([1, -1, -1, 1, -1, 1, 1, -1], 2) * np.repeat([1, -1], 8)
+    report = f"The effect of A was {printed} N."
+    claims = reviewed(table_of(runs.tolist(), results), report)["claims"]
+    assert [claim["printed"] for claim in claims] == ([printed] if counted else [])

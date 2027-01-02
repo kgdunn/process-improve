@@ -1610,7 +1610,8 @@ What a careful reader, or an organization, asks before using a tool.
     bad. The order made is compared with 4000 random orders of the same runs, and so is a plan listed one
     part after another, such as a Box-Behnken design or a factorial made twice. The largest residual is
     judged by its t distribution, for all the runs of all the responses at once. Where the model cannot say
-    which run is the wrong one, the review says so and names the three likeliest at most. Where the runs are too
+    which run is the wrong one, the review says so and names the three likeliest at most; the fit is made
+    again without a run only when that run is likelier than all the others together. Where the runs are too
     few to tell, as when the model leaves fewer than 5 degrees of freedom, the review says so and does not
     say that all is well. A two-level design with as many terms as runs has its effects judged against one
     another by Lenth's method, when they are more than three.
@@ -1681,8 +1682,8 @@ What a careful reader, or an organization, asks before using a tool.
     calculations so far until the review ends. One tab makes a review: a copy of the tab leaves
     it to the first. If Python stops in the browser, it is started again and asked once more; the
     review stops when it keeps failing. A tool that draws a chart installs what it draws with
-    the first time it is called, and the status line says so. The check compares each number the review quotes with the one the tools gave, so the reviewer
-    cannot call a number reproduced that is not. A review that its check refuses is
+    the first time it is called, and the status line says so. For each number of the report, the check compares the figures the reviewer copied
+    with the tool's: a number called reproduced that is not, to the decimals printed, is refused. A review that its check refuses is
     corrected part by part, not written again whole, and the status line names the part. The
     review is drawn when it passes its check, with its verdict, a button that opens the runs in Factorial, the Python code that
     reproduces every computed number, and the record of the calls to keep. The button names each factor whose units had

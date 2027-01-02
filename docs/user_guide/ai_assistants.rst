@@ -115,8 +115,8 @@ Have an assistant review a report
 ``process_improve.review`` is a second opinion on a document about a designed experiment: a plan, a
 set of results or a finished analysis. An assistant reads the document and judges it; the tools
 compute, and each call is recorded. The review has a fixed structure. A checker refuses one with a
-computed number that no tool call gave, or with a number of the document called reproduced that the tools'
-number does not round to. The page drawn from it ends with the Python code that
+computed number that no tool call gave. It also compares each number that the assistant copied from the
+document with the tool's, and refuses one called reproduced that is not. The page drawn from it ends with the Python code that
 reproduces it and a link that opens its runs in `Factorial <https://factori.al/>`_.
 
 The instructions for the assistant ship with the library, so they match the version installed. No

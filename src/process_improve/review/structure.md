@@ -113,13 +113,14 @@ be read side by side. Each answer is `ok`, `concern`, `problem`,
 | `not_checked` | `library_gap` | No tool returns this number |
 | `not_checked` | `not_a_result` | A setting or a requirement, not a result of the data |
 
-The checker compares the number in the claim's quotation with the tool's, to the
-decimals the document prints. It refuses `reproduced` when no number of the
-quotation is the tool's, and `differs` when the one number quoted is. A
-percentage may be of the tool's fraction, a limit (`p < 0.001`) must hold, and a
-number with no sign may be a size. So quote the number, and not only the words
-beside it: with no number in the quotation there is nothing to compare, and with
-several, `differs` is not checked.
+`printed` is the number itself, copied from the quotation with its sign, its
+limit and its percent sign: `6.60`, `-3.2`, `< 0.001`, `94.5 %`, without a unit
+or a mark (`24.06` of `24.06 N*`). The checker compares it with the tool's, to
+the decimals the document prints, and refuses `reproduced` when they are not the
+same and `differs` when they are. A limit must hold, a percentage may be of the
+tool's fraction, and a number with no sign may be a size. Give `printed` whenever
+the quotation holds a figure; a word (`eight`, `IV`) is copied too, and not
+compared.
 
 The causes are the ones the library's reference catalogue uses, so a review of a
 document can be compared with a case in the catalogue.

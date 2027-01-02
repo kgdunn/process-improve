@@ -33,13 +33,14 @@ import re
 import statistics
 import unicodedata
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
 
-from .readings import NUMBER, number, rounds_to
+from .readings import rounds_to
 
 #: The questions every review answers, in this order. One Check per id, always.
 CHECKS = {
@@ -195,12 +196,17 @@ class Check(Part):
 
 
 class Claim(Part):
-    """One number or result the document reports, and what the tools gave for it."""
+    """One number or result the document reports, and what the tools gave for it.
+
+    ``printed`` is the number itself, copied from the quotation with its sign, its limit and its percent sign:
+    ``6.60``, ``-3.2``, ``< 0.001``, ``94.5 %``. The checker compares it with the tool's.
+    """
 
     id: Id
     quantity: Name
     kind: Kind = "other"
     stated: Stated
+    printed: str | None = Field(default=None, min_length=1, max_length=40)
     recomputed: Computed | None = None
     status: ClaimStatus
     cause: Cause | None = None
@@ -431,75 +437,84 @@ def _tool_number(item: Computed, trace: dict[str, dict]) -> float | None:
     return float(found)
 
 
-#: The words and signs before a number that make it a limit: the number of a tool must be on that side of it.
-_BELOW = re.compile(r"(?:[<≤]|\b(?:below|under|(?:less|smaller|lower|no more) than|at most|up to))\s*$", re.IGNORECASE)
-_ABOVE = re.compile(
-    r"(?:[>≥]|\b(?:above|over|(?:more|greater|larger|higher|no less) than|at least))\s*$", re.IGNORECASE
+#: The kinds whose whole numbers are exact: 5300 may be a sum of squares of 5312, and 100 runs are not 96.
+_EXACT_KINDS = {"degrees_of_freedom", "design_property", "power", "other"}
+_RAISED = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-")
+_ONE_NUMBER = re.compile(
+    r"(?P<limit>[<>]=?)?\s*(?P<size>[-+]?\s?(?:\d{1,3}(?:[ ,]\d{3})+|\d*)(?:[.,]\d+)?)"
+    r"(?:(?:\s*[x×*·⋅]\s*10\s*\^\s*|(?<=\d)[eE])[({]?\s*(?P<power>[-+]?\d+)\s*[)}]?)?\s*(?P<percent>%)?"  # noqa: RUF001
 )
-_PERCENT = re.compile(r"\s*(?:%|per\s?cent\b)", re.IGNORECASE)
-_POWER_OF_TEN = re.compile(r"(?<=\d)\s*[×x*·]\s*10(?:\s*\^\s*|(?=[-+]))([-+]?\d+)")  # noqa: RUF001
-_WORDS_FOR_NUMBERS = dict(
-    zero=0, one=1, two=2, three=3, four=4, five=5, six=6, seven=7, eight=8, nine=9, ten=10, eleven=11, twelve=12,
-    thirteen=13, fourteen=14, fifteen=15, sixteen=16, seventeen=17, eighteen=18, nineteen=19, twenty=20,
-)  # fmt: skip
+_FALL = re.compile(
+    r"\b(?:low|fall|fell|drop|reduc|decreas|declin|less|down|minus|negativ|loss|lose|lost)", re.IGNORECASE
+)
 
 
-def _numbers_of(text: str) -> list[tuple[str, int, str]]:
-    """Return each number a quotation prints, what it is a multiple of (1, or 100 for a percentage), and what is before.
+@dataclass(frozen=True)
+class _Printed:
+    """A number as a document prints it: its figures, with a point for the decimals, and what stands around them."""
 
-    A comma is read both ways, as it parts thousands in one language and decimals in another.
+    figures: str
+    power: int = 0  # the power of ten it is multiplied by
+    limit: str = ""  # "<" or ">" where it is a limit
+
+    def rounds(self, got: float, *, exact: bool) -> bool:
+        """Whether ``got`` is this number, rounded; not ``exact``, the zeros that end a whole number may be rounding."""
+        got /= 10.0**self.power
+        if not exact:
+            return rounds_to(got, self.figures)
+        decimals = len(self.figures.partition(".")[2])
+        return abs(got - float(self.figures)) <= 0.5000001 * 10.0**-decimals
+
+    def holds(self, got: float) -> bool:
+        """Whether ``got`` is on the right side of the limit, and its rounding error past it."""
+        beyond = got / 10.0**self.power - float(self.figures)
+        return beyond <= 1e-9 if self.limit == "<" else beyond >= -1e-9
+
+
+def _readings_of(printed: str) -> list[_Printed]:
+    """Return the ways to read a number that was copied from a document; none where it is not one number in figures.
+
+    ``1,234`` is two numbers in two languages. A fraction, a word and a Roman numeral are not read.
     """
-    text = unicodedata.normalize("NFKC", text).replace("−", "-")  # noqa: RUF001
-    text = _POWER_OF_TEN.sub(r"e\1", text)
-    for word, value in _WORDS_FOR_NUMBERS.items():
-        text = re.sub(rf"\b{word}\b", str(value), text, flags=re.IGNORECASE)
-    commas = re.compile(r"(?<=\d),(?=\d)")
-    found: dict[tuple[str, int, str], None] = {}
-    for read in dict.fromkeys([text, commas.sub("", text), commas.sub(".", text)]):
-        for at in NUMBER.finditer(read):
-            found[at.group(), 100 if _PERCENT.match(read, at.end()) else 1, read[: at.start()]] = None
-    return list(found)
-
-
-def _prints(text: str, got: float) -> bool:
-    """Whether a quotation prints the number ``got``, as rounded there, as its size, or as a limit it keeps to."""
-    for printed, scale, before in _numbers_of(text):
-        # A percentage may be of a fraction or a percentage itself: a tool gives 0.945 or 94.5 for 94.5%.
-        for value in {got, got * scale}:
-            sized = abs(value) if printed[0] not in "+-" else value
-            kept = (_BELOW.search(before) and sized <= number(printed)) or (
-                _ABOVE.search(before) and sized >= number(printed)
-            )
-            if kept or rounds_to(sized, printed):
-                return True
-    return False
+    raised = re.sub(r"(?<=\d)[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+", lambda found: "^" + found.group().translate(_RAISED), printed)
+    text = unicodedata.normalize("NFKC", raised).replace("−", "-").replace("≤", "<").replace("≥", ">")  # noqa: RUF001
+    text = re.sub(r"^([<>]=?\s*)?10\s*\^", r"\g<1>1x10^", text.strip())  # a power of ten alone
+    found = _ONE_NUMBER.fullmatch(text)
+    if not found or not re.search(r"\d", found["size"]):
+        return []
+    size = found["size"].replace(" ", "")
+    ways = dict.fromkeys([size.replace(",", ""), size.replace(",", ".")] if "," in size else [size])
+    return [_Printed(way, int(found["power"] or 0), (found["limit"] or "")[:1]) for way in ways if way.count(".") <= 1]
 
 
 def _comparison_problem(claim: Claim, got: float) -> str | None:
-    """Return why a claim's status is not what its two numbers say, or None when it is, or when no number is quoted.
+    """Return why a claim's status is not what its two numbers say, or None when it is, or cannot be compared.
 
-    The status is the reviewer's word and the numbers are not. A quotation of several numbers, as a row of a table,
-    does not say which of them the claim is of: it reproduces a number when one of them is that number, and it
-    may differ whatever they are.
+    Whether a number is reproduced is a calculation, and not the reviewer's word. The two statuses leave a gap between
+    them, for a whole number that ends in zeros: 5300 is 5312 rounded to three figures, or is not it.
     """
-    text = claim.stated.text
-    numbers = _numbers_of(text)
-    if not numbers or claim.status == "not_checked":
-        return None
+    quoted, printed = claim.stated.text, claim.printed
+    if printed is None:
+        return f"give `printed`: the number recomputed, copied from {quoted!r}" if re.search(r"\d", quoted) else None
+    if _words(printed) not in _words(quoted):
+        return f"`printed` is {printed!r}, which is not in the quotation {quoted!r}: copy it from there"
+    # A tool gives a percentage as a fraction or as itself, and a document may print its sign in a heading.
+    values = {got, 100 * got} if re.search(r"%|per\s?cent", quoted, re.IGNORECASE) else {got}
+    ways = [(way, value) for way in _readings_of(printed) for value in values]
+    said = f"'{claim.status}', but the tool gives {got:.6g}, and the document prints {printed}"
     if claim.status == "reproduced":
-        if _prints(text, got):
+        # A size may be told without its sign: a fall of 3.2.
+        sized = [(way, abs(value) if way.figures[0] not in "+-" else value) for way, value in ways]
+        exact = claim.kind in _EXACT_KINDS
+        if not ways or any(way.holds(size) if way.limit else way.rounds(size, exact=exact) for way, size in sized):
             return None
         return (
-            f"claim {claim.id}: 'reproduced', but the tool gives {got:.6g}, which no number of the quotation {text!r} "
-            "rounds to. Quote the number itself; or the claim 'differs', with its cause"
+            f"{said}. Copy the right number into `printed`, or run the tool in the document's units, or call it "
+            "'differs' with its cause"
         )
-    ((printed, scale, before), *more) = numbers
-    if more or _BELOW.search(before) or _ABOVE.search(before):
-        return None
-    if any(rounds_to(value, printed) for value in {got, got * scale}):
-        said = f"but the tool gives {got:.6g}, which is the document's {printed}: 'reproduced'"
-        return f"claim {claim.id}: 'differs', {said}"
-    return None
+    a_fall = _FALL.search(quoted) and not any(way.figures[0] in "+-" for way, _ in ways)
+    same_number = any(not way.limit and way.rounds(value, exact=True) for way, value in ways)
+    return f"{said}: it is 'reproduced'" if same_number and not a_fall else None
 
 
 def _claim_problems(review: Review, trace: dict[str, dict]) -> list[str]:
@@ -512,8 +527,8 @@ def _claim_problems(review: Review, trace: dict[str, dict]) -> list[str]:
         if c.status != "not_checked" and c.recomputed is None:
             problems.append(f"claim {c.id}: '{c.status}' needs the recomputed value")
         got = _tool_number(c.recomputed, trace) if c.recomputed else None
-        if got is not None and (problem := _comparison_problem(c, got)):
-            problems.append(problem)
+        if got is not None and c.status != "not_checked" and (problem := _comparison_problem(c, got)):
+            problems.append(f"claim {c.id}: {problem}")
         # The reading gate. A number that differs is the document's error only once the table is known to be
         # read right: without an anchor, a misread table and a wrong document look the same.
         if c.cause == "source_error" and c.recomputed and c.recomputed.data not in confirmed:

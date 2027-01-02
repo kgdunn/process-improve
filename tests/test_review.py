@@ -163,40 +163,98 @@ def test_a_checked_number_carries_its_recomputed_value(review: dict, calls: list
 
 
 @pytest.mark.parametrize(
-    ("printed", "status", "refused"),
+    ("quoted", "printed", "status", "kind", "got"),
     [
-        ("an effect of 6.00", "reproduced", False),
-        ("an effect of 6.60", "reproduced", True),  # the false word that passed
-        ("an effect of 6.00", "differs", True),  # and the other one
-        ("an effect of 6.60", "differs", False),
-        ("an effect of 5.9", "reproduced", True),  # 6.0 to the decimals printed
-        ("six newton", "reproduced", False),
-        ("a fall of -6.0", "reproduced", True),  # a sign that is printed counts
-        ("below 6.5", "reproduced", False),
-        ("below 5.5", "reproduced", True),
-        ("more than 5 N", "reproduced", False),
-        ("more than 7 N", "reproduced", True),
-        ("more than 5 N", "differs", False),  # a limit that holds is no proof of the number
-        ("600 %", "reproduced", False),
-        ("6 %", "reproduced", False),
-        ("6,0 N", "reproduced", False),
-        ("6.0 × 10^0 N", "reproduced", False),  # noqa: RUF001
-        ("0.6 x 10¹ N", "reproduced", True),  # a raised figure of a text copied without its power
-        ("| Temperature | 6.00 | 0.4 |", "reproduced", False),
-        ("| Temperature | 6.60 | 6.00 |", "differs", False),  # a row does not say which number the claim is of
-        ("Temperature", "reproduced", False),  # no number: nothing to compare
+        ("Temperature | 6.00", "6.00", "reproduced", "effect", 6.0),
+        ("Temperature | 6.60", "6.60", "differs", "effect", 6.0),
+        ("F(1, 7) = 4.05, p = .03", ".03", "reproduced", "p_value", 0.0312),
+        ("Y = 20.4 + 3.0A - 0.5B", "3.0", "reproduced", "coefficient", 3.0),
+        ("Y = 20.4 + 3.0A - 0.5B", "- 0.5", "reproduced", "coefficient", -0.5),
+        ("the effect was 6.00N", "6.00", "reproduced", "effect", 6.0),
+        ("| 160 °C | 24.06a |", "24.06", "reproduced", "mean", 24.061),
+        ("p <= 0.05", "<= 0.05", "reproduced", "p_value", 0.0123),
+        ("more than 90 %", "90 %", "differs", "power", 0.17),
+        ("a resolution IV design in 8 runs", "IV", "reproduced", "design_property", 4.0),
+        ("an area of 1\u202f234.5 mm", "1\u202f234.5", "reproduced", "mean", 1234.5),
+        ("an area of 1,234 mm", "1,234", "reproduced", "mean", 1234.2),
+        ("-3,2 N", "-3,2", "reproduced", "effect", -3.21),
+        ("R² (%) | 94.5", "94.5", "reproduced", "r_squared", 0.9451),
+        ("1.2 × 10³ N", "1.2 × 10³", "reproduced", "mean", 1201.0),  # noqa: RUF001
+        ("1.2 x 10^(-3)", "1.2 x 10^(-3)", "reproduced", "p_value", 0.0012),
+        ("5.3E+02", "5.3E+02", "reproduced", "sum_of_squares", 531.0),
+        ("p < 10⁻⁴", "< 10⁻⁴", "reproduced", "p_value", 0.00003),
+        ("thirty-two runs", "thirty-two", "reproduced", "design_property", 32.0),
+        ("thirty-two runs", None, "reproduced", "design_property", 32.0),  # no figure: nothing to compare
+        ("a ratio of 3/4", "3/4", "reproduced", "other", 0.75),  # a fraction is not read
+        ("it fell by 3.2", "3.2", "reproduced", "effect", -3.21),
+        ("Dwell lowers the strength by 3.2 N", "3.2", "differs", "effect", 3.214),  # the direction is wrong
+        ("a sum of squares of 5300", "5300", "reproduced", "sum_of_squares", 5312.0),  # rounded to three figures,
+        ("a sum of squares of 5300", "5300", "differs", "sum_of_squares", 5312.0),  # or not the number
+        ("a power of 80 %", "80 %", "differs", "power", 0.7687),
+        ("20 runs", "20", "differs", "design_property", 16.0),
     ],
 )
-def test_the_checker_compares_the_number_quoted_with_the_tools(
-    review: dict, calls: list, printed: str, status: str, refused: bool
+def test_what_an_honest_reviewer_says_of_a_number_is_taken(
+    quoted: str, printed: str | None, status: str, kind: str, got: float
 ) -> None:
-    """Whether a number is reproduced is a calculation: the reviewer's word for it passed when it was false."""
-    claim = next(c for c in review["claims"] if (c["recomputed"] or {}).get("value") == 6.0)
-    claim |= {"stated": {"text": printed}, "status": status, "cause": "unexplained" if status == "differs" else None}
-    said = [
-        p for p in problems(review, calls) if p.startswith(f"claim {claim['id']}: '{status}', but the tool gives 6,")
-    ]
-    assert bool(said) == refused
+    claim = {
+        "id": "C1",
+        "quantity": "q",
+        "kind": kind,
+        "stated": {"text": quoted},
+        "printed": printed,
+        "status": status,
+    }
+    assert schema._comparison_problem(schema.Claim.model_validate(claim), got) is None
+
+
+@pytest.mark.parametrize(
+    ("quoted", "printed", "status", "kind", "got", "said"),
+    [
+        (
+            "Temperature | 6.60",
+            "6.60",
+            "reproduced",
+            "effect",
+            6.0,
+            "but the tool gives 6, and the document prints 6.60",
+        ),
+        ("Temperature | 6.00", "6.00", "differs", "effect", 6.0, "it is 'reproduced'"),
+        ("Temperature | -6.0", "-6.0", "reproduced", "effect", 6.0, "call it 'differs' with its cause"),
+        ("| Pressure | 1 | 4.05 | 0.120 |", "0.120", "reproduced", "p_value", 0.6545, "the tool gives 0.6545"),
+        ("p < 10⁻⁴", "< 10⁻⁴", "reproduced", "p_value", 0.31, "the tool gives 0.31"),
+        ("more than 90 %", "> 90 %", "reproduced", "power", 0.17, "which is not in the quotation"),
+        ("a power > 90 %", "> 90 %", "reproduced", "power", 0.17, "the tool gives 0.17"),
+        ("100 runs", "100", "reproduced", "design_property", 96.0, "the tool gives 96"),
+        ("5300", "5300", "reproduced", "sum_of_squares", 5912.0, "the tool gives 5912"),
+        ("Temperature | 6.60", None, "reproduced", "effect", 6.0, "give `printed`"),
+        ("Temperature | 6.60", "6.00", "reproduced", "effect", 6.0, "which is not in the quotation"),
+    ],
+)
+def test_a_false_word_for_a_number_is_refused_and_says_what_to_do(
+    quoted: str, printed: str | None, status: str, kind: str, got: float, said: str
+) -> None:
+    """Whether a number is reproduced is a calculation: a review that called 6.60 reproduced, for 6.00, passed."""
+    claim = {
+        "id": "C1",
+        "quantity": "q",
+        "kind": kind,
+        "stated": {"text": quoted},
+        "printed": printed,
+        "status": status,
+    }
+    found = schema._comparison_problem(schema.Claim.model_validate(claim), got)
+    assert found is not None
+    assert said in found
+
+
+def test_the_checker_compares_every_claim_of_a_review(review: dict, calls: list) -> None:
+    """The example's one wrong number called right, and then one of its right numbers called wrong."""
+    changed = copy.deepcopy(review)
+    changed["claims"][0] |= {"status": "reproduced", "cause": None}
+    assert any(p.startswith("claim C1: 'reproduced', but the tool gives 6,") for p in problems(changed, calls))
+    review["claims"][2] |= {"status": "differs", "cause": "unexplained"}
+    assert any(p.startswith("claim C3: 'differs', but the tool gives 4.05,") for p in problems(review, calls))
 
 
 def test_the_number_compared_is_the_tools_and_not_the_reviews_rounding(review: dict, calls: list) -> None:
@@ -205,7 +263,7 @@ def test_the_number_compared_is_the_tools_and_not_the_reviews_rounding(review: d
     calls = [*copy.deepcopy(calls), copy.deepcopy(calls[0]) | {"id": "T99", "output": {"mean": 20.4, "name": "A"}}]
     for text, refused in (("a mean of 20.0", True), ("a mean of 20.4", False), ("a mean of 20", False)):
         claim |= {"stated": {"text": text}, "recomputed": {"value": 20, "call": "T99"}, "status": "reproduced"}
-        claim["cause"] = None
+        claim |= {"printed": text.split()[-1], "kind": "mean", "cause": None}
         assert any("but the tool gives 20.4" in p for p in problems(review, calls)) == refused
     claim |= {"recomputed": {"value": "A", "call": "T99"}}  # a text has no number to compare
     assert not any("but the tool gives" in p for p in problems(review, calls))

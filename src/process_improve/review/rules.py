@@ -541,7 +541,7 @@ def _asked(runs: Runs, trace: Trace, report: str = "") -> list[Ask]:
     for first in [ask for ask in asked if ask.model]:
         ask = curved.get(first.response, first)  # with a term for it, the curvature is no fault of a centre run
         worst, table = _furthest(_ok(trace.get(ask.id)), len(runs.responses)), ask.input["design_matrix"]
-        if worst is None or worst.status == "ok" or len(table) < 5 or len(worst.tied) > 1:
+        if worst is None or worst.status == "ok" or len(table) < 5 or not worst.clear:
             continue
         if runs.parts and "effects" not in ask.input["analysis_type"]:  # no effect to compare the two fits by
             continue
@@ -764,32 +764,37 @@ def _listed(groups: list[np.ndarray]) -> bool:
     )
 
 
-def _plan_parts(settings: np.ndarray, orders: np.ndarray) -> tuple[np.ndarray, int]:
-    """Return the part of the plan that each run is of, for each order of the runs, and the number of the parts.
+def _listed_in_parts(settings: np.ndarray, blocks: np.ndarray, orders: np.ndarray) -> np.ndarray:
+    """Return whether each order of the runs lists a plan of several parts, one part after another, by its settings.
 
-    The runs that have the same factors at their middle are a part: the corners of a central composite design, its
-    axial runs on one factor, or the four runs of a Box-Behnken design on two factors. A plan made twice has each
-    part twice, and a run is of the second when its settings were run before. ``orders`` holds the runs in the
+    The runs of a block with the same factors at their middle are a part: the corners of a central composite design,
+    its axial runs on one factor, or the four runs of a Box-Behnken design on two factors. A plan made twice has each
+    part twice, and a run is of the second when its settings were run before; of three levels, each time is one part.
+    Parts of one kind go the same way, as two runs by themselves always go one way. ``orders`` holds the runs in the
     order made, one order to a row.
     """
-    shape = np.unique(np.isclose(settings, 0), axis=0, return_inverse=True)[1].reshape(-1)
+    middle = np.unique(np.isclose(settings, 0), axis=0, return_inverse=True)[1].reshape(-1)
     setting = np.unique(settings.round(9), axis=0, return_inverse=True)[1].reshape(-1)[orders]
     earlier = np.zeros_like(orders)
     for one in range(setting.max() + 1):
         here = setting == one
         earlier += np.where(here, np.cumsum(here, axis=1) - 1, 0)
-    found = earlier * (shape.max() + 1) + shape[orders]
-    return found, len(np.unique(found[0]))
-
-
-def _listed_in_parts(settings: np.ndarray, orders: np.ndarray) -> np.ndarray:
-    """Return whether each order of the runs lists a plan of several parts, one part after another, by its settings."""
-    parts, count = _plan_parts(settings, orders)
-    together = np.sum(np.diff(parts, axis=1) != 0, axis=1) == count - 1  # no part is left and taken up again
-    for at in np.flatnonzero(together):
-        groups = np.split(settings[orders[at]], np.flatnonzero(np.diff(parts[at])) + 1)
-        together[at] = all(_listed([group]) for group in groups)
-    return together if count > 1 else np.zeros(len(orders), dtype=bool)
+    listed = np.zeros(len(orders), dtype=bool)
+    for shape in (middle, np.zeros_like(middle)):
+        kinds = shape.max() + 1
+        parts = (blocks[orders] * (earlier.max() + 1) + earlier) * kinds + shape[orders]
+        count = len(np.unique(parts[0]))
+        if count == len(np.unique(blocks)):
+            continue  # a plan of one part, which the order of all its runs is judged by
+        together = np.sum(np.diff(parts, axis=1) != 0, axis=1) == count - 1  # no part is left and taken up again
+        for at in np.flatnonzero(together & ~listed):
+            ends = np.flatnonzero(np.diff(parts[at])) + 1
+            groups = np.split(settings[orders[at]], ends)
+            of = shape[orders[at]][[0, *ends]]
+            listed[at] = all(
+                _listed([group for group, kind in zip(groups, of, strict=True) if kind == one]) for one in set(of)
+            )
+    return listed
 
 
 def _by_chance(runs: Runs) -> tuple[float, str, bool, bool]:
@@ -838,9 +843,11 @@ def _by_chance(runs: Runs) -> tuple[float, str, bool, bool]:
     elif 0 < cube.sum() < len(cube) and _listed(in_order(made, cube)):
         alone = chance_listed(cube)  # of a few such runs a random order is often listed, and that says nothing
         chance = min(chance, alone) if alone <= LIMITS["run_order"][0] else chance
-    # shortcut: the parts of a plan are looked for in a table with no blocks; look in each block when that is met
-    if len(np.unique(blocks)) == 1 and _listed_in_parts(settings, made.argsort()[None])[0]:
-        by_part = float((1 + _listed_in_parts(settings, orders.argsort(axis=1)).sum()) / (1 + ORDERS))
+    in_time = blocks * (len(places) + 1)  # one block after another
+    if _listed_in_parts(settings, blocks, (in_time + made).argsort()[None])[0]:
+        by_part = float(
+            (1 + _listed_in_parts(settings, blocks, (in_time + orders).argsort(axis=1)).sum()) / (1 + ORDERS)
+        )
         if by_part <= LIMITS["run_order"][0] and by_part < chance:
             return by_part, runs.names[factor], False, True
     return chance, runs.names[factor], factor in one_way, False
@@ -1388,10 +1395,11 @@ class Furthest:
     at: int  # the run with the largest externally studentized residual
     chance: float  # that one of the runs of a sound table has a residual as large, for one of its responses
     tied: tuple[int, ...] = ()  # the runs of which one is out of line, in 95 of 100 cases: see ``_suspects``
+    clear: bool = True  # that run is likelier than all the others together
 
 
-def _suspects(judged: list[tuple[float, int]], leverage: list[float], freedom: int) -> tuple[int, ...]:
-    """Return the runs that hold 95% of the chance to be the one out of line, if one is; the likeliest first.
+def _suspects(judged: list[tuple[float, int]], leverage: list[float], freedom: int) -> tuple[tuple[int, ...], float]:
+    """Return the runs that hold 95% of the chance to be the one out of line, if one is, and the chance of the first.
 
     In a small design a wrong result moves the residuals of other runs too, and the largest can be another run's: with
     the four factors of a 2^(4-1) and three centre runs, in 2 of 10 tables with a run wrong by ten times the noise.
@@ -1405,7 +1413,8 @@ def _suspects(judged: list[tuple[float, int]], leverage: list[float], freedom: i
     chances = np.exp(log_odds - log_odds.max()).round(9)  # two runs of one size in the order of the table
     order = np.argsort(-chances, kind="stable")
     enough = int(np.searchsorted(np.cumsum(chances[order]) / chances.sum(), 0.95))
-    return tuple(judged[place][1] for place in order if chances[place] >= chances[order[enough]])
+    runs = tuple(judged[place][1] for place in order if chances[place] >= chances[order[enough]])
+    return runs, float(chances[order[0]] / chances.sum())
 
 
 def _furthest(fit: Fit, responses: int = 1) -> Furthest | None:
@@ -1426,15 +1435,19 @@ def _furthest(fit: Fit, responses: int = 1) -> Furthest | None:
     judged = _judged(fit, "externally_studentized_residuals")
     chance = 2 * len(judged) * responses * float(stats.t.sf(size, freedom - 1))
     finite = [(value, run) for value, run in judged if abs(value) < math.inf]
-    tied = _suspects(finite, fit["residual_diagnostics"].get("leverage") or [], freedom)
-    return Furthest(_level(chance, LIMITS["out_of_line"], under=True), at, min(chance, 1.0), tied)
+    tied, first = _suspects(finite, fit["residual_diagnostics"].get("leverage") or [], freedom)
+    status = _level(chance, LIMITS["out_of_line"], under=True)
+    return Furthest(status, at, min(chance, 1.0), tied, clear=first > 0.5 and tied[0] == at)
 
 
-def _which_row(rows: list[int]) -> tuple[str, str]:
-    """Name the row that is out of line, and say when the model cannot tell which of several it is."""
+def _which_row(rows: list[int], clear: bool) -> tuple[str, str]:
+    """Name the row that is out of line, and say when another may be the wrong one: ``clear`` is ``Furthest``'s."""
+    if clear:
+        others = " or ".join(f"row {row}" for row in rows[1:NAMED_MOST])
+        others = others if len(rows) <= NAMED_MOST else f"one of {len(rows) - 1} more"
+        return f"Row {rows[0]}", f", though {others} may be the wrong one" if len(rows) > 1 else ""
     if len(rows) <= NAMED_MOST:
-        each = " or row ".join(map(str, rows))
-        return f"Row {each}", ", and the model cannot say which of them" if len(rows) > 1 else ""
+        return f"Row {' or row '.join(map(str, rows))}", ", and the model cannot say which of them"
     likeliest = _and([str(row) for row in rows[:NAMED_MOST]])
     return "One row", f", and the model cannot say which: rows {likeliest} are the likeliest of {len(rows)}"
 
@@ -1469,7 +1482,7 @@ def _outliers(
     far, where = max(_judged(fit, "cooks_distance"), default=(0.0, None))
     rows = _rows_of(runs, response)
     row = rows[found.at]
-    which, unsure = _which_row([rows[at] for at in found.tied])
+    which, unsure = _which_row([rows[at] for at in found.tied], found.clear)
     status = "cannot_tell" if found.status == "ok" and _few(fit) else found.status
     words = {
         "ok": "No run is out of line",
@@ -1807,6 +1820,7 @@ def _against(numbers: list[readings.Printed], call: str, fit: Fit, runs: Runs, r
         statistic = "Effect" if printed.key == "effects" else printed.key.replace("_", " ").capitalize()
         claim: dict[str, Any] = {"quantity": f"{statistic} of {printed.row} on {runs.heading(response)}"[:120]}
         claim |= {"kind": STATISTICS[printed.key][1], "stated": {"text": _quoted(printed.line, printed.cell)}}
+        claim["printed"] = printed.cell
         given_as = {"call": call, "key": place, "data": "D1"}
         note = notes[at]
         exact = readings.number(printed.cell)
@@ -1876,12 +1890,18 @@ def claims(document: str, fits: dict[str, list[tuple[str, Fit]]], runs: Runs) ->
     for sentence in filter(None, (found.group().strip() for found in SENTENCE.finditer(prose))):
         for printed in NUMBER.findall(sentence):
             value = readings.number(printed)
-            hits = [c for c in pool if same(c[0], value) and all(re.search(w, sentence, re.IGNORECASE) for w in c[4])]
+            near = [c for c in pool if same(c[0], value) and readings.rounds_to(c[0], printed)]
+            hits = [c for c in near if all(re.search(w, sentence, re.IGNORECASE) for w in c[4])]
             if len({hit[2] for hit in hits}) != 1 or (hits[0][2], printed) in used:  # two fits can give one number
                 continue
             _, where, what, kind, _ = hits[0]
             used.add((what, printed))
-            claim = {"quantity": what[:120], "kind": kind, "stated": {"text": _quoted(sentence, printed)}}
+            claim = {
+                "quantity": what[:120],
+                "kind": kind,
+                "stated": {"text": _quoted(sentence, printed)},
+                "printed": printed,
+            }
             made.append(claim | {"recomputed": {"value": value} | where, "status": "reproduced"})
     return [{"id": f"C{at}"} | claim for at, claim in enumerate(made[:MOST_CLAIMS], 1)]
 
@@ -1945,7 +1965,7 @@ MEANS = {
     "outliers": (
         "A run is out of line",
         "One run can move an effect or hide it.",
-        "Check that run's record. Report the analysis with it and without it.",
+        "Check the record of each row named. Report the analysis with the run and without it.",
     ),
 }
 NOT_CHECKED = [

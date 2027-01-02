@@ -647,6 +647,7 @@
     "text": "The mean shrinkage of the 16 runs is 1.56 %.",
     "page": 1
    },
+   "printed": "1.56 %",
    "recomputed": {
     "value": 1.56,
     "call": "T1",
@@ -667,6 +668,7 @@
     "text": "The lowest, 1.19 %, was run 3.",
     "page": 1
    },
+   "printed": "1.19 %",
    "recomputed": {
     "value": 1.19,
     "call": "T1",
@@ -687,6 +689,7 @@
     "text": "16 runs in all",
     "page": 1
    },
+   "printed": "16",
    "recomputed": {
     "value": 16,
     "call": "T4",
@@ -708,6 +711,7 @@
     "text": "the 9 degrees of freedom left over will estimate the noise",
     "page": 1
    },
+   "printed": "9",
    "recomputed": {
     "value": 9,
     "call": "T3",
