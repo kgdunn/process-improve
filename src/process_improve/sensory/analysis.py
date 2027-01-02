@@ -39,12 +39,14 @@ from scipy.stats import pearsonr
 from scipy.stats import t as t_dist
 
 from process_improve._random import check_random_state
+from process_improve._warnings import user_stacklevel
 from process_improve.multivariate._common import NotEnoughVarianceError
 from process_improve.multivariate.methods import PCA, PLS, MCUVScaler, selectivity_ratio, vip
+from process_improve.sensory.designed import adjusted_means, half_interval
 from process_improve.sensory.mam import MAMResult, align_scores, mixed_assessor_model
 from process_improve.sensory.panel import PanelScorecard, apply_correction, panel_scorecard
 from process_improve.sensory.validation import ValidationResult
-from process_improve.univariate.metrics import _check_probability, benjamini_hochberg, confidence_interval
+from process_improve.univariate.metrics import _check_probability, benjamini_hochberg
 
 
 @dataclass
@@ -105,9 +107,33 @@ def aggregate_to_product(panel: pd.DataFrame) -> pd.DataFrame:
     -------
     pandas.DataFrame
         Index ``product``, one column per attribute, values the mean score
-        over panelists and replicates.
+        over panelists and replicates. Each panelist counts once in every mean, as in
+        :func:`~process_improve.sensory.tukey_hsd`, so a product is not marked down because a
+        panelist who scores high missed it. When every panelist scored every product the
+        same number of times, these are the plain means.
+
+    Warns
+    -----
+    UserWarning
+        If the products of an attribute went to separate groups of panelists. Nothing then
+        tells a difference between products from one between the groups, and the
+        plain means are returned.
     """
     wide = panel.pivot_table(index="product", columns="attribute", values="score", aggfunc="mean", observed=True)
+    apart = []
+    for attribute, sub in panel.dropna(subset=["score"]).groupby("attribute", observed=True):
+        found = adjusted_means(sub, "product", "panelist_id")
+        if found.separable.all():
+            wide[attribute] = found.means.reindex(wide.index)
+        else:
+            apart.append(str(attribute))
+    if apart:
+        warnings.warn(
+            f"Separate groups of panelists scored the products in the attribute(s) {apart}, so their means also hold "
+            "the difference between the groups.",
+            category=UserWarning,
+            stacklevel=user_stacklevel(),
+        )
     wide.index = wide.index.astype(str)
     wide.columns.name = None
     return wide
@@ -802,18 +828,24 @@ def permutation_column_null(  # noqa: PLR0913
 
 
 def product_means(panel: pd.DataFrame, conf_level: float = 0.95) -> pd.DataFrame:
-    """Return per product-by-attribute mean with a confidence interval."""
+    """Return per product-by-attribute mean with a confidence interval.
+
+    The means are those of :func:`aggregate_to_product`. The interval is that of a mean over panelists:
+    each of them is one observation, the mean of its scores, however often it repeated them.
+    """
     _check_probability("conf_level", conf_level)
+    means = aggregate_to_product(panel)
     rows: list[dict[str, Any]] = []
     for (prod, attr), grp in panel.groupby(["product", "attribute"], observed=True):
-        scores = grp[["score"]].dropna()
-        center = float(scores["score"].mean())
-        if scores.shape[0] >= 2:
-            lo, hi = confidence_interval(scores, "score", conflevel=conf_level, style="regular")
-        else:
-            lo = hi = float("nan")
+        center, half = float(means[attr].loc[str(prod)]), half_interval(grp, "panelist_id", conf_level)
         rows.append(
-            {"product": str(prod), "attribute": str(attr), "mean": center, "ci_low": float(lo), "ci_high": float(hi)}
+            {
+                "product": str(prod),
+                "attribute": str(attr),
+                "mean": center,
+                "ci_low": center - half,
+                "ci_high": center + half,
+            }
         )
     return pd.DataFrame(rows)
 
