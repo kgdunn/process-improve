@@ -100,10 +100,12 @@ HEADLINE_TONE = (
     | dict.fromkeys(UNREPRODUCED, "warn")
 )
 KEY = """<aside class="key"><h2>How to read this report</h2><ul>
-<li><q class="stated">In quotes</q> <span class="page">p. 8</span> is what your document says, with its page.</li>
+<li><q class="stated">In quotes</q> <span class="page">p. 8</span> is what your document says, with its page if it
+has one.</li>
 <li><span class="computed">24.06<span class="chip">T3 · D2</span></span> is a number a tool computed.
 The tag names the tool call and the data table it used.</li>
-<li>Plain text is the reviewer's judgement. It always cites what it rests on.</li></ul></aside>"""
+<li>Plain text is the reviewer's judgement. Each finding and each conclusion cites what it
+rests on.</li></ul></aside>"""
 UNCONFIRMED = "No number the document prints confirms this table. Check it against your document."
 SECTIONS = [  # the reader's question each section answers, and the hint under it
     ("What did the review find?", ""),
@@ -114,7 +116,7 @@ SECTIONS = [  # the reader's question each section answers, and the hint under i
     ),
     (
         "Do the numbers reproduce?",
-        "Each number the document reports, beside the number the tools give for the same data.",
+        "Numbers taken from the document, beside what the tools give for the same data.",
     ),
     ("Do the conclusions follow?", ""),
     ("What should happen next?", ""),

@@ -25,6 +25,7 @@ _NOT_IN_RUN_ORDER: dict[str, Any] = {
     "known": False,
     "lag1_autocorrelation": None,
     "std_error": None,
+    "p_value": None,
     "durbin_watson": None,
     "serially_dependent": None,
     "positions": None,
@@ -50,7 +51,7 @@ def _known_order(run_order: pd.Series | Sequence[object] | None, n_runs: int) ->
 
 
 def _in_run_order(
-    residuals: np.ndarray, run_order: pd.Series | Sequence[float] | None
+    residuals: np.ndarray, run_order: pd.Series | Sequence[float] | None, exog: np.ndarray
 ) -> tuple[dict[str, Any], str | None]:
     """Return the residuals' lag-1 autocorrelation and Durbin-Watson statistic in run order, and a note.
 
@@ -66,6 +67,8 @@ def _in_run_order(
         The residuals, in the rows' order.
     run_order : pandas.Series, Sequence[float] or None
         Each residual's position in the run order, or ``None`` when it is not known.
+    exog : numpy.ndarray
+        The model matrix, in the rows' order.
 
     Returns
     -------
@@ -81,7 +84,8 @@ def _in_run_order(
             "order the runs were made in: durbin_watson is worked in the rows' order, and the residuals are not "
             "checked for serial dependence in run order."
         )
-    in_order = residuals[np.argsort(order, kind="stable")]
+    made = np.argsort(order, kind="stable")
+    in_order = residuals[made]
     if np.ptp(in_order) == 0:  # residuals without spread have no autocorrelation (0/0)
         return {**_NOT_IN_RUN_ORDER, "known": True, "positions": order.tolist()}, None
     found = autocorrelation(in_order.tolist(), lags=1)
@@ -95,6 +99,7 @@ def _in_run_order(
         "known": True,
         "lag1_autocorrelation": r1,
         "std_error": std_error,
+        "p_value": _p_value_on_these_runs(exog[made], abs(r1), _lag_one, in_order=True),
         "durbin_watson": float(durbin_watson(in_order)),
         "serially_dependent": bool(dependent),
         "positions": order.tolist(),
@@ -183,6 +188,12 @@ def _shapiro_weights(n: int) -> np.ndarray:
     return weights
 
 
+def _lag_one(residuals: np.ndarray, basis: np.ndarray) -> np.ndarray:
+    """Return the size of the lag-1 autocorrelation of each row of residuals, which are in run order."""
+    centered = residuals - residuals.mean(axis=1, keepdims=True)
+    return np.abs(np.sum(centered[:, 1:] * centered[:, :-1], axis=1)) / np.sum(centered**2, axis=1)
+
+
 def _not_normal(residuals: np.ndarray, basis: np.ndarray) -> np.ndarray:
     """Return ``1 - W`` of Shapiro and Wilk for each row of residuals: the larger, the further from normal."""
     centered = np.sort(residuals, axis=1)
@@ -191,7 +202,11 @@ def _not_normal(residuals: np.ndarray, basis: np.ndarray) -> np.ndarray:
 
 
 def _p_value_on_these_runs(
-    exog: np.ndarray, statistic: float, statistic_of: Callable[[np.ndarray, np.ndarray], np.ndarray | None]
+    exog: np.ndarray,
+    statistic: float,
+    statistic_of: Callable[[np.ndarray, np.ndarray], np.ndarray | None],
+    *,
+    in_order: bool = False,
 ) -> float | None:
     """Return the fraction of responses of pure noise on these runs with a statistic as large, or None if none can vary.
 
@@ -199,7 +214,7 @@ def _p_value_on_these_runs(
     model's columns. It may not depend on the coefficients or on the size of the error, so its
     distribution for normal errors of constant variance depends on the design alone. The draws are
     seeded by the size of the design, and its rows are put in one order first, so the same runs
-    have the same p-value in any order.
+    have the same p-value in any order. With ``in_order`` the statistic is one of the order of the rows, which stays.
 
     shortcut: the order of the rows follows that of the model's terms, so the same model with its terms
     written in another order gives another estimate, within the error of the draws (0.03 at a p-value of 0.5,
@@ -210,7 +225,7 @@ def _p_value_on_these_runs(
     the p-value is small.
     """
     n = len(exog)
-    basis = _orthonormal(exog[np.lexsort(exog.T)])
+    basis = _orthonormal(exog if in_order else exog[np.lexsort(exog.T)])
     # Fixed draw: the reference distribution of the p-value.
     rng = np.random.default_rng([n, basis.shape[1]])
     most = int(np.clip(10_000_000 // n, _NULL_DRAWS // 10, _NULL_DRAWS))
@@ -275,11 +290,12 @@ def _run_residual_diagnostics(
     ``run_order`` checks independence in the order the argument of that name gives (a
     design's ``RunOrder`` column): ``known`` is whether that order was given, one distinct
     number per residual; ``lag1_autocorrelation`` is the residuals' lag-1 autocorrelation
-    in run order, and ``std_error`` its standard error for independent errors, 1/sqrt(N);
+    in run order, ``std_error`` its standard error for independent errors, 1/sqrt(N), and ``p_value``
+    the fraction of responses of pure noise, on the same runs, with one as large in size;
     ``durbin_watson`` is the Durbin-Watson statistic in run order; and
     ``serially_dependent`` is whether the lag-1 autocorrelation is more than twice its
     standard error, when a ``note`` also says so; ``positions`` is each residual's number in
-    that order, for a plot against run order. Without a usable run order the five are
+    that order, for a plot against run order. Without a usable run order the six are
     ``None``; a ``note`` says so only when a run order was given and could not be used.
 
     The lists of one entry per run (``residuals``, ``leverage``, ``cooks_distance`` and the
@@ -371,7 +387,7 @@ def _run_residual_diagnostics(
 
     # Durbin-Watson (independence), in the rows' order; the run order is checked below.
     dw = float(durbin_watson(residuals))
-    in_run_order, order_note = _in_run_order(residuals, run_order)
+    in_run_order, order_note = _in_run_order(residuals, run_order, np.asarray(ols_result.model.exog, dtype=float))
 
     # Breusch-Pagan (homoscedasticity)
     breusch_pagan, bp_note = _breusch_pagan(ols_result)

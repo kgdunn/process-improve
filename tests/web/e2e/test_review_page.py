@@ -658,7 +658,7 @@ def test_what_a_review_checks_and_what_happens_stand_side_by_side_and_stack_on_a
     assert checks.locator("li").all_inner_texts() == [
         "Is the design sound?",
         "Could it detect what matters?",
-        "Does every number reproduce?",
+        "Do its numbers reproduce?",
         "Do the conclusions follow?",
     ]
     assert happens.locator("li").all_inner_texts() == [

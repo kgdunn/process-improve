@@ -1839,6 +1839,7 @@ export function curveCode(design, curves, fit, at) {
   const { label, units, argument } = spec.curve;
   const used = new Set([...spec.factors.flatMap(columnsOf), ...spec.factors.flatMap((f) => indicatorsIn(fit.formula, f).map(({ name }) => name))]);
   const only = Object.fromEntries(Object.entries(at).filter(([name]) => used.has(name)));
+  const plots = plotColumns(spec).some(([, frame]) => frame === "WholePlot") ? '.assign(WholePlot=runs["WholePlot"])' : "";
   const along = withUnits(argument.label, argument.units);
   return [
     "import pandas as pd",
@@ -1858,7 +1859,7 @@ export function curveCode(design, curves, fit, at) {
     "measured = curves.notna().any(axis=1)  # a run with no point read has no curve yet",
     "# The curves are reduced to a few scores, and each score is modeled against the factors, as a response is.",
     "fit = analyze_functional_experiment(",
-    `    X[measured].reset_index(drop=True), curves[measured].reset_index(drop=True), model=${repr(fit.formula)},`,
+    `    X${plots}[measured].reset_index(drop=True), curves[measured].reset_index(drop=True), model=${repr(fit.formula)},`,
     ...argLine(levelArg(), 4),
     ")",
     `# The curve at the what-if settings, in coded units as the columns of X, with its ${confidencePercent()} band for the whole curve.`,

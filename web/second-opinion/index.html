@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Second opinion: Factorial</title>
-  <meta name="description" content="A second opinion on a report of a designed experiment: its design, its power and every number it prints, checked with open-source tools, with the Python code that reproduces the review.">
+  <meta name="description" content="A second opinion on a report of a designed experiment: its design, its power and the numbers it prints, checked with open-source tools, with the Python code that reproduces the review.">
   <link rel="canonical" href="https://factori.al/second-opinion/">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <meta name="theme-color" content="#f5f6f4" media="(prefers-color-scheme: light)">
@@ -46,7 +46,7 @@
       <ul aria-labelledby="checks-title">
         <li>Is the design sound?</li>
         <li>Could it detect what matters?</li>
-        <li>Does every number reproduce?</li>
+        <li>Do its numbers reproduce?</li>
         <li>Do the conclusions follow?</li>
       </ul>
     </div>
@@ -131,8 +131,9 @@
           <li id="runs-report-step" hidden>
             <label for="runs-report">A report on these runs, if you have one</label>
             <input type="file" id="runs-report" accept=".docx,.pdf,.xlsx,.txt,.md,.csv" aria-describedby="runs-report-hint report-said">
-            <span class="hint" id="runs-report-hint">Its text is read on your device and goes nowhere. Each effect and
-              coefficient it prints in a table or a sentence is compared with what the tools compute.</span>
+            <span class="hint" id="runs-report-hint">Its text is read on your device and goes nowhere. The
+              effects and coefficients of its tables are compared with what the tools compute. A number in a sentence
+              counts only where it agrees with them.</span>
             <span class="hint review__said" id="report-said" role="status"></span>
           </li>
         </ol>
@@ -263,8 +264,8 @@
         <span class="hint" id="copied" role="status"></span>
       </p>
       <p class="hint" id="no-study" hidden></p>
-      <p class="hint">The Python code makes each call again with the open-source package and checks every number in
-        the review. The calls are the record of what ran: each tool, its input, its output and its time.</p>
+      <p class="hint">The Python code makes each call again with the open-source package and checks every computed
+        number in the review. The calls are the record of what ran: each tool, its input, its output and its time.</p>
       <p class="hint" id="tags-hint">In the review, a tag such as <code>T1</code> or <code>aliasing</code> names a
         calculation, a table or a check. Press a tag to go to what it names.</p>
       <iframe id="report" class="review__frame" title="The review" aria-describedby="tags-hint" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>

@@ -1144,8 +1144,8 @@ function putBackAt(at, transform) {
  * A curve predicted at the columns of some settings (see columnsAt), from its fit as bootstrap.functional sends it,
  * with the bands, at the study's level, that the library's FunctionalFit.predict gives there. The curve is ``mean`` plus the model row times
  * ``map``, at each of ``points``; each bootstrap replicate's is the same from its own. The band at each point is the
- * curve plus or minus ``t`` times the replicates' standard deviation there. The band over the whole curve takes the
- * ``level`` quantile of each replicate's largest departure, in those standard deviations, times ``widening``.
+ * curve plus or minus ``t`` times the replicates' standard deviation there. The band over the whole curve is
+ * ``critical`` of them wide, a multiple that Python takes from draws of the largest departure along a curve.
  */
 export function curveAt(fit, columns) {
   const row = fit.terms.map((parts) => parts.reduce((product, name) => product * columns[name], 1));
@@ -1153,24 +1153,14 @@ export function curveAt(fit, columns) {
   const curve = along(fit.mean, fit.map);
   const replicates = fit.replicates.map((r) => along(r.mean, r.map));
   const error = curve.map((_, g) => spread(replicates.map((r) => r[g])));
-  const largest = replicates.map((r) => Math.max(...r.map((v, g) => (error[g] > 0 ? Math.abs(v - curve[g]) / error[g] : 0))));
-  const critical = fit.widening * quantile(largest, fit.level);
   const band = (k) => [curve.map((c, g) => c - k * error[g]), curve.map((c, g) => c + k * error[g])];
-  return { curve, error, pointwise: band(fit.t), simultaneous: band(critical), critical };
+  return { curve, error, pointwise: band(fit.t), simultaneous: band(fit.critical), critical: fit.critical };
 }
 
 /** The standard deviation of some numbers, about their mean, over one fewer than there are. */
 function spread(values) {
   const mean = values.reduce((sum, v) => sum + v, 0) / values.length;
   return Math.sqrt(values.reduce((sum, v) => sum + (v - mean) ** 2, 0) / (values.length - 1));
-}
-
-/** The ``q`` quantile of some numbers, between the two nearest by a straight line, as numpy's quantile gives it. */
-function quantile(values, q) {
-  const sorted = [...values].sort((a, b) => a - b);
-  const at = (sorted.length - 1) * q;
-  const low = Math.floor(at);
-  return low + 1 < sorted.length ? sorted[low] + (at - low) * (sorted[low + 1] - sorted[low]) : sorted[low];
 }
 
 /**

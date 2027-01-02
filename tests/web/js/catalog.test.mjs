@@ -592,7 +592,7 @@ describe("what a design withstands, in words", () => {
     const pilot = CATALOG.designs[0];
     assert.equal(
       runLossLine(pilot, "interactions"),
-      "If any one run is lost, the design still estimates two-factor interactions; the worst loss leaves 74% of its D-efficiency.",
+      "If any one run is lost, the design still estimates two-factor interactions; the worst loss leaves 74% of its D-criterion.",
     );
     assert.equal(
       runLossLine(CATALOG.designs[1], "main_effects"),

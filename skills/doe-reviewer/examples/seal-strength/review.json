@@ -408,6 +408,7 @@
     "text": "Temperature | 6.60",
     "page": 1
    },
+   "printed": "6.60",
    "recomputed": {
     "value": 6.0,
     "call": "T2",
@@ -429,6 +430,7 @@
     "text": "Pressure | 0.40",
     "page": 1
    },
+   "printed": "0.40",
    "recomputed": {
     "value": 0.4,
     "call": "T2",
@@ -450,6 +452,7 @@
     "text": "Dwell | 4.05",
     "page": 1
    },
+   "printed": "4.05",
    "recomputed": {
     "value": 4.05,
     "call": "T2",
@@ -471,6 +474,7 @@
     "text": "Temperature x Dwell | 2.90",
     "page": 1
    },
+   "printed": "2.90",
    "recomputed": {
     "value": 2.9,
     "call": "T2",
@@ -492,6 +496,7 @@
     "text": "The model explains 94.5% of the variation (R-squared 0.945).",
     "page": 1
    },
+   "printed": "0.945",
    "recomputed": {
     "value": 0.945,
     "call": "T2",
@@ -513,6 +518,7 @@
     "text": "The four centre runs average 21.6 N",
     "page": 1
    },
+   "printed": "21.6",
    "recomputed": {
     "value": 21.6,
     "call": "T4",
@@ -534,6 +540,7 @@
     "text": "The eight factorial runs average 20.0 N.",
     "page": 1
    },
+   "printed": "20.0",
    "recomputed": {
     "value": 20.0,
     "call": "T4",
