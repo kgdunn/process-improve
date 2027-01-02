@@ -218,8 +218,8 @@ is named at the top of ``scripts/doe_crystalliser.py``.
 What the sessions on GitHub found
 ---------------------------------
 
-A hundred and fifty-eight sessions ran on 1 and 2 January 2027 at ``medium`` effort, for $11.55: ten
-seeds in every coating box and thirty in every fermenter box. A hundred and fifty-one answered; six
+A hundred and eighty-eight sessions ran on 1 and 2 January 2027 at ``medium`` effort, for $24.36: ten
+seeds in every coating box and thirty in every fermenter box. A hundred and eighty-one answered; six
 were declined (below) and one ran out of turns. The coating case
 is ``hardness (02), hypothesised``, whose process is written in this repository; the penicillin case
 is not. Shortfall is how far the agent's settings fall below the best known, in the run-to-run noise's
@@ -290,8 +290,25 @@ sessions, then its standard deviation.
      - 56%
      - 2.93 +- 2.21
 
-Claude Fable 5.2 ran one session of one box (the coating, with the tools): 63 runs, 0.01 short, $0.67.
-One number, and not a row.
+.. list-table:: The coating, Claude Fable 5.2, ten seeds a box (eleven with the tools)
+   :header-rows: 1
+
+   * - Condition
+     - Runs
+     - Shortfall
+     - Cost a session
+   * - Tools
+     - 58 +- 19
+     - 0.07 +- 0.08
+     - $0.54
+   * - Python
+     - 85 +- 19
+     - 0.07 +- 0.06
+     - $0.39
+   * - One factor at a time
+     - 68 +- 14
+     - 1.10 +- 0.73
+     - $0.37
 
 Every condition met the same processes, seed by seed, so the differences below are paired over the
 seeds both conditions ran, with a 95% confidence interval and a paired t-test:
@@ -317,6 +334,12 @@ seeds both conditions ran, with a 95% confidence interval and a paired t-test:
      - 0.015
      - 0.20 less
      - 0.143
+   * - Coating, Claude Fable 5.2
+     - 27 fewer (32%)
+     - 9 to 46 fewer
+     - 0.009
+     - no difference
+     - 0.893
    * - Penicillin, Claude Haiku 5.5
      - 13 fewer (12%)
      - 2 to 25 fewer
@@ -337,14 +360,23 @@ one that survives more runs.
 
 **One factor at a time ends furthest from the best, everywhere**: 0.77 standard deviations worse than
 the tools on the coating with Claude Opus 5.6 (p < 0.001), 1.28 worse with Claude Haiku 5.5
-(p = 0.021), and 1.41 worse in the fermenter (p = 0.015, settled by the thirty seeds). Whether it also
-costs more runs depends on the model: with Claude Opus 5.6 it ground through 114 runs, 47 more than
-the tools; with Claude Haiku 5.5 it gave up after 31 and took its worse answer. So "one factor at a
-time costs more" is not the finding. "One factor at a time ends further from the best" is.
+(p = 0.021), 1.03 worse with Claude Fable 5.2 (p = 0.002), and 1.41 worse in the fermenter
+(p = 0.015). Whether it also costs more runs depends on the model: Claude Opus 5.6 ground through 114
+runs, 47 more than the tools; Claude Haiku 5.5 gave up after 31 and took its worse answer; Claude
+Fable 5.2 used 68, which is fewer than the tools but not settled as fewer (p = 0.153). So "one factor
+at a time costs more" is not the finding. "One factor at a time ends further from the best" is.
 
-**Which model runs the study matters less than which method it uses.** With the tools, Claude Haiku
-5.5 used 63 runs to the coating's answer and Claude Opus 5.6 used 67, at a twenty-seventh of the
-cost; without them, Claude Haiku 5.5 needed 89 and ended further out.
+**Which model runs the study matters less than which method it uses.** On the coating with the tools,
+Claude Haiku 5.5 used 63 runs, Claude Opus 5.6 used 67 and Claude Fable 5.2 used 58, and the three
+ended 0.14, 0.06 and 0.07 standard deviations short. Claude Haiku 5.5 costs a twenty-seventh of Claude
+Opus 5.6 a session and a thirty-fourth of Claude Fable 5.2. Without the tools, Claude Haiku 5.5 needed
+89 runs and ended further out than either.
+
+**Claude Fable 5.2 gives the clearest reading of what the tools are for.** Its two designed conditions
+ended at the same shortfall to two decimal places, 0.07 against 0.07, and the tools got there in 58
+runs against 85: a difference of 0.00 standard deviations in quality (p = 0.893) and 32% in runs
+(p = 0.009). Where a smaller model's conditions differ a little in both, the largest model's differ in
+one and not the other.
 
 What these numbers are not: the shortfall in the fermenter is measured against a search of some 2000
 batches, which no agent had the budget for, so 1.5 standard deviations short is not a failure. The
