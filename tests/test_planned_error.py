@@ -174,7 +174,7 @@ def test_a_saturated_model_has_no_error_and_needs_more_than_one_copy() -> None:
     for unit in np.eye(6):
         one, two = _planned(x, groups).df(unit[None], copies)
         assert one == 0
-        assert 2 < two <= 6
+        assert 2 < two < 6 + 1e-9  # two copies leave 12 runs less 6 coefficients; macOS gives 6.000000000000002
     asked = {"metric": "replicates_for_power", "effect_size": 0.5, "random_effects": {"WholePlot": 1.0}}
     found = evaluate_design(runs, model="main_effects", **asked)["replicates_for_power"]["coefficients"]
     assert all(each["replicates"] > 20 and 0.8 <= each["power"] < 0.82 for each in found.values())
