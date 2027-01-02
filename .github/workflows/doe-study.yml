@@ -17,12 +17,13 @@ on:
         type: choice
         options:
           - hardness (02), hypothesised
+          - penicillin
           - impact (03), hypothesised
           - adhesion, DSD
       model:
         description: The model
         type: choice
-        options: [claude-opus-5-6, claude-sonnet-5-6]
+        options: [claude-opus-5-6, claude-haiku-5-5, claude-sonnet-5-6, claude-fable-5-2]
       effort:
         description: How hard it thinks
         type: choice
@@ -68,8 +69,11 @@ jobs:
           EFFORT: ${{ inputs.effort }}
           DOLLARS: ${{ inputs.dollars }}
         run: |
-          uv run python scripts/doe_study.py --condition "$CONDITION" --seed "$SEED" --case "$CASE" \
-            --model "$MODEL" --effort "$EFFORT" --dollars "$DOLLARS" --out "study/$CONDITION-$SEED"
+          # The penicillin case's laboratory runs a simulator of its own, which is no dependency of this project:
+          # `uv run --with` installs it for this command alone, and leaves the project's environment as it is.
+          [ "$CASE" = penicillin ] && SIMULATOR=(--with "penicillium[fast]") || SIMULATOR=()
+          uv run "${SIMULATOR[@]}" python scripts/doe_study.py --condition "$CONDITION" --seed "$SEED" \
+            --case "$CASE" --model "$MODEL" --effort "$EFFORT" --dollars "$DOLLARS" --out "study/$CONDITION-$SEED"
       - name: Show how it did
         run: |
           { echo '```json'; cat "study/$CONDITION-$SEED/summary.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

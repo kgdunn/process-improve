@@ -159,6 +159,88 @@ are not to be pooled.
 Each session stops at a limit in dollars, and its ``summary.json`` says what it cost, the runs of each
 round and the shortfall. The workflow needs the repository's secret ``DOE_STUDY_API_KEY``.
 
+What the sessions on GitHub found
+---------------------------------
+
+Thirty-five sessions ran on 1 and 2 January 2027, at ``medium`` effort, for $3.53 in all. The coating
+case is ``hardness (02), hypothesised``, whose process is written in this repository; the penicillin
+case is not.
+
+**The coating, three seeds a box.** Shortfall is how far the agent's settings fall below the best
+possible, in the noise's own standard deviations (5 s):
+
+.. list-table::
+   :header-rows: 1
+
+   * - Model
+     - Tools: runs, shortfall
+     - Python: runs, shortfall
+     - One factor at a time: runs, shortfall
+   * - Claude Haiku 5.5
+     - 66, 0.04
+     - 96, 0.35
+     - 33, 1.42
+   * - Claude Opus 5.6
+     - 66, 0.02
+     - 80, 0.07
+     - 113, 0.89
+   * - Claude Fable 5.2
+     - 63, 0.01 (one session)
+     -
+     -
+
+**The penicillin fermenter, Claude Haiku 5.5, three seeds a box** (four with the tools). The default
+recipe yields about 2400 kg and the best settings found 4914 kg, so the gain to be had is 2514 kg:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Condition
+     - Batches
+     - Yield
+     - Of the gain
+     - Shortfall
+   * - Tools
+     - 82 (48 to 131)
+     - 4310 kg
+     - 76%
+     - 0.86
+   * - Python
+     - 130 (113 to 142)
+     - 4308 kg
+     - 76%
+     - 0.86
+   * - One factor at a time
+     - 27 (25 to 32)
+     - 3791 kg
+     - 55%
+     - 1.68
+
+What holds across both cases: one factor at a time ends furthest from the best, and the tools reach
+the quality of an agent's own designed experiments in fewer runs (18% fewer on the coating with
+Claude Opus 5.6, 31% with Claude Haiku 5.5, 37% on the fermenter). Which model runs the study matters
+less than which method it uses: with the tools, Claude Haiku 5.5 matched Claude Opus 5.6 on the
+coating at a twentieth of the cost.
+
+What these numbers are not: the shortfall on the fermenter is measured against a search of some 2000
+batches, which no agent had the budget for, so 0.86 standard deviations short is not a failure. Three
+seeds a box is few, and Claude Fable 5.2 ran one session of one condition.
+
+Claude Opus 5.6 and Claude Sonnet 5.6 decline the penicillin brief
+------------------------------------------------------------------
+
+Six sessions of the penicillin case ended at once with ``stop_reason: "refusal"``, under the category
+``bio``, before any batch was run: five on Claude Opus 5.6 and one on Claude Sonnet 5.6. Claude Haiku
+5.5 took the same brief and ran it ten times. The brief describes the published benchmark as it is:
+a fed-batch penicillin fermentation, with phenylacetic acid, the precursor of penicillin G, among
+the feeds. The wording was not changed to get past the classifier: where a model declines a
+legitimate brief, that is something to report to the provider, not to work around.
+
+So the penicillin case runs on Claude Haiku 5.5 today, and a session on another model records the
+category it was declined under (``refusal`` in its ``summary.json``). What to do about it is
+`issue 2072 <https://github.com/kgdunn/process-improve/issues/2072>`__; what else these sessions
+leave is `issue 2073 <https://github.com/kgdunn/process-improve/issues/2073>`__.
+
 Running it again
 ----------------
 

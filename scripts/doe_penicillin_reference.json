@@ -1,0 +1,17 @@
+{
+ "yield": 4913.9,
+ "settings": {
+  "sugar": 1.4,
+  "precursor": 1.2,
+  "air": 1.4,
+  "oil": 1.3,
+  "pressure": 0.6,
+  "water": 1.5,
+  "temperature": 294.0,
+  "pH": 6.7
+ },
+ "how": "512-point Sobol search, 3 batches each, then Nelder-Mead from its 4 best points, 4 batches each; the winner judged over the 40 batches a session's answer is judged over, so the reference's own shortfall is zero. scripts/doe_penicillin_reference.py",
+ "searched_seconds": 538,
+ "note": "Every factor sits at a limit of its range: the feeds, the water and the pH as high as the ranges allow, the pressure and the temperature as low. The default recipe yields about 2400 kg.",
+ "judged_batches": 40
+}
