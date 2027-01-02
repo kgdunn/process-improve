@@ -9,7 +9,6 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy import stats
-from scipy.optimize import brentq
 
 from process_improve.experiments import FunctionalFit, analyze_functional_experiment, functional
 from process_improve.experiments.reference_catalogue import reference_experiments
@@ -354,21 +353,37 @@ def test_rescaled_residuals_have_the_variance_of_the_errors_in_a_group_and_alone
     assert np.isnan(functional._rescaled(missing, hat, design["WholePlot"].to_numpy())).sum() == 1
 
 
-def test_the_multiple_of_a_simultaneous_band_is_that_of_the_largest_of_several_t_statistics():
-    """One point, or points that move as one: Student's t. Independent points: the studentized maximum modulus."""
+def test_the_largest_departure_along_a_curve_is_that_of_several_t_statistics():
+    """Points that move as one are one t statistic; of points that do not, each has an error of its own."""
     rng = np.random.default_rng(2)
-    one = rng.normal(size=(400, 1))
-    assert functional._largest_multiple(np.hstack([one, -2 * one]), 6, 0.95, rng) == pytest.approx(
-        stats.t.ppf(0.975, 6), rel=0.03
+    one = rng.normal(size=(400, 1, 1))
+    alone = functional._largest_departures(np.concatenate([one, -2 * one], axis=2), 6, rng)
+    for level in (0.5, 0.9, 0.95):
+        assert np.quantile(alone, level) == pytest.approx(stats.t.ppf(0.5 + level / 2, 6), rel=0.05)
+    columns = np.linalg.qr(np.column_stack([np.ones(400), rng.normal(size=(400, 3))]))[0][:, 1:]
+    three = functional._largest_departures(columns[:, None, :], 6, rng)
+    assert np.quantile(three, 0.95) == pytest.approx(stats.t.ppf(0.5 + 0.95 ** (1 / 3) / 2, 6), rel=0.05)
+    worst = functional._largest_departures(
+        np.concatenate([np.repeat(one, 3, axis=2), columns[:, None, :]], axis=1), 6, rng
     )
-    spread = np.linspace(1e-4, 4, 4001)
-    density = stats.chi.pdf(spread * np.sqrt(6), 6) * np.sqrt(6)
+    assert np.quantile(worst, 0.95) == pytest.approx(np.quantile(three, 0.95), rel=0.05)  # the further of two
+    assert (functional._largest_departures(np.ones((5, 1, 2)), 6, rng) == 0).all()  # a curve that never moves
 
-    def inside(multiple: float) -> float:
-        return float(np.trapezoid((2 * stats.norm.cdf(multiple * spread) - 1) ** 3 * density, spread)) - 0.95
 
-    independent = np.linalg.qr(rng.normal(size=(400, 4)) * [0, 1, 1, 1] + [1, 0, 0, 0])[0][:, 1:]
-    assert functional._largest_multiple(independent, 6, 0.95, rng) == pytest.approx(brentq(inside, 2, 6), rel=0.03)
+def test_the_bands_of_a_point_do_not_depend_on_the_other_points_or_on_the_grid(fitted):
+    points = pd.DataFrame({"A": [0.0, 1.0, -1.0], "B": [1.0, 0.0, -1.0]})
+    together, alone = (fitted.predict(each, n_bootstrap=60, random_state=3) for each in (points, points.iloc[:1]))
+    pd.testing.assert_frame_equal(together["simultaneous_low"].iloc[:1], alone["simultaneous_low"])
+    coarse = fitted.curve_maps(grid=np.array([0.0, 0.5, 1.0]), n_bootstrap=60, random_state=3)["largest_departures"]
+    assert np.quantile(coarse, 0.95) == pytest.approx(alone["critical_value"].iloc[0])
+
+
+def test_a_model_that_names_the_whole_plots_is_still_refused_for_what_it_leaves():
+    design, curves = _whole_plot_curves(np.random.default_rng(1))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with pytest.raises(ValueError, match=r"whole.plot|degrees of freedom"):
+            analyze_functional_experiment(design, curves, model="A + C(WholePlot)")
 
 
 @pytest.mark.slow

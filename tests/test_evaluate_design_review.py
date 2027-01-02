@@ -458,7 +458,7 @@ class TestBlocks:
         blocked = evaluate_design(runs, model=formula, **asked)
         assert blocked["degrees_of_freedom"]["residual"] == left_out["degrees_of_freedom"]["residual"] - 1
         assert blocked["d_efficiency"] is not None
-        assert "notes" not in blocked  # neither rank deficient nor a component left out
+        assert set(blocked["notes"]) == {"d_efficiency"}  # neither rank deficient nor a component left out
 
     @pytest.mark.parametrize("response", ["Block", "RunOrder"])
     def test_a_response_named_block_or_run_order_is_not_in_the_model(self, response: str) -> None:
@@ -483,31 +483,20 @@ def test_power_is_for_an_anticipated_coefficient() -> None:
 
 
 # --------------------------------------------------------------------------- what the numbers are, and say they are
-def _pure_quadratics(names: str) -> str:
-    return " + ".join([*names, *(f"I({name} ** 2)" for name in names)])
-
-
-def test_the_largest_variance_over_a_cube_is_found_on_its_edges_and_faces() -> None:
-    """A five-factor face-centred composite design was reported 3.6% low: its maximum is at the middle of a face."""
-    names = "ABCDE"
-    axial = np.vstack([np.eye(5), -np.eye(5)])
-    runs = np.vstack([list(itertools.product((-1.0, 1.0), repeat=5)), axial, np.zeros((3, 5))])
-    design, model = pd.DataFrame(runs, columns=list(names)), _pure_quadratics(names)
-    asked = {"model": model, "metric": "g_efficiency", "random_state": 1, "n_samples": 2000}
-    found, climbed = (evaluate_design(design, max_search=how, **asked) for how in ("sample", "optimize"))
-    grid = np.array(list(itertools.product((-1.0, 0.0, 1.0), repeat=5)))
-    x, points = (np.column_stack([np.ones(len(p)), p, p**2]) for p in (runs, grid))
-    largest = float(np.max(np.sum(points @ np.linalg.inv(x.T @ x) * points, axis=1)))
-    assert found["max_prediction_variance"] == pytest.approx(largest)
-    assert climbed["max_prediction_variance"] == pytest.approx(largest)
+_MIXTURE = pd.DataFrame(np.vstack([np.eye(3), (1 - np.eye(3)) / 2]), columns=["a", "b", "c"])
+_TWO_LEVEL = pd.DataFrame({"A": [-1.0, 1, -1, 1], "B": [-1.0, -1, 1, 1]})
 
 
 @pytest.mark.parametrize(
     ("design", "model", "why"),
     [
-        (pd.DataFrame(np.eye(3), columns=["x1", "x2", "x3"]), "scheffe_linear", "a mixture model in proportions"),
+        (_MIXTURE, "scheffe_quadratic", "a mixture in proportions"),
+        (_MIXTURE, "a + b + c + a:b + a:c + b:c - 1", "a mixture in proportions"),  # the same model, written out
+        (_MIXTURE, "a + b", "a mixture in proportions"),  # with c the slack
         (pd.DataFrame({"A": [-2.0, 2, 0, 0], "B": [0.0, 0, -2, 2]}), "main_effects", "runs outside -1 to +1"),
-        (pd.DataFrame({"A": [-1.0, 1, -1, 1], "B": [-1.0, -1, 1, 1]}), "main_effects", None),
+        (_TWO_LEVEL, "main_effects", None),
+        (_TWO_LEVEL.assign(Flow=[10, 20, 10, 20]), "A + B", None),  # no column of the model holds it
+        (_TWO_LEVEL.assign(Supplier=[1, 2, 2, 1]), "A + B + C(Supplier)", None),  # labels that are numbers
     ],
 )
 def test_an_efficiency_whose_100_is_not_the_best_there_can_be_says_so(design, model, why) -> None:

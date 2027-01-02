@@ -386,7 +386,8 @@ Also:
   - *Details:* "My measured response is a curve", under the response in the brief, says so before
     the design is made, beside a small picture of three runs' noisy curves, one color per run. Opening it opens the box for the curves under the run sheet once the design
     is made. A predicted curve's bands rest on 200 bootstrap replicates, and on 1,000 at a
-    significance level of 0.01, so that ten replicates lie past the 99% quantile they are read
+    significance level of 0. Runs made in
+    whole plots are kept together in them, so the bands are as wide as the few plots call for.01, so that ten replicates lie past the 99% quantile they are read
     from. The refit then takes about twice as long.
 - **Runs added later join the run sheet.** They are a block of their own, and confirmation runs
   go at its end.

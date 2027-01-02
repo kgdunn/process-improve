@@ -195,8 +195,9 @@ class FunctionalFit:
 
         The bootstrap measures variance, not bias. The smoothing still pulls each curve a little near the ends
         of the grid, so the bands cover somewhat less often than ``level``: in simulations with a correct model,
-        95% bands covered the true curve 92% of the time pointwise and 88% of the time over the whole curve in
-        18 independent runs, 91% and 86% in 8 whole plots of 3 runs, and 91% and 80% in 6 of them.
+        95% bands covered the true curve 94% of the time pointwise and 93% of the time over the whole curve in
+        18 independent runs, and 93% and 90% in 6 or 8 whole plots of 3 runs. Curves whose errors take more
+        shapes, or fewer whole plots, are covered less often: 4 whole plots are too few for a band.
 
         Parameters
         ----------
@@ -232,11 +233,10 @@ class FunctionalFit:
         except PatsyError as error:
             raise ValueError(f"new_points cannot be read by the model {self.formula!r}: {error}") from None
         rows = np.asarray(new_matrix)
-        rng = check_random_state(random_state)
-        maps = self.curve_maps(n_bootstrap=n_bootstrap, random_state=rng)
+        maps = self.curve_maps(n_bootstrap=n_bootstrap, random_state=random_state)
         estimate = maps["mean"] + rows @ maps["map"]
         replicates = maps["replicate_means"][:, None, :] + np.einsum("np,bpg->bng", rows, maps["replicate_maps"])
-        return _bands(estimate, replicates, maps["df_residual"], level, (new_points.index, self.fpca.grid_), rng)
+        return _bands(estimate, replicates.std(axis=0, ddof=1), maps, level, (new_points.index, self.fpca.grid_))
 
     def curve_maps(
         self,
@@ -269,7 +269,9 @@ class FunctionalFit:
             ``terms``, the model matrix's columns; ``mean``, one value per grid point; ``map``, a row per term;
             ``replicate_means`` and ``replicate_maps``, the same for each replicate; and ``df_residual``, the
             degrees of freedom that the replicates' spread rests on: the residual's, or those between the whole
-            plots when the design has them, as one sign is then drawn for each whole plot.
+            plots when the design has them, as one sign is then drawn for each whole plot. ``largest_departures``,
+            4,000 draws in order of the largest departure along a predicted curve, in its standard errors: a
+            quantile of them is the multiple of a simultaneous band.
         """
         if int(n_bootstrap) < 2:
             raise ValueError(f"n_bootstrap must be at least 2; got {n_bootstrap}.")
@@ -282,18 +284,28 @@ class FunctionalFit:
         at = self.fpca.grid_ if grid is None else np.asarray(grid, dtype=float)
         if at.min() < self.fpca.grid_[0] or at.max() > self.fpca.grid_[-1]:
             raise ValueError(f"grid must lie within the fitted range [{self.fpca.grid_[0]}, {self.fpca.grid_[-1]}].")
-        basis = BSpline.design_matrix(at, self.fpca.knots_, self.fpca.degree).toarray()
+        # The largest departure is taken over points of the curve's own grid, so that it does not depend on ``grid``.
+        few = np.linspace(0, len(self.fpca.grid_) - 1, min(len(self.fpca.grid_), _LARGEST_POINTS)).round().astype(int)
+        basis = np.vstack(
+            [BSpline.design_matrix(x, self.fpca.knots_, self.fpca.degree).toarray() for x in (at, self.fpca.grid_[few])]
+        )
         mean, linear = _affine(_components_of(self.fpca), kept, to_coefficients, basis)
         replicates = [
             self._replicate(fitted, residuals, projection, to_coefficients, rng, basis) for _ in range(int(n_bootstrap))
         ]
+        means, maps = (np.stack(each) for each in zip(*replicates, strict=True))
+        rows, n = np.unique(self._model_matrix.round(9), axis=0), len(at)
+        rows = rows[np.linspace(0, len(rows) - 1, min(len(rows), _LARGEST_ROWS)).round().astype(int)]
+        df = _error_df(self._model_matrix, self._groups)
+        at_runs = means[:, None, n:] + np.einsum("np,bpg->bng", rows, maps[:, :, n:])
         return {
             "terms": list(self._design.column_names),
-            "mean": mean,
-            "map": linear,
-            "replicate_means": np.stack([m for m, _ in replicates]),
-            "replicate_maps": np.stack([m for _, m in replicates]),
-            "df_residual": _error_df(self._model_matrix, self._groups),
+            "mean": mean[:n],
+            "map": linear[:, :n],
+            "replicate_means": means[:, :n],
+            "replicate_maps": maps[:, :, :n],
+            "df_residual": df,
+            "largest_departures": _largest_departures(at_runs, max(df, 1), rng),
         }
 
     def match_target(
@@ -477,41 +489,51 @@ def _error_df(matrix: np.ndarray, groups: np.ndarray) -> int:
     return int(np.linalg.matrix_rank(np.hstack([matrix, members])) - np.linalg.matrix_rank(matrix))
 
 
-#: Draws of the largest departure along a curve, for the multiple of the simultaneous band.
-_LARGEST_DRAWS = 10_000
+#: Draws of the largest departure along a curve: the 0.95 quantile is then known to about one hundredth of itself.
+_LARGEST_DRAWS = 4_000
+#: The most points of the curve, and the most runs of the design, that the largest departure is taken over.
+_LARGEST_POINTS, _LARGEST_ROWS = 50, 9
+#: Shapes that carry less than this fraction of the replicates' variance are left out of those draws.
+_LARGEST_SHAPES = 1e-3
 
 
-def _largest_multiple(replicates: np.ndarray, df: int, level: float, rng: np.random.Generator) -> float:
-    """Return the multiple of the standard error that a whole curve stays within, at ``level``.
+def _largest_departures(replicates: np.ndarray, df: int, rng: np.random.Generator) -> np.ndarray:
+    """Return draws, in order, of the largest t statistic along a predicted curve, for predictions at the design's runs.
 
-    It is the quantile of the largest of the t statistics along the curve, which share one estimate of the error on
-    ``df`` degrees of freedom and have the correlation of the bootstrap's replicates (one to a row). The largest
-    departure of the replicates themselves is no guide for a few whole plots: with 6 of them there are 64
-    choices of their signs, and none of the curves is far out.
+    ``replicates`` are the bootstrap's curves: one for each replicate, run and point. At every point the error is
+    estimated from the same ``df`` departures of the groups, which have the correlation along the curve that the
+    replicates have: so the t statistics are correlated, and each has an error of its own. The largest departure
+    of the replicates themselves is no guide for a few whole plots: with 6 of them there are 64 choices of their
+    signs, and none of the curves is far out. Of the runs, the one that departs furthest counts, for each quantile.
     """
-    departures = replicates - replicates.mean(axis=0)
-    spread = np.linalg.norm(departures, axis=0)
-    departures = np.divide(departures, spread, out=np.zeros_like(departures), where=spread > 0)
-    sizes, axes = np.linalg.eigh(departures.T @ departures)
-    kept = sizes > DEFAULT_RTOL * sizes.max()
-    normal = rng.standard_normal((_LARGEST_DRAWS, int(kept.sum()))) @ (axes[:, kept] * np.sqrt(sizes[kept])).T
-    largest = np.abs(normal).max(axis=1) / np.sqrt(rng.chisquare(df, _LARGEST_DRAWS) / df)
-    return float(np.quantile(largest, level))
+    seed = rng.integers(2**32)  # the same draws for every run
+    largest = np.zeros(_LARGEST_DRAWS)
+    for run in range(replicates.shape[1]):
+        departures = replicates[:, run] - replicates[:, run].mean(axis=0)
+        lengths = np.linalg.norm(departures, axis=0)
+        departures = departures[:, lengths > 0] / lengths[lengths > 0]
+        if not departures.size:
+            continue
+        sizes, axes = np.linalg.eigh(departures.T @ departures)
+        kept = sizes > _LARGEST_SHAPES * sizes.sum()
+        shapes = axes[:, kept] * np.sqrt(sizes[kept])
+        shapes /= np.linalg.norm(shapes, axis=1, keepdims=True)
+        draw = np.random.default_rng(seed)
+        estimate = draw.standard_normal((_LARGEST_DRAWS, shapes.shape[1])) @ shapes.T
+        errors = draw.standard_normal((_LARGEST_DRAWS, df, shapes.shape[1]))
+        products = np.einsum("kdi,kdj->kij", errors, errors).reshape(_LARGEST_DRAWS, -1) / df
+        variance = products @ (shapes[:, :, None] * shapes[:, None, :]).reshape(len(shapes), -1).T
+        largest = np.maximum(largest, np.sort(np.max(np.abs(estimate) / np.sqrt(variance), axis=1)))
+    return largest
 
 
 def _bands(
-    estimate: np.ndarray,
-    replicates: np.ndarray,
-    df_residual: int,
-    level: float,
-    labels: tuple[pd.Index, np.ndarray],
-    rng: np.random.Generator,
+    estimate: np.ndarray, error: np.ndarray, maps: dict[str, Any], level: float, labels: tuple[pd.Index, np.ndarray]
 ) -> dict[str, Any]:
-    """Return the bands from the bootstrap replicates of the predicted curves, labeled by new point and grid point."""
-    error, df = replicates.std(axis=0, ddof=1), max(df_residual, 1)
-    quantile = stats.t.ppf(0.5 + level / 2, df)
+    """Return the bands of the predicted curves from their standard errors, labeled by new point and grid point."""
+    quantile = stats.t.ppf(0.5 + level / 2, max(maps["df_residual"], 1))
     # The largest of several is at least as far out as one of them, whatever the draws give.
-    critical = np.array([max(quantile, _largest_multiple(one, df, level, rng)) for one in replicates.swapaxes(0, 1)])
+    critical = np.full(len(estimate), max(quantile, np.quantile(maps["largest_departures"], level)))
     frames = {
         "curve": estimate,
         "standard_error": error,
@@ -523,7 +545,7 @@ def _bands(
     index, grid = labels
     out: dict[str, Any] = {key: pd.DataFrame(value, index=index, columns=grid) for key, value in frames.items()}
     out["critical_value"] = pd.Series(critical, index=index, name="critical_value")
-    out["level"], out["n_bootstrap"] = level, replicates.shape[0]
+    out["level"], out["n_bootstrap"] = level, len(maps["replicate_means"])
     return out
 
 
@@ -577,7 +599,8 @@ def analyze_functional_experiment(
     fitted = clone(fpca if fpca is not None else FPCA()).set_params(n_components=None).fit(curves)
     first = fitted.scores_.iloc[:, 0].rename("fpc_1")
     # The probe reads the model's formula only, so it need not hear of the whole plots, whose analysis comes later.
-    runs = design_matrix.drop(columns="WholePlot", errors="ignore")
+    plots = "WholePlot" in design_matrix and not (model and _references(model, "WholePlot"))
+    runs = design_matrix.drop(columns="WholePlot") if plots else design_matrix
     probe = analyze_experiment(runs, first, model=model, analysis_type="coefficients")
     formula = probe["model_summary"]["formula"].split("~", 1)[1].strip()
     # The blocks enter the model as the sum-coded contrast columns analyze_experiment adds; build them the same way.

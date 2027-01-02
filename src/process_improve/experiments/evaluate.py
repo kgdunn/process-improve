@@ -741,21 +741,26 @@ def _compute_d_efficiency(ctx: _EvalContext) -> dict[str, Any]:
     return {"d_efficiency": float(d_eff)} | _scale_note(ctx)
 
 
-def _scale_note(ctx: _EvalContext) -> dict[str, str]:
-    """Return the note on a D-, A- or E-efficiency whose 100 is not the best there can be, when this is such a one."""
-    reason = "a mixture model in proportions cannot come near it" if ctx.is_scheffe or ctx.blending_terms else ""
-    numeric = ctx.design_df[ctx.factor_names].select_dtypes("number")
-    if not reason and not numeric.empty and float(numeric.abs().to_numpy().max()) > 1 + _OUTSIDE:
-        reason = "runs outside -1 to +1 raise it, past 100 too"
-    return {"note": _SCALE_OF_100.format(reason)} if reason else {}
-
-
 #: How far past 1 a coded setting is outside the cube, and not rounding.
 _OUTSIDE = 1e-6
-_SCALE_OF_100 = (
-    "This efficiency is 100 for a design whose model columns are orthogonal with entries of size 1, and {}: "
-    "use it to compare designs of the same model and coding, and not as a grade of this one."
-)
+
+
+def _scale_note(ctx: _EvalContext) -> dict[str, str]:
+    """Return the note on a D-, A- or E-efficiency of a mixture, or of runs outside the coded cube."""
+    numeric = ctx.design_df[ctx.factor_names].select_dtypes("number")
+    region = ctx.region.kind if isinstance(ctx.region, DesignRegion) else ""
+    blend = numeric.shape[1] > 1 and bool((numeric >= 0).all(axis=None) and np.allclose(numeric.sum(axis=1), 1))
+    infos = ctx.design_info.factor_infos.items()
+    as_numbers = {name for factor, info in infos if info.type == "numerical" for name in _names_in(factor.code)}
+    coded = numeric[[name for name in numeric if name in as_numbers]]
+    if ctx.is_scheffe or ctx.blending_terms or region.startswith("mixture") or blend:
+        reason = "a mixture in proportions cannot come near it"
+    elif (coded.abs() > 1 + _OUTSIDE).any(axis=None):
+        reason = "runs outside -1 to +1 change the most it can be"
+    else:
+        return {}
+    said = f"This efficiency is 100 for model columns that are orthogonal, with entries of size 1, and {reason}: "
+    return {"note": said + "compare designs of the same model and coding by it, and do not grade one design."}
 
 
 def _prediction_variance_at_points(X_points: np.ndarray, XtX_inv: np.ndarray) -> np.ndarray:
@@ -952,17 +957,16 @@ def _model_degree(design_info: DesignInfo, names: set[str]) -> int | None:
     return max(known, default=0) if len(known) == len(degrees) else None
 
 
+def _names_in(code: str) -> set[str]:
+    """Return every name and quoted text in the code of a formula's factor."""
+    parts = list(ast.walk(ast.parse(code, mode="eval")))
+    quoted = {part.value for part in parts if isinstance(part, ast.Constant) and isinstance(part.value, str)}
+    return quoted | {part.id for part in parts if isinstance(part, ast.Name)}
+
+
 def _model_names(design_info: DesignInfo) -> set[str]:
     """Return every name and quoted text in the model's formula: a factor that is not among them is in no column."""
-    found: set[str] = set()
-    for term in design_info.terms:
-        for factor in term.factors:
-            for part in ast.walk(ast.parse(factor.code, mode="eval")):
-                if isinstance(part, ast.Name):
-                    found.add(part.id)
-                elif isinstance(part, ast.Constant) and isinstance(part.value, str):
-                    found.add(part.value)
-    return found
+    return {name for term in design_info.terms for factor in term.factors for name in _names_in(factor.code)}
 
 
 def _polytope_moment_matrix(ctx: _EvalContext, region: DesignRegion) -> tuple[np.ndarray | None, str | None]:
@@ -1112,18 +1116,13 @@ def _prediction_variance_of_frame(ctx: _EvalContext, points: pd.DataFrame) -> np
     return _prediction_variance_at_points(ctx.model_rows(points), ctx.XtX_inv)
 
 
-#: The most points of the cube's three-level grid that are added to the sample: 8 factors.
-_MOST_GRID_POINTS = 3**8
-
-
 def _points_in_box_region(ctx: _EvalContext, region: str) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Uniform sample and boundary points of the cuboidal or spherical region.
 
     The quantitative factors are sampled over *region* (which is validated); each
     categorical factor (a label column) uniformly over its observed levels. The corners
     are every cube vertex of the quantitative factors crossed with every combination of
-    categorical levels, so no (vertex, level) pair is missed, and over the cube also the middles of its
-    edges and faces, up to ``_MOST_GRID_POINTS`` points. The ball's surface holds the
+    categorical levels, so no (vertex, level) pair is missed. The ball's surface holds the
     corners and far more, and its largest prediction variance is on that surface, so the sample is
     also pushed out to it, each point along its own direction.
     """
@@ -1141,10 +1140,7 @@ def _points_in_box_region(ctx: _EvalContext, region: str) -> tuple[pd.DataFrame,
 
     if not ctx.include_vertices:
         return pd.DataFrame(interior), pd.DataFrame()
-    # Under a model with squares the largest variance over a cube is often on an edge or a face, at a middle setting.
-    combinations = math.prod(len(levels) for levels in cat_levels.values())
-    middles = region == "cuboidal" and combinations * 3 ** len(cont_names) <= _MOST_GRID_POINTS
-    axes = [(-1.0, 0.0, 1.0) if middles else (-1.0, 1.0)] * len(cont_names) + list(cat_levels.values())
+    axes = [(-1.0, 1.0)] * len(cont_names) + list(cat_levels.values())
     boundary = pd.DataFrame(list(itertools.product(*axes)), columns=cont_names + list(cat_levels))
     if region == "spherical" and cont_names:
         surface = points / np.linalg.norm(points, axis=1, keepdims=True) * np.sqrt(len(cont_names))
@@ -3818,8 +3814,7 @@ def evaluate_design(  # noqa: PLR0913
         When *True* (default), boundary points are added for the maximum, so the
         worst-case (G) value is represented: for the cuboidal or spherical region
         the ``2**k`` cube vertices of the quantitative factors, crossed with every
-        combination of categorical levels; for the cuboidal region also the middles of its edges
-        and faces, with up to 8 factors; for the spherical region also *n_samples* points
+        combination of categorical levels; for the spherical region also *n_samples* points
         of its surface, where its largest prediction variance is; for a :class:`DesignRegion`, its
         support points (extreme vertices and edge midpoints for a mixture).  They
         are used only for the maximum, not for the region average.
@@ -3871,7 +3866,8 @@ def evaluate_design(  # noqa: PLR0913
         How the region maximum of the prediction variance (in ``g_efficiency``) is found.
         ``"sample"`` (default) takes the largest value over the sample and the boundary
         points, so it falls short of the maximum, by more with more factors and fewer samples, and
-        the G-efficiency reads high. ``"optimize"`` then climbs from the best of those points by a
+        the G-efficiency reads high: in a composite design of five factors, whose maximum is at the middle of a
+        face of the cube, by 4 to 9%. ``"optimize"`` then climbs from the best of those points by a
         compass search inside the cube or the ball, so a maximum between the vertices is found
         rather than missed: the variance of a design's projection often peaks inside a face or an
         edge. Over a :class:`DesignRegion` it is the sample's maximum, and a note says so. The

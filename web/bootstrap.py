@@ -694,8 +694,13 @@ MAX_CURVE_POINTS = 1000
 #: The most points the page draws a predicted curve at: a curve measured at more is drawn at this many, evenly
 #: spaced, which keeps the bootstrap's maps the page predicts from small.
 CURVE_DRAWN = 61
+#: Said of the curves of a design whose runs share two kinds of plot that cross: the bootstrap keeps one kind together.
+CURVES_IN_CROSSED_PLOTS = (
+    "The runs were made in plot rows that cross plot columns. The bands of the curve take every run as made by itself, "
+    "so they are too narrow for the factors that were set once for a row or a column."
+)
 #: The fewest bootstrap replicates a curve's bands are worked from: few enough for Pyodide to refit in a few
-#: seconds, enough for the 95% quantile of each replicate's largest departure, which the simultaneous band rests on.
+#: seconds, enough for the spread of the predicted curves and its shape along them, which both bands rest on.
 CURVE_REPLICATES = 200
 #: The replicates that lie past the quantile the band rests on: ten past the 95% quantile is 200 replicates; past
 #: the 99% quantile, 1,000, which takes about twice as long natively and makes a reply five times the size.
@@ -13848,7 +13853,8 @@ def functional(request: dict) -> dict:
     each wild-bootstrap replicate, 1,000 at the 0.01 level and else 200 (:func:`curve_replicates`;
     :meth:`~process_improve.experiments.FunctionalFit.curve_maps`), which the page turns into bands
     (``curveAt`` in ``web/best.js``) as :meth:`~process_improve.experiments.FunctionalFit.predict` does,
-    with ``t`` and ``widening``. A curve read
+    with ``t`` and ``critical``, the multiples of the two bands. Runs made in whole plots keep them, so the
+    multiples rest on the few degrees of freedom between the plots. A curve read
     at more than :data:`CURVE_DRAWN` points is drawn at that many, evenly spaced (``points``).
 
     ``target``, one value per point or a blank, asks for the settings whose predicted curve comes closest
@@ -13875,12 +13881,13 @@ def functional(request: dict) -> dict:
     model, columns = _fitted_model(_checked_model(request.get("model") or spec["model"], names, categorical), spec)
     coded = _design_frame(design, spec, columns)[done].reset_index(drop=True)
     curves = pd.DataFrame(values[done], columns=grid)
+    plots = {PLOT_FRAME[WHOLE_PLOT]: design[WHOLE_PLOT].to_numpy()[done]} if WHOLE_PLOT in design else {}
     with _listening():
         # which terms the runs can estimate depends on the runs alone, so any one number per run decides it
         stand_in = pd.Series(np.nanmean(values[done], axis=1), name="curve")
         fit = _fit_estimable(coded, stand_in, model, columns, categorical)
         result = doe.analyze_functional_experiment(
-            coded, curves, model=fit["formula"], significance_level=significance()
+            coded.assign(**plots), curves, model=fit["formula"], significance_level=significance()
         )
         drawn = grid if grid.size <= CURVE_DRAWN else np.linspace(grid[0], grid[-1], CURVE_DRAWN)
         maps = result.curve_maps(grid=drawn, n_bootstrap=curve_replicates(), random_state=0)
@@ -13899,14 +13906,15 @@ def functional(request: dict) -> dict:
             for mean, linear in zip(maps["replicate_means"], maps["replicate_maps"], strict=True)
         ],
         "t": t,
-        "widening": t / float(stats.norm.ppf(0.5 + confidence_level() / 2)),
+        "critical": max(t, float(np.quantile(maps["largest_departures"], confidence_level()))),
         "level": confidence_level(),
         "components": [
             {"name": str(name), "variance": float(row["variance_ratio"]), "kept": bool(row["kept"])}
             for name, row in result.components.iterrows()
         ],
         # Whether the runs leave noise is asked of the curves, not of the average the terms were found with.
-        "notes": [note for note in fit["notes"] if note != fit["out"]["no_noise"]],
+        "notes": [note for note in fit["notes"] if note != fit["out"]["no_noise"]]
+        + ([CURVES_IN_CROSSED_PLOTS] if PLOT_ROW in design else []),
         "plotly_js": plotly.offline.get_plotlyjs_version(),
     }
     if request.get("target") is not None:

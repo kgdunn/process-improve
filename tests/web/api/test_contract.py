@@ -1045,7 +1045,7 @@ READS: dict[str, list[str]] = {
         "replicates[].mean[]: number",
         "replicates[].map[].[]: number",
         "t: number",
-        "widening: number",
+        "critical: number",
         "level: number",
         "components[].kept: bool",
         "plotly_js: str",
