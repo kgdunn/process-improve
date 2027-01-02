@@ -999,18 +999,16 @@ def test_each_source_carries_its_citation_and_terms():
 # --------------------------------------------------------------------------- searching the catalog
 @pytest.mark.slow
 @pytest.mark.dataset
-def test_the_index_a_search_reads_is_what_the_catalog_gives(records):
+def test_the_index_a_search_reads_is_what_the_catalog_gives():
     """The index is a file of the package, so a change to a case or to a description has to write it again."""
     again = "the index is out of date: run `uv run python scripts/catalog_index.py`"
-    written = design_catalog._searchable()
-    assert [line["id"] for line in written] == [record["id"] for record in records], again
-    for line, record in zip(written, records, strict=True):
-        assert list(line) == [
-            key for key in (*design_catalog.INDEX_FIELDS, "design_text", "where_url") if key != "glyph"
-        ]
+    written, fields = design_catalog._searchable(), design_catalog.search_fields()
+    assert [line["id"] for line in written] == [given["id"] for given in fields], again
+    for line, given in zip(written, fields, strict=True):
+        assert list(line) == list(given), again
         for key, value in line.items():
-            given = pytest.approx(record[key], rel=1e-6) if isinstance(value, float) else record[key]
-            assert value == given, f"{line['id']}, {key}: {again}"
+            wanted = pytest.approx(given[key], rel=1e-6) if isinstance(value, float) else given[key]
+            assert value == wanted, f"{line['id']}, {key}: {again}"
 
 
 def test_a_search_does_not_build_the_catalog(monkeypatch):
