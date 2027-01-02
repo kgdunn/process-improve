@@ -1030,7 +1030,7 @@ def test_at_most_three_rows_are_named_of_the_many_that_may_be_wrong() -> None:
     ],
 )
 def test_a_run_that_is_wrong_is_among_the_rows_suspected(runs: list, model: str, told_apart: bool) -> None:
-    """For an error of ten times the noise the rows named hold the wrong one, and a row named alone is nearly always it."""
+    """For an error of ten times the noise the rows named hold the wrong one, and the likeliest is nearly always it."""
     rng, runs, draws = np.random.default_rng(8), np.array(runs), 200
     called = missed = clear = another = 0
     for _ in range(draws):
