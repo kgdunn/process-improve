@@ -13,6 +13,7 @@ Dunnett-vs-control flags and letter display can each be checked against it.
 
 from __future__ import annotations
 
+from functools import cache
 from types import SimpleNamespace
 
 import numpy as np
@@ -772,15 +773,23 @@ def test_a_missing_score_does_not_turn_one_disagreement_into_a_difference() -> N
 @pytest.mark.slow
 @pytest.mark.parametrize("tested", ["product", "cond", "product:cond", "tukey"])
 def test_the_tests_of_two_factors_hold_their_level_with_scores_missing(tested: str) -> None:
-    """With a tenth of the scores lost, products that do not differ were called different in a fifth to half of cases."""
+    """With a tenth of the scores lost, a fifth to half of the panels called products different that were the same."""
     who, product, condition = np.indices((10, 4, 3)).reshape(3, -1)
+
+    @cache
+    def critical(df: int) -> float:
+        return float(studentized_range.ppf(0.95, 4, df))
 
     def called_different(rng: np.random.Generator) -> bool:
         score = rng.normal(0, 1, 10)[who] + rng.normal(0, 1.5, (10, 3))[who, condition] + rng.normal(0, 0.5, 120)
         panel = pd.DataFrame({"panelist_id": who, "product": product, "cond": condition, "attribute": "A"})
         panel = panel.assign(score=score).drop(index=rng.choice(120, 12, replace=False))
-        if tested == "tukey":
-            return bool(tukey_hsd(panel, factor="product", averaged_over=["cond"])["reject"].any())
+        if tested == "tukey":  # as in tukey_hsd, which takes a p-value for each pair and is slow
+            found = adjusted_means(panel, "product", "panelist_id", ["cond"])
+            apart = np.subtract.outer(found.means.to_numpy(), found.means.to_numpy())
+            variances = np.diag(found.covariance)
+            errors = np.sqrt((np.add.outer(variances, variances) - 2 * found.covariance) / 2) + np.eye(4)
+            return bool((np.abs(apart) / errors).max() > critical(found.error.df))
         table = factorial_anova(panel, factors=["product", "cond"]).set_index("source")
         return bool(table.loc[tested, "p_value"] < 0.05)
 
